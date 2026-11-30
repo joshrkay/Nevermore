@@ -12,9 +12,9 @@ const leadPlace = (l: Pick<LeadFields, "city" | "state">): string | null => [l.c
 
 /**
  * The top of a lead's page (story CRM-L2.1, screen 15): a trail back to Leads, "Lead", the name with its status, one line of title at the business, where it is,
- * its employees, where it came from and its owner; and Email (to the place to write on this page), Log a call and Not a fit where each will serve: Log a call
- * where something can be logged, Not a fit where the person may change the lead and it is New or Working. Convert is slice 8.6's (CRM-L2.2) and is not shown
- * until it does something (D-402: no dead buttons).
+ * its employees, where it came from and its owner; and Email (to the place to write on this page), Log a call, Convert and Not a fit where each will serve: Log a
+ * call where something can be logged, Convert where the person may convert the lead (CRM-L2.2; its dialog also offers "Convert and start a quote", the lead's way
+ * into New quote, #242), Not a fit where the person may change the lead and it is New or Working.
  */
 export function LeadHeader({ lead, canEmail, onNotFit, onConvert }: {
   lead: LeadFields;

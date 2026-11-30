@@ -4,25 +4,58 @@ import { hashInvitationToken } from "../../supabase/functions/_shared/invitation
 
 // The server calls New quote's steps will make for a broker-started intake (P-2.2, P-2.4; D-1703, D-1710..D-1712). The database decides every rule.
 
-const startRefusal = (code: string | undefined): string => {
-  switch (code) {
+/** Why a start was refused, in words the agent can act on. `22023` is the caller's many firms, or the database's own words (a lost opportunity is reopened first). */
+const startRefusal = (error: { code?: string; message?: string } | undefined): string => {
+  switch (error?.code) {
     case "PT409": return "This opportunity already has an intake.";
     case "55000": return "This account is archived. Nothing can be added to it.";
     case "PT423": return "This firm is closing and can't be changed.";
     case "42501": return "You need to be a member of a firm to start an intake.";
-    case "22023": return "You belong to more than one firm. Say which.";
+    case "22023": return /more than one firm/i.test(error.message ?? "") || !error.message ? "You belong to more than one firm. Say which." : error.message;
     case "PT404": return "That opportunity isn't available.";
+    case "P0002": return "No earlier opportunity on this account has certified answers to start from.";
     default: return "Couldn't start the intake. Try again.";
   }
 };
 
-/** Starts the intake of an opportunity of the caller's firm, with no employer until the client accepts. */
-export async function startBrokerIntake(opportunityId: string): Promise<{ intakeId: string }> {
-  const { data, error } = await supabase.rpc("start_broker_intake", { p_opportunity_id: opportunityId });
-  if (error) throw new Error(startRefusal(error.code));
+/** Starts the intake of an opportunity of the firm, with no employer until the client accepts. The firm is named, so a member of two firms is never asked which. */
+export async function startBrokerIntake(opportunityId: string, firmId?: string): Promise<{ intakeId: string }> {
+  const { data, error } = await supabase.rpc("start_broker_intake", { p_opportunity_id: opportunityId, ...(firmId ? { p_firm_id: firmId } : {}) });
+  if (error) throw new Error(startRefusal(error));
   const intakeId = (data as { intake_id?: string } | null)?.intake_id;
   if (!intakeId) throw new Error(startRefusal(undefined));
   return { intakeId };
+}
+
+/** An earlier certification an opportunity's intake could start from (#242, D-441): which File ID and version, when, and for which opportunity; never an answer. */
+export interface CertifiedAnswers {
+  line: string;
+  fileId: string | null;
+  version: number;
+  certifiedAt: string;
+  opportunityName: string;
+}
+
+/** For each line, the newest certification still in force on another opportunity of the account; none for a line with nothing certified. */
+export async function fetchAccountCertifiedAnswers(firmId: string, accountId: string): Promise<CertifiedAnswers[]> {
+  const { data, error } = await supabase.rpc("account_certified_answers", { p_account_id: accountId, p_firm_id: firmId });
+  if (error) throw new Error(error.code === "PT404" ? "That account isn't available." : "Couldn't check for certified answers. Try again.");
+  return (Array.isArray(data) ? (data as Record<string, unknown>[]) : []).flatMap((r) =>
+    typeof r?.line === "string" && typeof r.version === "number" && typeof r.certified_at === "string"
+      ? [{ line: r.line, fileId: typeof r.file_id === "string" ? r.file_id : null, version: r.version, certifiedAt: r.certified_at, opportunityName: typeof r.opportunity_name === "string" ? r.opportunity_name : "" }]
+      : []);
+}
+
+/**
+ * Starts the intake with the answers certified for another opportunity of the account, each the agent's entry for the employer to confirm again; never the FEIN, the
+ * census or the owners and officers (D-441, ADR 0006). Every refusal of a plain start applies, and P0002 when there is nothing to start from.
+ */
+export async function startBrokerIntakeFromCertified(opportunityId: string, firmId: string): Promise<{ intakeId: string; answers: number }> {
+  const { data, error } = await supabase.rpc("start_broker_intake_from_certified", { p_opportunity_id: opportunityId, p_firm_id: firmId });
+  if (error) throw new Error(startRefusal(error));
+  const reply = data as { intake_id?: string; answers?: number } | null;
+  if (!reply?.intake_id) throw new Error(startRefusal(undefined));
+  return { intakeId: reply.intake_id, answers: typeof reply.answers === "number" ? reply.answers : 0 };
 }
 
 export type Delivery = "sent" | "failed" | "unknown";

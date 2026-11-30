@@ -1882,6 +1882,9 @@ export type Database = {
         Args: { p_opportunity_id: string; p_firm_id?: string }
         Returns: Json
       }
+      // Ways into New quote (20261209090000, #242): what an account's certified answers could start an intake from, and an intake started from them.
+      account_certified_answers: { Args: { p_account_id: string; p_firm_id?: string }; Returns: Json }
+      start_broker_intake_from_certified: { Args: { p_opportunity_id: string; p_firm_id?: string }; Returns: Json }
       broker_may_enter_intake: {
         Args: { p_intake_id: string }
         Returns: boolean

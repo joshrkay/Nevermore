@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type { LeadRow } from "@/lib/leadsApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
 
@@ -58,6 +58,12 @@ const row = (over: Partial<LeadRow> = {}): LeadRow => ({
   owner: "u1", owner_name: "Dana Reyes", last_activity_at: "2026-11-11T10:00:00Z", labels: [], ...over,
 });
 
+/** Where New quote was opened, and over which page (D-1709). */
+const NewQuoteHere = () => {
+  const l = useLocation();
+  return <p data-testid="new-quote">{`${l.pathname} over ${(l.state as { backgroundLocation?: { pathname: string } } | null)?.backgroundLocation?.pathname ?? "nothing"}`}</p>;
+};
+
 const renderAt = (url = "/leads", ws: Workspace = workspace()) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -65,6 +71,7 @@ const renderAt = (url = "/leads", ws: Workspace = workspace()) =>
         <MemoryRouter initialEntries={[url]}>
           <Routes>
             <Route path="/leads" element={<LeadsPage />} />
+            <Route path="/new-quote/:id" element={<NewQuoteHere />} />
           </Routes>
         </MemoryRouter>
       </WorkspaceContext.Provider>
@@ -209,5 +216,17 @@ describe("Convert on a row (CRM-L1.1's row action, #190)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(listLeads.mock.calls.length).toBeGreaterThan(before));
     expect(convertLead.mock.calls[0].slice(0, 2)).toEqual(["f1", "l1"]);
+  });
+
+  // Catches: the row's Convert and start a quote converting but opening no quote, or opening it over nothing, so Save and close loses the table (#242).
+  it("opens New quote at the new opportunity, over the table, after Convert and start a quote", async () => {
+    convertLead.mockResolvedValue({ account: { id: "a9", name: "Reyes Bakery", created: true }, contact: null, opportunity: { id: "o9", name: "Reyes Bakery – PEO search" } });
+    leadsCanConvert.mockResolvedValue(["l1"]);
+    renderAt();
+    const user = userEvent.setup();
+    await user.click(await within(await rowOf("Lucia Reyes")).findByRole("button", { name: "Convert Lucia Reyes" }));
+    const dialog = await screen.findByRole("dialog", { name: "Convert Lucia Reyes" });
+    await user.click(within(dialog).getByRole("button", { name: "Convert and start a quote" }));
+    expect(await screen.findByTestId("new-quote")).toHaveTextContent("/new-quote/o9 over /leads");
   });
 });

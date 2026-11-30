@@ -66,7 +66,8 @@ const serveActivity = (all: ActivityItem[]) => client.listLeadActivity.mockImple
 
 const Where = () => {
   const l = useLocation();
-  return <p data-testid="where">{l.pathname + l.search}</p>;
+  const over = (l.state as { backgroundLocation?: { pathname: string } } | null)?.backgroundLocation?.pathname;
+  return <p data-testid="where">{l.pathname + l.search + (over ? ` over ${over}` : "")}</p>;
 };
 let queryClient: QueryClient;
 const renderPage = (path = "/leads/l1", ws: Workspace = workspace()) => {
@@ -394,6 +395,18 @@ describe("LeadPage: Convert", () => {
     expect(await screen.findByRole("dialog", { name: "Convert Lucia Reyes" })).toBeInTheDocument();
   });
 
+  // Catches: Convert and start a quote converting but leaving the agent on the lead, or opening New quote at the wrong opportunity or over nothing (#242).
+  it("opens New quote at the new opportunity, over the lead, after Convert and start a quote", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Convert/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Convert Lucia Reyes" });
+    convert.convertLead.mockResolvedValue({ account: { id: "a1", name: "Reyes Bakery", created: true }, contact: { id: "c1", name: "Lucia Reyes" }, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } });
+    await user.click(within(dialog).getByRole("button", { name: "Convert and start a quote" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o1 over /leads/l1"));
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Converted into Reyes Bakery");
+  });
+
   // Catches: a conversion that leaves the page showing a working lead (the person would convert it twice), or no word that it happened.
   it("reloads the lead as Converted after converting, with the banner and no dialog", async () => {
     const user = userEvent.setup();
@@ -410,6 +423,7 @@ describe("LeadPage: Convert", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Convert/ })).toBeNull();
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Converted into Reyes Bakery");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/leads\/l1$/);
   });
 
   // Catches: a Convert button on a Not a fit lead, which the database refuses until it is reopened (D-810).

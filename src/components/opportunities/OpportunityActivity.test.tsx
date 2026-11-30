@@ -21,7 +21,7 @@ const rows: OpportunityActivityRow[] = [
 // A person who may add to and change the account's records, as the opportunity's page provides: Edit and Add to note are offered on a note, which is what makes
 // "nothing is offered on an intake event" mean something here.
 const actions: AccountActions = {
-  canAdd: true, log: vi.fn(), edit: vi.fn(), addTo: vi.fn(), setDone: vi.fn(), addContact: vi.fn(), newOpportunity: vi.fn(), startRenewal: vi.fn(), canMove: false, move: vi.fn(),
+  canAdd: true, log: vi.fn(), edit: vi.fn(), addTo: vi.fn(), setDone: vi.fn(), addContact: vi.fn(), newOpportunity: vi.fn(), startQuote: vi.fn(), startRenewal: vi.fn(), canMove: false, move: vi.fn(),
   canMerge: false, merge: vi.fn(),
 };
 const note: OpportunityActivityRow = {

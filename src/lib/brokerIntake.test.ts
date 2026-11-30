@@ -15,6 +15,13 @@ describe("starting the intake of an opportunity", () => {
     expect(await api.startBrokerIntake("o1")).toEqual({ intakeId: "i1" });
     expect(rpc).toHaveBeenCalledWith("start_broker_intake", { p_opportunity_id: "o1" });
   });
+
+  // Break caught: New quote, which knows the firm, leaves the database to guess it, so a member of two firms is refused a start they asked for in one (#242).
+  it("names the firm when the screen knows it", async () => {
+    rpc.mockResolvedValue({ data: { intake_id: "i1" }, error: null });
+    await api.startBrokerIntake("o1", "f1");
+    expect(rpc).toHaveBeenCalledWith("start_broker_intake", { p_opportunity_id: "o1", p_firm_id: "f1" });
+  });
 });
 describe("what the database refuses when an intake is started", () => {
   // Break caught: a refusal reaches the broker as a bare error, or an opportunity that isn't there is told apart from one the caller may not see.
@@ -49,8 +56,15 @@ describe("what the database refuses when an intake is started", () => {
 
   // Break caught: a member of two firms is told the opportunity is missing instead of being asked which firm.
   it("asks a member of more than one firm to say which (22023)", async () => {
-    rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "db words" } });
+    rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "You belong to more than one firm: say which" } });
     await expect(api.startBrokerIntake("o1")).rejects.toThrow("You belong to more than one firm. Say which.");
+  });
+
+  // Break caught: a lost opportunity's refusal (also 22023) was read as "you belong to more than one firm", so the agent looked for a firm to choose and never
+  // learnt to reopen the opportunity (#242).
+  it("says a lost opportunity is reopened first, in the database's words (22023)", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "This opportunity was marked lost. Reopen it before starting a quote." } });
+    await expect(api.startBrokerIntake("o1", "f1")).rejects.toThrow("This opportunity was marked lost. Reopen it before starting a quote.");
   });
 
   // Break caught: a failure nobody planned for is blamed on the opportunity.
@@ -63,6 +77,37 @@ describe("what the database refuses when an intake is started", () => {
   it("never reports a start that answered no intake as a success", async () => {
     rpc.mockResolvedValue({ data: null, error: null });
     await expect(api.startBrokerIntake("o1")).rejects.toThrow("Couldn't start the intake. Try again.");
+  });
+});
+
+describe("starting from an earlier intake's certified answers (#242, D-441)", () => {
+  // Break caught: the offer reads the answers themselves, names the wrong account or firm, or drops the File ID the agent recognises the intake by.
+  it("asks what the account's certified answers could start from, line by line, and names no answer", async () => {
+    rpc.mockResolvedValue({ data: [{ line: "peo", file_id: "EAA-2026-0301", version: 2, certified_at: "2026-03-01T10:00:00Z", opportunity_name: "2026 PEO search" }], error: null });
+    expect(await api.fetchAccountCertifiedAnswers("f1", "a1")).toEqual([
+      { line: "peo", fileId: "EAA-2026-0301", version: 2, certifiedAt: "2026-03-01T10:00:00Z", opportunityName: "2026 PEO search" },
+    ]);
+    expect(rpc).toHaveBeenCalledWith("account_certified_answers", { p_account_id: "a1", p_firm_id: "f1" });
+  });
+
+  it("answers none for an account with nothing certified", async () => {
+    rpc.mockResolvedValue({ data: [], error: null });
+    expect(await api.fetchAccountCertifiedAnswers("f1", "a1")).toEqual([]);
+  });
+
+  // Break caught: the start names no firm, or reads the intake id from the wrong place.
+  it("starts the intake from them, naming the firm, and says how many answers went in", async () => {
+    rpc.mockResolvedValue({ data: { intake_id: "i2", from_file_id: "EAA-2026-0301", from_version: 2, answers: 14 }, error: null });
+    expect(await api.startBrokerIntakeFromCertified("o2", "f1")).toEqual({ intakeId: "i2", answers: 14 });
+    expect(rpc).toHaveBeenCalledWith("start_broker_intake_from_certified", { p_opportunity_id: "o2", p_firm_id: "f1" });
+  });
+
+  // Break caught: nothing to start from reads as a failure to try again, which can never succeed.
+  it("says when there is nothing certified to start from (P0002), and every refusal of a plain start", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "P0002", message: "db words" } });
+    await expect(api.startBrokerIntakeFromCertified("o2", "f1")).rejects.toThrow("No earlier opportunity on this account has certified answers to start from.");
+    rpc.mockResolvedValue({ data: null, error: { code: "PT409", message: "db words" } });
+    await expect(api.startBrokerIntakeFromCertified("o2", "f1")).rejects.toThrow("This opportunity already has an intake.");
   });
 });
 const refusedBy = (status: number, error: string) => ({ data: null, error: { name: "FunctionsHttpError", message: "Edge Function returned a non-2xx status code", context: new Response(JSON.stringify({ error }), { status }) } });

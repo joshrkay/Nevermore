@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Field, FormActions, SaveRefused, SelectInput, useWorkspaceForm, WorkspaceForm } from "@/components/workspace/form";
+import { Field, FormActions, SaveRefused, SelectInput, useAlternateFlag, useAlternateSave, useWorkspaceForm, WorkspaceForm } from "@/components/workspace/form";
 import { LINE_LABELS, lineOf, QUOTE_LINES } from "@/data/lines";
 import { dollarsOf, newOpportunitySchema, OPPORTUNITY_SOURCES, suggestedOpportunityName, suggestedRenewalName } from "@/data/opportunityFields";
 import { useAuth } from "@/hooks/useAuth";
@@ -18,7 +18,9 @@ import { createOpportunity, getNewOpportunityContext, OpportunityError, type Mad
 // for the rest. The stage is Qualifying and cannot be changed (D-409): with no intake it is the only stage there is. Saving hands the new opportunity to the page,
 // which opens its own page (D-442).
 //
-// Not here, and where it goes (D-441, D-402): "Save and start the quote" and "Start from last year's certified answers" come with New quote (Epic 5).
+// "Save and start the quote" (D-441, #242) saves the same way and has the page open New quote at the new opportunity's step 2 instead. Opened from an account's
+// "Start a quote" (`startQuote`), it is the form's one save. "Start from last year's certified answers" is offered at that step 2, where every way into New quote
+// lands, not here (docs/BROKER_CRM_BUILD.md "Ways into New quote").
 
 /**
  * "Start the renewal" (CRM-A2.4b, D-449): the renewal this form starts. The form opens filled in (name "<Month YYYY> renewal", target start the renewal's date,
@@ -30,15 +32,20 @@ export interface StartingRenewal {
   renewsOn: string;
 }
 
-/** The form in a dialog over an account. `onCreated` runs once the opportunity is made (the page opens it); `onClose` closes the form. `renewal` opens it as Start the renewal. */
-export function NewOpportunityDialog({ firmId, accountId, person = "You", renewal, onClose, onCreated, onRenewalTaken }: {
+/**
+ * The form in a dialog over an account. `onCreated` runs once the opportunity is made (the page opens it, or New quote at it when `startQuote`); `onClose` closes
+ * the form. `renewal` opens it as Start the renewal; `startQuote` as an account's Start a quote, whose one save is "Save and start the quote".
+ */
+export function NewOpportunityDialog({ firmId, accountId, person = "You", renewal, startQuote = false, onClose, onCreated, onRenewalTaken }: {
   firmId: string;
   accountId: string;
   renewal?: StartingRenewal;
+  startQuote?: boolean;
   /** The person's own name, for the owner choice if the firm's people are not in the answer. */
   person?: string;
   onClose: () => void;
-  onCreated: (made: MadeOpportunity) => void;
+  /** `startQuote` is true after "Save and start the quote": the page opens New quote at the opportunity. */
+  onCreated: (made: MadeOpportunity, startQuote: boolean) => void;
   /** The database says the renewal is done or already worked (someone else started it first): the page asks for its renewals again so the stale link goes. */
   onRenewalTaken?: () => void;
 }) {
@@ -50,8 +57,11 @@ export function NewOpportunityDialog({ firmId, accountId, person = "You", renewa
     <Dialog open onOpenChange={(next) => { if (!next) (closer.current ?? onClose)(); }}>
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="font-display text-xl font-bold">{renewal ? "Start the renewal" : "New opportunity"}</DialogTitle>
-          <DialogDescription>{data ? `On ${data.account.name}` : renewal ? "Start the renewal on this account." : "Start a search on this account."}</DialogDescription>
+          <DialogTitle className="font-display text-xl font-bold">{renewal ? "Start the renewal" : startQuote ? "Start a quote" : "New opportunity"}</DialogTitle>
+          <DialogDescription>
+            {data ? (startQuote ? `On ${data.account.name}: the opportunity first, then New quote opens at its intake.` : `On ${data.account.name}`)
+              : renewal ? "Start the renewal on this account." : "Start a search on this account."}
+          </DialogDescription>
         </DialogHeader>
         {context.isError && !data ? (
           <div role="alert" className="space-y-3 text-sm">
@@ -69,7 +79,7 @@ export function NewOpportunityDialog({ firmId, accountId, person = "You", renewa
             <Button type="button" variant="outline" onClick={onClose}>Close</Button>
           </div>
         ) : (
-          <NewOpportunityForm firmId={firmId} accountId={accountId} person={person} renewal={renewal} context={data} onClose={onClose} onCreated={onCreated} onRenewalTaken={onRenewalTaken} closer={closer} />
+          <NewOpportunityForm firmId={firmId} accountId={accountId} person={person} renewal={renewal} startQuote={startQuote} context={data} onClose={onClose} onCreated={onCreated} onRenewalTaken={onRenewalTaken} closer={closer} />
         )}
       </DialogContent>
     </Dialog>
@@ -92,10 +102,13 @@ const fieldOf = (message: string): string | undefined => {
   return undefined;
 };
 
-function NewOpportunityForm({ firmId, accountId, person, renewal, context, onClose, onCreated, onRenewalTaken, closer }: {
-  firmId: string; accountId: string; person: string; renewal?: StartingRenewal; context: NewOpportunityContext; onClose: () => void; onCreated: (made: MadeOpportunity) => void; onRenewalTaken?: () => void;
+function NewOpportunityForm({ firmId, accountId, person, renewal, startQuote, context, onClose, onCreated, onRenewalTaken, closer }: {
+  firmId: string; accountId: string; person: string; renewal?: StartingRenewal; startQuote: boolean; context: NewOpportunityContext; onClose: () => void;
+  onCreated: (made: MadeOpportunity, startQuote: boolean) => void; onRenewalTaken?: () => void;
   closer: MutableRefObject<(() => void) | null>;
 }) {
+  // Set for the length of "Save and start the quote" only (see useAlternateSave); any other save leaves it false.
+  const thenQuote = useAlternateFlag();
   const { user } = useAuth();
   const me = user?.id ?? "";
   // The people the database lets this person give the opportunity to, the person first. If they are not among them (the answer should always hold them), they are
@@ -114,8 +127,9 @@ function NewOpportunityForm({ firmId, accountId, person, renewal, context, onClo
     },
     save: async (values) => {
       const v = values as Record<string, string>;
+      const andQuote = startQuote || thenQuote.current;
       try {
-        return await createOpportunity(firmId, accountId, {
+        return { andQuote, made: await createOpportunity(firmId, accountId, {
           name: v.name,
           targetStart: v.target_start,
           employees: v.employees === "" ? null : Number(v.employees),
@@ -129,16 +143,16 @@ function NewOpportunityForm({ firmId, accountId, person, renewal, context, onClo
           ownerId: v.owner || null,
           renewalId: renewal?.id ?? null,
           line: lineOf(v.line),
-        });
+        }) };
       } catch (e) {
         if (e instanceof OpportunityError && e.kind === "renewalTaken") onRenewalTaken?.();
         if (e instanceof OpportunityError && e.kind !== "failed") throw new SaveRefused(e.message, e.kind === "notAllowed" ? (OWNER_RULE.test(e.message) ? "owner" : undefined) : e.kind === "invalid" ? fieldOf(e.message) : undefined);
         throw e;
       }
     },
-    onSaved: (made) => {
+    onSaved: ({ made, andQuote }) => {
       toast.success("Opportunity created");
-      onCreated(made);
+      onCreated(made, andQuote);
     },
     failureMessage: "Couldn't save the opportunity. Check your connection and try again.",
     onCancel: onClose,
@@ -147,10 +161,25 @@ function NewOpportunityForm({ firmId, accountId, person, renewal, context, onClo
     closer.current = () => api.requestClose(onClose);
     return () => { closer.current = null; };
   });
+  const runThenQuote = useAlternateSave(thenQuote, api);
 
   const source = api.form.watch("source");
   return (
-    <WorkspaceForm api={api} aria-label={renewal ? "Start the renewal" : "New opportunity"} actions={<FormActions submitLabel="Save opportunity" savingLabel="Saving…" />}>
+    <WorkspaceForm
+      api={api}
+      aria-label={renewal ? "Start the renewal" : startQuote ? "Start a quote" : "New opportunity"}
+      actions={startQuote ? <FormActions submitLabel="Save and start the quote" savingLabel="Saving…" /> : (
+        <FormActions
+          submitLabel="Save opportunity"
+          savingLabel="Saving…"
+          between={(
+            <Button type="button" variant="outline" className="h-11 rounded-md" disabled={api.saving} aria-disabled={api.offline || undefined} onClick={() => void runThenQuote()}>
+              Save and start the quote
+            </Button>
+          )}
+        />
+      )}
+    >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field name="name" label="Opportunity name" required>
           {(field) => <Input {...field} autoFocus onChange={(e) => { nameTyped.current = true; field.onChange(e); }} />}

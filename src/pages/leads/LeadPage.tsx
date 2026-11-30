@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import PlaceToWrite from "@/components/conversations/PlaceToWrite";
@@ -9,6 +9,7 @@ import { LeadActionsProvider } from "@/components/leads/leadActions";
 import { LeadHeader, LeadHeaderLoading } from "@/components/leads/LeadHeader";
 import { ConvertedBanner, ConvertingMakes, LeadActivity, NotFitBanner } from "@/components/leads/LeadPanels";
 import { LeadStatusBar } from "@/components/leads/LeadStatusBar";
+import { openNewQuoteAt } from "@/components/newquote/openNewQuote";
 import { NotFitDialog } from "@/components/leads/NotFitDialog";
 import { leadKey, useLeadPageQuery } from "@/components/leads/useLeadQueries";
 import { LoadFailed, NotAvailable, PlaceholderLines, PlaceholderPanel, RecordLoading, SlowLoadLine, useSlowLoad } from "@/components/workspace/states";
@@ -29,6 +30,8 @@ const LeadPage = () => {
   const { user } = useAuth();
   const firmId = firm?.id ?? null;
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
   const query = useLeadPageQuery(firmId, id);
   // The old address of a lead that was merged into another (CRM-S4.3, D-644): asked once, and only when this address is told "not found". The database
   // answers only for a kept lead the person may see, so an old address never shows that a lead exists to someone who could not have opened it.
@@ -120,11 +123,13 @@ const LeadPage = () => {
         firmId={firmId}
         lead={lead}
         onClose={() => setConverting(false)}
-        onConverted={(made) => {
+        onConverted={(made, startQuote) => {
           setConverting(false);
           toast.success(`Converted into ${made.account.name}`);
           // The lead is Converted now: what the page holds is read again, and every list of it with it.
           void queryClient.invalidateQueries({ queryKey: leadKey(firmId, id) });
+          // Convert and start a quote (D-810, #242): New quote opens at the new opportunity, over this page.
+          if (startQuote && made.opportunity) openNewQuoteAt(navigate, made.opportunity.id, location);
         }}
       />}
       {markingNotFit && firmId && (

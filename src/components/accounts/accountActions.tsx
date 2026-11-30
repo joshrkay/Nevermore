@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import type { ContactRow } from "@/lib/accountPageApi";
 import { ActivityError, setTaskDone, type ActivityItem, type ActivityType, type Logged } from "@/lib/activityApi";
@@ -12,6 +12,8 @@ import { MergeDialog, type MergedRecords } from "./MergeDialog";
 import { MoveContactDialog } from "./MoveContactDialog";
 import { NewOpportunityDialog, type StartingRenewal } from "./NewOpportunityDialog";
 import { PickContactDialog } from "./PickContactDialog";
+import { StartAQuoteDialog } from "./StartAQuoteDialog";
+import { openNewQuoteAt } from "@/components/newquote/openNewQuote";
 import { accountKey } from "./useAccountQueries";
 
 // What a person can do to an account's calls, notes and tasks (story CRM-E1.5), offered to the places that draw them (the header's buttons, a contact's
@@ -23,7 +25,8 @@ type Open =
   | { mode: "edit"; item: ActivityItem }
   | { mode: "add"; item: ActivityItem }
   | { mode: "contact" }
-  | { mode: "opportunity"; renewal?: StartingRenewal }
+  | { mode: "opportunity"; renewal?: StartingRenewal; quote?: boolean }
+  | { mode: "quote" }
   | { mode: "move"; contact: ContactRow }
   | { mode: "pick"; contact: ContactRow }
   | { mode: "merge"; keptId: string; removedId: string }
@@ -53,6 +56,8 @@ export function AccountActionsProvider({ firmId, accountId, accountName, userId,
   }, []);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  // The page these actions are on: New quote opens over it (D-1709), and Save and close comes back to it.
+  const location = useLocation();
   // Every list of the account is asked again: a new row belongs in the Activity tab, its count and the Overview, and a task's state in each.
   const alsoKey = alsoRefresh?.join("\u0000");
   const refresh = useCallback(() => {
@@ -67,6 +72,7 @@ export function AccountActionsProvider({ firmId, accountId, accountName, userId,
     addTo: (item) => setOpen({ mode: "add", item }),
     addContact: () => setOpen({ mode: "contact" }),
     newOpportunity: () => setOpen({ mode: "opportunity" }),
+    startQuote: () => setOpen({ mode: "quote" }),
     startRenewal: (renewal) => setOpen({ mode: "opportunity", renewal }),
     canMove,
     move: (contact) => setOpen({ mode: "move", contact }),
@@ -106,9 +112,22 @@ export function AccountActionsProvider({ firmId, accountId, accountName, userId,
       )}
       {open?.mode === "opportunity" && (
         <NewOpportunityDialog
-          firmId={firmId} accountId={accountId} person={person} renewal={open.renewal} onRenewalTaken={refresh} onClose={close}
-          // Saving opens the new opportunity's own page (D-442, CRM-O1.1b's route); the account's lists are asked again for when the person comes back.
-          onCreated={(made) => { close(); refresh(); navigate(`/opportunities/${made.id}`); }}
+          firmId={firmId} accountId={accountId} person={person} renewal={open.renewal} startQuote={open.quote} onRenewalTaken={refresh} onClose={close}
+          // Saving opens the new opportunity's own page (D-442, CRM-O1.1b's route), or with "Save and start the quote" New quote at it over this page (#242); the
+          // account's lists are asked again for when the person comes back.
+          onCreated={(made, startQuote) => {
+            close();
+            refresh();
+            if (startQuote) openNewQuoteAt(navigate, made.id, location);
+            else navigate(`/opportunities/${made.id}`);
+          }}
+        />
+      )}
+      {open?.mode === "quote" && (
+        <StartAQuoteDialog
+          firmId={firmId} accountId={accountId} onClose={close}
+          onOpportunity={(id) => { close(); openNewQuoteAt(navigate, id, location); }}
+          onNew={() => setOpen({ mode: "opportunity", quote: true })}
         />
       )}
       {open?.mode === "move" && (

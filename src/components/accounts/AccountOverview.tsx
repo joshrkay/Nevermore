@@ -1,6 +1,6 @@
 import type { AccountFields, AccountPage } from "@/lib/accountPageApi";
 import { AccountDetailsPanel } from "./AccountDetails";
-import { AddContactButton, ContactsEmpty } from "./ActivityEntry";
+import { AddContactButton, ContactsEmpty, OpportunitiesEmpty } from "./ActivityEntry";
 import { activityColumns, contactColumns, EMPTY_WORDS, opportunityColumns, quoteColumns, tabAddress } from "./accountColumns";
 import { EmptyLine, ListPanel, Rows, SeeAll } from "./accountLists";
 import { RenewalsPanel } from "./AccountRenewals";
@@ -19,7 +19,7 @@ export function AccountOverview({ firmId, page, onSaved }: { firmId: string; pag
           {tabs.contacts.rows.length === 0 ? <ContactsEmpty words={EMPTY_WORDS.contacts} /> : <Rows caption="The first contacts" columns={contactColumns} rows={tabs.contacts.rows} rowKey={(r) => r.id} />}
         </ListPanel>
         <ListPanel id="overview-opportunities" heading="Opportunities" count={tabs.opportunities.count} seeAll={tabs.opportunities.count > 0 ? <SeeAll to={tabAddress("opportunities")} noun="opportunities" /> : undefined}>
-          {tabs.opportunities.rows.length === 0 ? <EmptyLine>{EMPTY_WORDS.opportunities}</EmptyLine> : <Rows caption="The first opportunities" columns={opportunityColumns} rows={tabs.opportunities.rows} rowKey={(r) => r.id} />}
+          {tabs.opportunities.rows.length === 0 ? <OpportunitiesEmpty words={EMPTY_WORDS.opportunities} /> : <Rows caption="The first opportunities" columns={opportunityColumns} rows={tabs.opportunities.rows} rowKey={(r) => r.id} />}
         </ListPanel>
         <ListPanel id="overview-quotes" heading="Quotes" count={tabs.quotes.count} seeAll={tabs.quotes.count > 0 ? <SeeAll to={tabAddress("quotes")} noun="quotes" /> : undefined}>
           {tabs.quotes.rows.length === 0

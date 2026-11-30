@@ -9,7 +9,8 @@ import { TAB_IDS, TAB_LABELS } from "./accountColumns";
 
 /**
  * The top of an account's page (screen 17): its name and status, then one line of industry, location, employees, website and owner, whichever of them it has.
- * Email (CRM-E1.2, slice 6.3) asks which contact and opens the place to write. Log a call, Add a task (CRM-E1.5) and New opportunity (CRM-A2.3, D-436) are offered only where there are actions to take: not in a Nevermore
+ * Email (CRM-E1.2, slice 6.3) asks which contact and opens the place to write. Log a call, Add a task (CRM-E1.5), New opportunity (CRM-A2.3, D-436) and Start a quote (CRM-Q2.1, #242: New quote at the
+ * account's open opportunity, or a new one first) are offered only where there are actions to take: not in a Nevermore
 
  * support session (ADR 0024) and not on an archived account, so nothing here is a button that does nothing (D-24).
  */
@@ -42,6 +43,7 @@ export function AccountHeader({ account, menu, email }: { account: AccountDetail
           {actions?.canAdd && <Button type="button" onClick={() => actions.log("call")}>Log a call</Button>}
           {actions?.canAdd && <Button type="button" variant="outline" onClick={() => actions.log("task")}>Add a task</Button>}
           {actions?.canAdd && <Button type="button" variant="outline" onClick={actions.newOpportunity}>New opportunity</Button>}
+          {actions?.canAdd && <Button type="button" variant="outline" onClick={actions.startQuote}>Start a quote</Button>}
           {email}
 
         </div>

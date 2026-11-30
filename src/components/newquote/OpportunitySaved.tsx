@@ -3,13 +3,13 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { IntakeInvite } from "./IntakeInvite";
+import { StartTheIntake } from "./StartTheIntake";
 import ChamberPage from "@/pages/ChamberPage";
 import AdvisorSubmissionPage from "@/pages/advisor/AdvisorSubmissionPage";
 import { ChoosePeos } from "@/components/opportunities/ChoosePeos";
 import { useStillNeeds } from "@/components/opportunities/useStillNeeds";
 import { certifiedViewShows, progressOf, stepToOpenAt } from "@/data/newQuote";
 import { sentToPeos } from "@/data/peoSend";
-import { startBrokerIntake } from "@/lib/brokerIntake";
 import { getOpportunityPage } from "@/lib/opportunityPageApi";
 
 // New quote opened on an opportunity (its own address, D-1709): the account, contact and opportunity step 1 made, and Save and close. There is no step 2 to 4 here
@@ -54,7 +54,7 @@ export function OpportunitySaved({ firmId, opportunityId, onClose, onWide }: { f
       {page.intake && !page.intake.certifiedAt && <IntakeInvite intakeId={page.intake.submissionId} contact={page.contacts.find((c) => c.main) ?? null} />}
       {page.intake && !page.intake.certifiedAt && <div className="h-[70vh] overflow-hidden rounded-md border border-border"><ChamberPage intakeId={page.intake.submissionId} embedded /></div>}
       {atChoosing && <ChoosePeos line={lineOf(page.opportunity.line)} startChosen alreadySent={sentToPeos(page.quotes)} needs={needs} onChoose={() => undefined} returnTo={`/new-quote/${opportunityId}`} onSent={() => void found.refetch()} />}
-      {stepToOpenAt(progressOf(page)) === 2 && <Button type="button" onClick={() => void startBrokerIntake(opportunityId).then(() => found.refetch())}>Start the intake</Button>}
+      {stepToOpenAt(progressOf(page)) === 2 && <StartTheIntake firmId={firmId} opportunityId={opportunityId} accountId={page.account.id} line={lineOf(page.opportunity.line)} onStarted={() => found.refetch()} />}
       <div className="flex gap-2">
         {certifiedViewShows(progressOf(page)) && <Button type="button" variant="outline" onClick={() => setBackToFlow(false)}>Certified answers</Button>}
         <Button type="button" onClick={onClose}>Save and close</Button>

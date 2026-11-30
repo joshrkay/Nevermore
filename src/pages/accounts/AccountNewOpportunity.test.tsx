@@ -43,12 +43,14 @@ const page = (over: Partial<Page> = {}): Page => ({
 
 const Where = () => {
   const l = useLocation();
-  return <p data-testid="where">{l.pathname + l.search}</p>;
+  const over = (l.state as { backgroundLocation?: { pathname: string } } | null)?.backgroundLocation?.pathname;
+  return <p data-testid="where">{l.pathname + l.search + (over ? ` over ${over}` : "")}</p>;
 };
 const renderPage = (path = "/accounts/a1", ws: Workspace = workspace()) => {
   const router = createMemoryRouter([
     { path: "/accounts/:id", element: <><AccountPage /><Where /></> },
     { path: "/opportunities/:id", element: <p data-testid="opportunity-page"><Where /></p> },
+    { path: "/new-quote/:id", element: <p data-testid="new-quote"><Where /></p> },
   ], { initialEntries: [path] });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}>
@@ -77,7 +79,8 @@ describe("New opportunity on an account's page", () => {
     expect(within(header).getByRole("button", { name: "New opportunity" })).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /^Opportunities/ }));
     const panel = await screen.findByRole("region", { name: /^Opportunities/ });
-    expect(within(panel).getByRole("button", { name: "New opportunity" })).toBeInTheDocument();
+    // Over the tab, and in its "No opportunities yet." line (D-1766).
+    expect(within(panel).getAllByRole("button", { name: "New opportunity" })).toHaveLength(2);
   });
 
   // Catches: a button where the database will refuse every write (a Nevermore support session, ADR 0024): no button that does nothing (D-24).
@@ -85,6 +88,7 @@ describe("New opportunity on an account's page", () => {
     renderPage("/accounts/a1", workspace({ isSupport: true }));
     await screen.findByRole("heading", { level: 1, name: "Harborview Dental Group" });
     expect(screen.queryByRole("button", { name: "New opportunity" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start a quote" })).toBeNull();
   });
   // Catches: a button where nothing can be added (an archived account, D-222): no button that does nothing (D-24).
   it("offers none on an archived account", async () => {
@@ -92,6 +96,7 @@ describe("New opportunity on an account's page", () => {
     renderPage();
     await screen.findByRole("heading", { level: 1, name: "Harborview Dental Group" });
     expect(screen.queryByRole("button", { name: "New opportunity" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start a quote" })).toBeNull();
   });
 
   // Catches: the form opening for another account, a save that leaves the person on the account (D-442: saving opens the new opportunity's page), the page not told
@@ -122,5 +127,74 @@ describe("New opportunity on an account's page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(opportunities.createOpportunity).not.toHaveBeenCalled();
     expect(screen.getByTestId("where")).toHaveTextContent("/accounts/a1");
+  });
+});
+
+describe("Ways into New quote from an account (CRM-Q2.1, D-441, #242)", () => {
+  const opportunityRow = (id: string, name: string, stage: string) => ({ id, name, stage, targetStart: null, submissionId: null });
+  const withOpportunities = (rows: ReturnType<typeof opportunityRow>[]) =>
+    client.listAccountTab.mockImplementation(async (_f: string, _a: string, tab: string) => (tab === "opportunities" ? tabOf(rows) : tabOf([])));
+  const headerOf = async () => (await screen.findByRole("heading", { level: 1, name: "Harborview Dental Group" })).closest("header") as HTMLElement;
+
+  // Catches: Save and start the quote making the opportunity and then leaving the agent on its page, or New quote opened over nothing (Save and close would
+  // then lose the account the agent was on).
+  it("opens New quote at the new opportunity, over the account, after Save and start the quote", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await headerOf()).getByRole("button", { name: "New opportunity" }));
+    const dialog = await screen.findByRole("dialog", { name: "New opportunity" });
+    await user.click(await within(dialog).findByRole("button", { name: "Save and start the quote" }));
+    await waitFor(() => expect(screen.getByTestId("new-quote")).toBeInTheDocument());
+    expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o9 over /accounts/a1");
+  });
+
+  // Catches: an account's Start a quote that asks the agent which opportunity when there is only one, or starts a second opportunity beside it.
+  it("goes straight to the account's one open opportunity", async () => {
+    const user = userEvent.setup();
+    withOpportunities([opportunityRow("o1", "2027 PEO search", "qualifying"), opportunityRow("o0", "2025 PEO search", "won")]);
+    renderPage();
+    await user.click(within(await headerOf()).getByRole("button", { name: "Start a quote" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o1 over /accounts/a1"));
+    expect(opportunities.createOpportunity).not.toHaveBeenCalled();
+  });
+
+  // Catches: an account with no open opportunity sent to New quote with nothing to quote, or to step 1 to choose the account it was started from.
+  it("makes the opportunity first when the account has none open, from the header or the empty Opportunities line", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("No opportunities yet.");
+    const line = screen.getByText("No opportunities yet.").closest("p") as HTMLElement;
+    await user.click(within(line).getByRole("button", { name: "Start a quote" }));
+    const dialog = await screen.findByRole("dialog", { name: "Start a quote" });
+    await user.click(await within(dialog).findByRole("button", { name: "Save and start the quote" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o9 over /accounts/a1"));
+    expect(opportunities.createOpportunity).toHaveBeenCalledWith("f1", "a1", expect.objectContaining({ name: "PEO search" }));
+  });
+
+  // Catches: one of several open opportunities picked silently (the quote then lands on the wrong search), a closed one offered, or no way to start a new one.
+  it("asks which open opportunity when there are several, the newest chosen, or a new one", async () => {
+    const user = userEvent.setup();
+    withOpportunities([opportunityRow("o2", "2027 workers' comp search", "qualifying"), opportunityRow("o1", "2027 PEO search", "intake_under_way"), opportunityRow("o0", "2025 PEO search", "lost")]);
+    renderPage();
+    await user.click(within(await headerOf()).getByRole("button", { name: "Start a quote" }));
+    const chooser = await screen.findByRole("dialog", { name: "Start a quote" });
+    const choices = within(chooser).getAllByRole("radio");
+    expect(choices.map((c) => c.closest("label")?.textContent)).toEqual(["2027 workers' comp search, Qualifying", "2027 PEO search, Intake under way", "New opportunity"]);
+    expect(choices[0]).toBeChecked();
+    await user.click(choices[1]);
+    await user.click(within(chooser).getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o1 over /accounts/a1"));
+  });
+
+  it("opens the New opportunity form from the choice of a new one", async () => {
+    const user = userEvent.setup();
+    withOpportunities([opportunityRow("o2", "2027 workers' comp search", "qualifying"), opportunityRow("o1", "2027 PEO search", "qualifying")]);
+    renderPage();
+    await user.click(within(await headerOf()).getByRole("button", { name: "Start a quote" }));
+    const chooser = await screen.findByRole("dialog", { name: "Start a quote" });
+    await user.click(within(chooser).getByRole("radio", { name: "New opportunity" }));
+    await user.click(within(chooser).getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("button", { name: "Save and start the quote" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Start a quote" })).toHaveTextContent("the opportunity first, then New quote opens at its intake");
   });
 });
