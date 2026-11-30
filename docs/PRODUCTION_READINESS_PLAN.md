@@ -160,6 +160,7 @@ Owners: `FE` frontend, `BE` backend/database, `FS` full stack, `PM` product, `QA
 | 2026-11-04 | C-3.1 marked DONE: the story still read PARTIAL after `20261104120000` shipped the server-assigned File ID and the repeat check. Added a test that sends the same certification twice at the same moment on two connections (dblink), with the browser's version check and without, and certifies two intakes at once. It found no fault: the second request waits on the first's row lock and records nothing, and the second intake takes the next number. Section 1.2, the defects table, D15, D34 and the glossary no longer describe the File ID as built in the browser or set when the intake starts. The Story Index (section 7), the section 1.5 counts and the section 6 exit criteria had fallen behind the stories' own status lines (Epics C and D closed without them, and the section 1.5 counts missed later Epic I changes); all three are regenerated from the status lines: 14 Epic C and D rows in the Story Index, Epics C, D and I in section 1.5, and M1 43 of 54, M2 20 of 39, M3 6 of 13. No code or migration change. |
 | 2026-11-04 | C-2.4 closed, and C-3.1 tightened. Draft consent wording is marked on the Manuscript page and PDF (label and watermark), decided by the version signed, with one label and one approved-versions list in `certification.ts`. The browser no longer sends a File ID; migration `20261104131000_certification_file_id_check.sql` (either deploy order) refuses a certification whose File ID isn't its intake's. An end-to-end test sends four identical certifications through the HTTP stack at once and gets one. LEGAL's sign-off (D3, D10) is still open. See C-2.4, C-3.1. |
 | 2026-10-28 | The intake-to-PDF end-to-end test, its `e2e/stack` stand-ins and the `e2e` CI job (I-4.3, I-4.4). Also on `main`, not re-checked against their stories in 2.4: a save-status indicator and resume of the latest intake, public copy that no longer promises what the product doesn't do, no new intake started over one that could not be loaded, and a script that sets up and checks a Supabase project. |
+| 2026-11-30 | F-0.3: `docs/ROUTE_ACCESS.md` maps all 48 routes (who can open each, its guards, and what the database decides), with `src/routeAccess.guard.test.ts` holding it to `src/App.tsx` and `FirmAddressGate`. US-2.1c marked DONE: its sections and coverage test shipped with C-1 to D-3 (`6904aeea`). Found while mapping: `/advisor/held` likely shows a platform admin an empty list (an open issue on that row). No migration. |
 
 Both busy days also include commits titled 'repair main after ... merges' (for example `7260101`, `7e3cd6d`, `b543876`, `d5ad19f`, `1f65822`), which fix breakage from overlapping branches. The `chamber-extract` break came from another merge of that kind, and no later commit repaired it.
 
@@ -180,7 +181,7 @@ Both busy days also include commits titled 'repair main after ... merges' (for e
 | J Release operations | 2 | 2 | 0 | 1 | 2 | 7 |
 | **Total** | **67** | **22** | **11** | **2** | **5** | **107** |
 
-45 of 54 milestone-M1 stories are DONE or SUPERSEDED (intent met, except B-1.3: its work moved to US-2.3a, which is not started); 26 of 40 M2 (J-2.3 since 2.13); 7 of 13 M3 (J-2.2 since 2.11). The plan now holds 107 stories: v1.0's 104, two found during this refresh (F-0.4, C-2.4) and one from the go-to-market plan (J-2.3).
+47 of 54 milestone-M1 stories are DONE or SUPERSEDED (intent met, except B-1.3: its work moved to US-2.3a, which is not started); 26 of 40 M2 (J-2.3 since 2.13); 7 of 13 M3 (J-2.2 since 2.11). The plan now holds 107 stories: v1.0's 104, two found during this refresh (F-0.4, C-2.4) and one from the go-to-market plan (J-2.3).
 
 ---
 
@@ -266,9 +267,9 @@ Status is the state of each decision in the code today. Engineering proceeds on 
 - **Remaining:** Errors are still `{error}` with no `code` field (the AC asks for a code and a message). The one manual Lenore exchange in a preview environment has not been done, and neither fixed function has been deployed or called live. The functions now import from `supabase/functions/_shared`, so confirm the deploy mechanism bundles it.
 
 #### F-0.3 Document the route access map
-- **Status:** **PARTIAL** · **Size:** S · **Priority:** Highest · **Owner:** PM + FS · **Depends:** none · **Milestone:** M1
-- **Built:** Guards exist: `RequireAuth` on `/start` and `/profile`, `RequireAdvisor` on `/advisor*`. `/manuscript` has no route guard, but the page needs a signed-in user and a `?session=` id and RLS decides what is returned. `/manuscript/demo` is a labelled sample. `docs/ADVISOR_ACCESS.md` documents the two advisor routes.
-- **Remaining:** Write `docs/ROUTE_ACCESS.md` covering every route in `src/App.tsx` (including `/login`, `/profile`, `/manuscript`, `/manuscript/demo`) and add the test that fails when a route is missing from it. The guards are named `RequireAuth` and `RequireAdvisor`; there is no `ProtectedRoute`.
+- **Status:** **DONE** · **Size:** S · **Priority:** Highest · **Owner:** PM + FS · **Depends:** none · **Milestone:** M1
+- **Built (2026-11-30):** `docs/ROUTE_ACCESS.md` covers every route in `src/App.tsx`, all 48 now that the firm's workspace has its own pages. It gives each route who can open it, the guards in front of it, and what the page and the database decide. It also describes the layers every request passes (`AuthRedirectGate`, `FirmAddressGate`, the route's guard), each guard (`RequireAuth`, `RequireFirm` and its owner mode, `RequirePlatformAdmin`, the workspace's layout route), the level and change rules the workspace's functions share, and what a firm's own address opens to whom. `src/routeAccess.guard.test.ts` reads the route table from `App.tsx` and fails when the doc misses a route, lists one the app doesn't have or lists one twice. It also fails when the doc names other guards than `App.tsx` puts in front of a route, or leaves out a page `FirmAddressGate` opens to non-members.
+- **Notes:** Written from the code, not by opening each route in a browser. Writing it found one likely defect, recorded as an open issue on `/advisor/held`: the held-mail list reads the table directly, row security lets only firm members read held mail, and `admin_held_mail()` isn't called, so a platform admin who belongs to no firm likely sees an empty list.
 
 #### F-0.4 Type-check and import-check edge functions in CI
 - **Status:** **DONE** · **Size:** S · **Priority:** Highest · **Owner:** BE · **Depends:** F-0.2 · **Milestone:** M1
@@ -731,7 +732,8 @@ Four parent stories, delivered as nine child stories. Each child ships alone, mi
   - *Built:* `useLenoreVoice.test.ts` (each failure, the timeout with fake timers, a second click, cancel, stale attempts), `voiceSession.test.ts` (the transitions), `VoiceOrb.test.tsx`, `MobileTranscript.test.tsx` and `ChamberPage.test.tsx` (the orb follows the call; "Continue in text" focuses the input on a phone).
 
 ##### US-2.1c Manuscript coverage
-- **Status:** **NOT STARTED** · **Size:** M · **Priority:** High · **Owner:** FE · **Depends:** 2.1a · **Milestone:** M1
+- **Status:** **DONE** · **Size:** M · **Priority:** High · **Owner:** FE · **Depends:** 2.1a · **Milestone:** M1
+- **Built (2026-11-04, with C-1 to D-3, commit `6904aeea`; marked DONE 2026-11-30):** The Manuscript has a workers' comp section (the four fields, the census class codes, and since K-3.4 the ACORD 130 questions) and an "Operations & HR" section, and the page and the PDF print the same sections in the same order (`ManuscriptPage.test.tsx`, `manuscriptPdf.test.ts`). `manuscript.test.ts` fails when an intake field has no row in its Review section and isn't listed as rendered another way, with the reason; K-5.3 adds the same rule for each fact of a census row, whose ZIP and class code are printed.
 - **Scope:**
   - A workers' comp section with the four fields and the census class codes.
   - An "Operations & HR" section with the 13 fields not mapped today (D30).
@@ -1330,7 +1332,7 @@ v1.0's tiered starting order is replaced. This order follows the milestone tags 
 
 | Criterion | Status |
 |---|---|
-| All M1 stories are done. | **Not met.** 45 of 54 are DONE or SUPERSEDED. |
+| All M1 stories are done. | **Not met.** 47 of 54 are DONE or SUPERSEDED. |
 | A test prospect completes text intake, review, certification, submission, and PDF download with real data. | **Shown in CI against stand-ins, not live.** The end-to-end test (I-4.3) completes text intake, review, certification, submission and PDF download in a browser with a scripted AI model and a Supabase stand-in. It is not shown on a deployed environment, with a real model or real Supabase, or with document upload. |
 | No "Meridian" text appears in the live path. | **Mostly met.** The live Manuscript never renders the sample (tested). 'Meridian Creative Group' remains in `chamberTypes.ts` and an `AuthPage` placeholder (D-1.5). |
 | Two sessions cannot access each other's data (automated test). | **Met at the database level.** The SQL matrix covers cross-user reads and writes and runs in CI (not run in this refresh). There is no HTTP-level test. |
@@ -1364,7 +1366,7 @@ v1.0's tiered starting order is replaced. This order follows the milestone tags 
 |---|---|---|---|---|---|
 | F-0.1 | Stop tracking `.env` and confirm secret hygiene | S | Highest | M1 | PARTIAL |
 | F-0.2 | Put the AI provider behind an adapter | M | Highest | M1 | PARTIAL |
-| F-0.3 | Document the route access map | S | Highest | M1 | PARTIAL |
+| F-0.3 | Document the route access map | S | Highest | M1 | DONE |
 | F-0.4 | Type-check and import-check edge functions in CI | S | Highest | M1 | DONE |
 | A-1.1 | Intake session data model | M | Highest | M1 | SUPERSEDED |
 | A-1.2 | Create a guest session and issue a continuation token | M | Highest | M1 | SUPERSEDED |
