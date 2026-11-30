@@ -106,6 +106,28 @@ export function NewOpportunityButton() {
   return <Button type="button" size="sm" onClick={actions.newOpportunity}>New opportunity</Button>;
 }
 
+/**
+ * The empty Opportunities list: "No opportunities yet." and, where something can be added (not in a Nevermore support session, not on an archived account),
+ * "New opportunity or Start a quote" (D-1766, #242).
+ */
+export function OpportunitiesEmpty({ words }: { words: string }) {
+  const actions = useAccountActions();
+  const link = "min-h-9 text-primary underline underline-offset-2 hover:text-primary/90";
+  return (
+    <p className="text-sm text-muted-foreground py-2">
+      <span>{words}</span>
+      {actions?.canAdd && (
+        <>
+          {" "}
+          <button type="button" className={link} onClick={actions.newOpportunity}>New opportunity</button>
+          {" or "}
+          <button type="button" className={link} onClick={actions.startQuote}>Start a quote</button>
+        </>
+      )}
+    </p>
+  );
+}
+
 /** The empty Contacts list: "No contacts yet." and, where a contact can be added (not in a Nevermore support session, not on an archived account), "Add a contact". */
 export function ContactsEmpty({ words }: { words: string }) {
   const actions = useAccountActions();

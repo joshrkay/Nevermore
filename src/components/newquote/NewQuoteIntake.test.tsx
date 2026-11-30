@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,9 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const getOpportunityPage = vi.fn();
 vi.mock("@/lib/opportunityPageApi", async () => ({ ...(await vi.importActual<object>("@/lib/opportunityPageApi")), getOpportunityPage: (...a: unknown[]) => getOpportunityPage(...a) }));
-const brokerIntake = { startBrokerIntake: vi.fn(), inviteClient: vi.fn(), remindClient: vi.fn(), fetchIntakeInviteStatus: vi.fn() };
+const brokerIntake = {
+  startBrokerIntake: vi.fn(), inviteClient: vi.fn(), remindClient: vi.fn(), fetchIntakeInviteStatus: vi.fn(), fetchAccountCertifiedAnswers: vi.fn(), startBrokerIntakeFromCertified: vi.fn(),
+};
 vi.mock("@/lib/brokerIntake", async () => ({ ...(await vi.importActual<object>("@/lib/brokerIntake")), ...brokerIntake }));
 vi.mock("@/pages/ChamberPage", () => ({
   default: ({ intakeId, embedded }: { intakeId?: string; embedded?: boolean }) => <div data-testid="chamber">{`${intakeId ?? "none"}|${embedded ? "embedded" : "page"}`}</div>,
@@ -54,6 +56,7 @@ const open = async () => {
 beforeEach(() => {
   for (const m of [getOpportunityPage, onClose, ...Object.values(brokerIntake)]) m.mockReset();
   brokerIntake.fetchIntakeInviteStatus.mockResolvedValue({ state: "none" });
+  brokerIntake.fetchAccountCertifiedAnswers.mockResolvedValue([]);
 });
 
 describe("New quote step 2 starts the intake (CRM-Q2.2, D-1872)", () => {
@@ -63,7 +66,19 @@ describe("New quote step 2 starts the intake (CRM-Q2.2, D-1872)", () => {
     brokerIntake.startBrokerIntake.mockResolvedValue({ intakeId: "i1" });
     const { user, dialog } = await open();
     await user.click(await within(dialog).findByRole("button", { name: "Start the intake" }));
-    expect(brokerIntake.startBrokerIntake).toHaveBeenCalledWith("o1");
+    expect(brokerIntake.startBrokerIntake).toHaveBeenCalledWith("o1", "f1");
+  });
+
+  // Break caught: a refused start (a lost opportunity, an archived account, a closing firm) did nothing on screen: the promise had no catch, so the agent pressed
+  // again and again with no word of why (#242).
+  it("says why a start was refused, and starts nothing twice while one is on its way", async () => {
+    getOpportunityPage.mockResolvedValue(page());
+    brokerIntake.startBrokerIntake.mockRejectedValue(new Error("This opportunity was marked lost. Reopen it before starting a quote."));
+    const { user, dialog } = await open();
+    await user.click(await within(dialog).findByRole("button", { name: "Start the intake" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This opportunity was marked lost. Reopen it before starting a quote.");
+    expect(within(dialog).getByRole("button", { name: "Start the intake" })).toBeEnabled();
+    expect(within(dialog).queryByTestId("chamber")).not.toBeInTheDocument();
   });
 
   // Break caught: after the intake is made the dialog still shows "Start the intake" (the opportunity is not read again), or opens nothing, so the agent sees no Lenore and no tabs.
@@ -74,6 +89,56 @@ describe("New quote step 2 starts the intake (CRM-Q2.2, D-1872)", () => {
     await user.click(await within(dialog).findByRole("button", { name: "Start the intake" }));
     expect(await within(dialog).findByTestId("chamber")).toHaveTextContent("i1|embedded");
     expect(within(dialog).queryByRole("button", { name: "Start the intake" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Start from last year's certified answers (D-441, #242)", () => {
+  const certified = (over: Record<string, unknown> = {}) => ({ line: "peo", fileId: "EAA-2026-0301", version: 2, certifiedAt: "2026-03-01T10:00:00Z", opportunityName: "2026 PEO search", ...over });
+
+  // Break caught: the agent re-enters a whole intake the employer certified last year, or is offered a start that can only be refused.
+  it("is offered where the account holds answers certified for the same line, naming which, and starts from them", async () => {
+    getOpportunityPage.mockResolvedValueOnce(page()).mockResolvedValue(page({ intake: draftIntake() }));
+    brokerIntake.fetchAccountCertifiedAnswers.mockResolvedValue([certified(), certified({ line: "workers_comp", fileId: "EAA-2026-0400" })]);
+    brokerIntake.startBrokerIntakeFromCertified.mockResolvedValue({ intakeId: "i1", answers: 12 });
+    const { user, dialog } = await open();
+    const start = await within(dialog).findByRole("button", { name: "Start from last year's certified answers" });
+    expect(brokerIntake.fetchAccountCertifiedAnswers).toHaveBeenCalledWith("f1", "a1");
+    expect(within(dialog).getByText(/The answers certified for 2026 PEO search \(EAA-2026-0301, version 2, Mar 1, 2026\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Never the FEIN, the census or the owners\./)).toBeInTheDocument();
+    await user.click(start);
+    expect(brokerIntake.startBrokerIntakeFromCertified).toHaveBeenCalledWith("o1", "f1");
+    expect(brokerIntake.startBrokerIntake).not.toHaveBeenCalled();
+    expect(await within(dialog).findByTestId("chamber")).toHaveTextContent("i1|embedded");
+  });
+
+  // Break caught: a workers' comp search offered a PEO search's answers (a different intake, ADR 0029), or the offer shown where nothing was certified.
+  it("is not offered for answers certified for another line, or where nothing is certified", async () => {
+    getOpportunityPage.mockResolvedValue(page({ opportunity: { id: "o1", name: "2027 workers' comp search", stage: "qualifying", submissionId: null, line: "workers_comp" } }));
+    brokerIntake.fetchAccountCertifiedAnswers.mockResolvedValue([certified()]);
+    const { dialog } = await open();
+    await within(dialog).findByRole("button", { name: "Start the intake" });
+    await waitFor(() => expect(brokerIntake.fetchAccountCertifiedAnswers).toHaveBeenCalled());
+    expect(within(dialog).queryByRole("button", { name: /certified answers/ })).not.toBeInTheDocument();
+  });
+
+  // Break caught: a failed check for certified answers hides the plain start too, or shows a button whose start can only fail.
+  it("offers the plain start alone when the check for certified answers fails", async () => {
+    getOpportunityPage.mockResolvedValue(page());
+    brokerIntake.fetchAccountCertifiedAnswers.mockRejectedValue(new Error("down"));
+    const { dialog } = await open();
+    expect(await within(dialog).findByRole("button", { name: "Start the intake" })).toBeEnabled();
+    await waitFor(() => expect(brokerIntake.fetchAccountCertifiedAnswers).toHaveBeenCalled());
+    expect(within(dialog).queryByRole("button", { name: /certified answers/ })).not.toBeInTheDocument();
+  });
+
+  // Break caught: a start refused because the certification was superseded meanwhile (P0002) reads as a failure to try again, which can never succeed.
+  it("says the database's words when there is nothing to start from after all", async () => {
+    getOpportunityPage.mockResolvedValue(page());
+    brokerIntake.fetchAccountCertifiedAnswers.mockResolvedValue([certified()]);
+    brokerIntake.startBrokerIntakeFromCertified.mockRejectedValue(new Error("No earlier opportunity on this account has certified answers to start from."));
+    const { user, dialog } = await open();
+    await user.click(await within(dialog).findByRole("button", { name: "Start from last year's certified answers" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("No earlier opportunity on this account has certified answers to start from.");
   });
 });
 

@@ -9,12 +9,16 @@ import { ContactError } from "@/lib/contactApi";
 import { convertLead, getConvertMatches, type ConvertMatch, type Converted } from "@/lib/leadConvertApi";
 import type { LeadFields } from "@/lib/leadPageApi";
 
-/** Convert a lead (story CRM-L2.2, screen 22). */
+/**
+ * Convert a lead (story CRM-L2.2, screen 22). "Convert and start a quote" (D-810, #242) converts the same way and then has the page open New quote at the new
+ * opportunity, at step 2 (CRM-Q2.1: started from a converted lead, step 1 is done); it is offered only while an opportunity is to be made, since New quote needs one.
+ */
 export function ConvertLeadDialog({ firmId, lead, onClose, onConverted }: {
   firmId: string;
   lead: Pick<LeadFields, "id" | "name" | "business" | "email" | "phone">;
   onClose: () => void;
-  onConverted: (made: Converted) => void;
+  /** `startQuote` is true after "Convert and start a quote": the page opens New quote at `made.opportunity`. */
+  onConverted: (made: Converted, startQuote: boolean) => void;
 }) {
   const makes = convertingMakes(lead);
   const parts = makes.contact !== null ? personNameParts(lead.name) : { firstName: "", lastName: "" };
@@ -33,19 +37,24 @@ export function ConvertLeadDialog({ firmId, lead, onClose, onConverted }: {
   const [makeOpportunity, setMakeOpportunity] = useState(true);
   const opportunityName = typedName ?? `${account?.name ?? makes.account} – PEO search`;
   const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const submit = async () => {
+  const submit = async (startQuote: boolean) => {
     // The contact's two rules, in the database's own words, before anything is sent.
     if (makeContact && lastName.trim() === "") return setProblem("Enter the contact's last name.");
     if (makeContact && email.trim() === "" && phone.trim() === "") return setProblem("Enter an email or a phone number.");
     setProblem(null);
+    setBusy(true);
     try {
-      onConverted(await convertLead(firmId, lead.id, {
+      const made = await convertLead(firmId, lead.id, {
         accountId: account?.id ?? null, makeContact, firstName, lastName, email, phone,
         makeOpportunity, opportunityName: makeOpportunity ? opportunityName : "", targetStart,
-      }));
+      });
+      onConverted(made, startQuote && made.opportunity !== null);
     } catch (err) {
       setProblem(err instanceof ContactError && err.kind !== "failed" ? err.message : "Couldn't convert the lead. Check your connection and try again.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -97,8 +106,9 @@ export function ConvertLeadDialog({ firmId, lead, onClose, onConverted }: {
         </fieldset>
         {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-          <Button type="button" onClick={() => void submit()}>Convert</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          {makeOpportunity && <Button type="button" variant="outline" disabled={busy} onClick={() => void submit(true)}>Convert and start a quote</Button>}
+          <Button type="button" disabled={busy} onClick={() => void submit(false)}>Convert</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

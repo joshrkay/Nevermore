@@ -232,6 +232,7 @@
 \i supabase/migrations/20261206090000_lead_labels_column.sql
 \i supabase/migrations/20261207090000_merge_leads.sql
 \i supabase/migrations/20261208090000_email_settings.sql
+\i supabase/migrations/20261209090000_new_quote_entries.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -1474,7 +1475,9 @@ DECLARE
     -- Merging two leads (CRM-S4.3): a member's, asking assert_firm_writable first
     'merge_leads',
     -- Email settings (CRM-X2.1): an owner's reminder to the members with no mailbox, asking assert_firm_writable first
-    'remind_to_connect_mailbox'];
+    'remind_to_connect_mailbox',
+    -- Ways into New quote (#242): a member's intake started from the account's certified answers, asking assert_firm_writable first
+    'start_broker_intake_from_certified'];
   -- Not a member's change to a firm's data, with why.
   exempt jsonb := jsonb_build_object(
     'admin_answer_market_request', 'a platform admin''s: the answer to a firm''s request for a market',

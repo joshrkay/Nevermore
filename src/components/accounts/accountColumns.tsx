@@ -75,8 +75,8 @@ export const activityColumns: Column<ActivityRow>[] = [
 
 
 /**
- * What a list with nothing in it says, in the story's words. An action that does not exist yet (New opportunity and New quote beside these words are later) is left out and its words
- * kept. "Add a contact" (CRM-A2.2) is drawn beside "No contacts yet." by `ContactsEmpty`, where a contact can be added.
+ * What a list with nothing in it says, in the story's words. "Add a contact" (CRM-A2.2) is drawn beside "No contacts yet." by `ContactsEmpty`, and "New opportunity or
+ * Start a quote" (#242) beside "No opportunities yet." by `OpportunitiesEmpty`, where each can be done.
  */
 export const EMPTY_WORDS = {
   contacts: "No contacts yet.",

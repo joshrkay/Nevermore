@@ -283,6 +283,7 @@
 \i supabase/migrations/20261206090000_lead_labels_column.sql
 \i supabase/migrations/20261207090000_merge_leads.sql
 \i supabase/migrations/20261208090000_email_settings.sql
+\i supabase/migrations/20261209090000_new_quote_entries.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1848,6 +1849,11 @@ INSERT INTO callable VALUES
   ('set_my_email_signature(p_signature text)', 'own', NULL, 'the caller sets or clears their own email signature; about the caller only'),
   ('firm_mailbox_status(p_firm_id uuid)', 'own', NULL, 'a current owner of the firm, or a support session there, reads how many of its members have connected a mailbox and who has not; 42501 for every other caller'),
   ('remind_to_connect_mailbox(p_firm_id uuid)', 'own', NULL, 'a current owner of a writable firm queues a reminder to each member with no mailbox, once a day each; 42501 for every other caller');
+-- Ways into New quote (#242, 20261209090000): an account's certified answers to start from, and an intake started from them; each asks the firm itself, probed
+-- with two firms below (4e).
+INSERT INTO callable VALUES
+  ('account_certified_answers(p_account_id uuid, p_firm_id uuid)', 'own', NULL, 'a current member of the firm who may see the account reads, for each line, the File ID and version an intake could start from, never an answer; PT404 for an account they may not see, 42501 for anyone else'),
+  ('start_broker_intake_from_certified(p_opportunity_id uuid, p_firm_id uuid)', 'own', NULL, 'a current member of a writable firm starts the intake of one of its opportunities with the answers certified for another of the account''s, as start_broker_intake does; the same refusal for another firm''s opportunity as for one that does not exist');
 -- The duplicate warning for a new lead (BR-5.4, 20261202090000): asks the firm itself; probed with two firms below (4e).
 INSERT INTO callable VALUES
   ('duplicate_lead_check(p_firm_id uuid, p_name text, p_business text, p_email text, p_state text)', 'own', NULL,
@@ -2835,6 +2841,12 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
   ('firm_mailbox_status', 'admin', 'by_id', $$SELECT jsonb_typeof(public.firm_mailbox_status({firm}))$$, ARRAY['42501'], '^ok:object$', ARRAY['admin', 'owner_b']),
   ('remind_to_connect_mailbox', 'admin', 'by_id', $$SELECT jsonb_typeof(public.remind_to_connect_mailbox({firm}))$$, ARRAY['42501'], '^ok:object$', ARRAY['admin', 'owner_b']);
+
+-- ---- Ways into New quote (#242, 20261209090000): any member who may see the account asks what an intake could start from; the start gets a member past the firm
+-- to the opportunity already holding an intake (PT409, start_broker_intake's), as the plain start's probe does.
+INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
+  ('account_certified_answers', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.account_certified_answers({acct}, {firm}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:array$'),
+  ('start_broker_intake_from_certified', 'advisor', 'by_id', $$SELECT public.start_broker_intake_from_certified({opp}, {firm})::text$$, ARRAY['42501', 'PT404', 'P0002'], '^PT409$');
 
 -- ---- The duplicate warning for a new lead (BR-5.4, 20261202090000): any member's question about their own firm.
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
@@ -5060,6 +5072,9 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('firm_mailbox_status', 'firm_scoped', 'a current owner of the firm named, or a support session there, reads how many of its members have connected a mailbox; refused for anyone else'),
   ('remind_to_connect_mailbox', 'firm_scoped', 'a current owner of the firm named queues a reminder to its members with no mailbox; refused for anyone else'),
   ('add_sender_signature', 'trigger', 'adds the sender''s own signature to a message the product records to send for them (direction outbound or sent), inside that insert'),
+  ('account_certified_answers', 'firm_scoped', 'a current member of the firm the call acts for, who may see the account, reads what an intake could start from (#242); refused for anyone else'),
+  ('start_broker_intake_from_certified', 'firm_scoped', 'a current member of the firm starts an opportunity''s intake from the account''s certified answers (#242), through start_broker_intake; the same refusal for another firm''s opportunity as for one that does not exist'),
+  ('certified_answers_to_start_from', 'service_only', 'the newest certification still in force of another opportunity on the account, read inside account_certified_answers and start_broker_intake_from_certified, which check first; no API role can call it'),
   ('reply_to_peo', 'firm_scoped', 'a current member of the quote request''s firm, with a connected mailbox, replies on its PEO''s thread (BR-3.4); the same refusal for another firm''s quote request as for one that does not exist (4e)');
 -- The duplicate warning for a new lead (20261202090000).
 INSERT INTO fn_class (fn, class, why) VALUES

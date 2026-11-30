@@ -1,10 +1,12 @@
 import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { RefreshCw, SearchX, Trash2, UserPlus } from "lucide-react";
 import { leadsTableWords } from "@/data/leads";
 import { countLeadsViews, fetchLeadsPage, leadExportColumnsFor, useLeadsTable } from "@/components/leads/leadsTable";
 import { ConvertLeadDialog } from "@/components/leads/ConvertLeadDialog";
+import { openNewQuoteAt } from "@/components/newquote/openNewQuote";
 import { NewLeadDialog } from "@/components/leads/NewLeadDialog";
 import { MergeDialog } from "@/components/accounts/MergeDialog";
 import { LEAD_BULK_KINDS, LEAD_BULK_TITLES, type LeadBulkKind } from "@/components/leads/leadBulkWords";
@@ -40,6 +42,8 @@ const LeadsPage = () => {
   const { firmId } = useFirmReady();
   const location = useTableAddress(table);
   const { address, hrefFor, change } = location;
+  const navigate = useNavigate();
+  const here = useLocation();
   const fetchPage = useMemo(() => fetchLeadsPage(firmId), [firmId]);
   const countViews = useMemo(() => countLeadsViews(firmId), [firmId]);
   const data = useTableRows(table, address, fetchPage);
@@ -231,12 +235,14 @@ const LeadsPage = () => {
             firmId={firmId}
             lead={converting}
             onClose={() => setConverting(null)}
-            onConverted={(made) => {
+            onConverted={(made, startQuote) => {
               setConverting(null);
               toast.success(`Converted into ${made.account.name}`);
               // The lead is Converted now, and the menu counts open leads: the table is read again, with what it asked about the rows.
               refresh();
               void queryClient.invalidateQueries({ queryKey: ["menu-counts"] });
+              // Convert and start a quote (D-810, #242): New quote opens at the new opportunity, over the table.
+              if (startQuote && made.opportunity) openNewQuoteAt(navigate, made.opportunity.id, here);
             }}
           />
         )}

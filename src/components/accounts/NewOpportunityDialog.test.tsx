@@ -54,7 +54,7 @@ beforeEach(() => {
 
 describe("the New opportunity form (screen 25)", () => {
   // Catches: a field of the story missing, the account not filled in and read-only (D-436), the stage not shown as Qualifying and fixed (D-409), the employees and
-  // main contact not offered from the account (D-438), the owner not the person by default, or a button of a later epic shown (D-402, D-441).
+  // main contact not offered from the account (D-438), the owner not the person by default, or a save missing (D-441: Save and start the quote, #242).
   it("opens with the story's fields, the account read-only, Qualifying fixed, and the account's employees and main contact offered", async () => {
     const { dialog } = await open();
     expect(within(dialog).getByText("On Harborview Dental Group")).toBeInTheDocument();
@@ -70,8 +70,8 @@ describe("the New opportunity form (screen 25)", () => {
     expect(field(dialog, "Main contact")).toHaveDisplayValue("Elena Marsh, Practice Manager");
     await waitFor(() => expect(field(dialog, "Owner")).toHaveValue("u1"));
     expect(within(dialog).getByText("Required")).toBeInTheDocument();
-    expect(within(dialog).getAllByRole("button").map((b) => b.textContent).filter((t) => /Cancel|Save/.test(t ?? ""))).toEqual(["Cancel", "Save opportunity"]);
-    expect(within(dialog).queryByText(/start the quote/i)).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button").map((b) => b.textContent).filter((t) => /Cancel|Save/.test(t ?? ""))).toEqual(["Cancel", "Save and start the quote", "Save opportunity"]);
+    // The certified answers are offered at New quote's step 2, where every way in lands, not on this form.
     expect(within(dialog).queryByLabelText(/last year/i)).not.toBeInTheDocument();
   });
 
@@ -143,7 +143,7 @@ describe("the New opportunity form (screen 25)", () => {
     await user.selectOptions(field(dialog, "Owner"), "u2");
     await user.type(field(dialog, "Next step"), " Ask Elena whether headcount changed. ");
     await user.click(within(dialog).getByRole("button", { name: "Save opportunity" }));
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "o1", version: 1, stage: "qualifying" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "o1", version: 1, stage: "qualifying" }, false));
     expect(createOpportunity).toHaveBeenCalledWith("f1", "a1", {
       name: "January 2028 renewal", targetStart: "2028-01-01", employees: 45, mainContactId: "c2", expectedClose: "2027-12-10", value: 7100, source: "Renewal",
       referralPartnerCode: null, nextStep: "Ask Elena whether headcount changed.", ownerId: "u2", renewalId: null, line: "peo",
@@ -239,6 +239,44 @@ describe("the New opportunity form (screen 25)", () => {
   });
 });
 
+describe("Save and start the quote (D-441, #242)", () => {
+  // Catches: the second save making the opportunity differently, or the page not told to open New quote (the agent lands on the opportunity's page instead).
+  it("saves the same opportunity and tells the page to start the quote", async () => {
+    const { user, dialog } = await open();
+    await user.selectOptions(field(dialog, "What is being quoted"), "workers_comp");
+    await user.click(within(dialog).getByRole("button", { name: "Save and start the quote" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "o1", version: 1, stage: "qualifying" }, true));
+    expect(createOpportunity).toHaveBeenCalledWith("f1", "a1", expect.objectContaining({ line: "workers_comp", employees: 45, mainContactId: "c1" }));
+  });
+
+  // Catches: a form that fails its checks leaving "start the quote" armed, so the next plain Save opens New quote the agent didn't ask for.
+  it("forgets the quote when the form's checks stop it, so a later Save opportunity only saves", async () => {
+    const { user, dialog } = await open();
+    await user.clear(field(dialog, "Opportunity name"));
+    await user.click(within(dialog).getByRole("button", { name: "Save and start the quote" }));
+    expect(await within(dialog).findByText("Give the opportunity a name.")).toBeInTheDocument();
+    await user.type(field(dialog, "Opportunity name"), "Spring search");
+    await user.click(within(dialog).getByRole("button", { name: "Save opportunity" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "o1", version: 1, stage: "qualifying" }, false));
+  });
+
+  // Catches: an account's Start a quote opening a form whose plain save leaves the agent on the opportunity, short of the quote they asked to start.
+  it("opened as an account's Start a quote, has the one save that starts it", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <NewOpportunityDialog firmId="f1" accountId="a1" startQuote onClose={onClose} onCreated={onCreated} />
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Start a quote" });
+    await within(dialog).findByLabelText("Opportunity name");
+    expect(within(dialog).getByText("On Harborview Dental Group: the opportunity first, then New quote opens at its intake.")).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button").map((b) => b.textContent).filter((t) => /Cancel|Save/.test(t ?? ""))).toEqual(["Cancel", "Save and start the quote"]);
+    await user.click(within(dialog).getByRole("button", { name: "Save and start the quote" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "o1", version: 1, stage: "qualifying" }, true));
+  });
+});
+
 describe("Start the renewal (the form filled in, D-449)", () => {
   const openRenewal = async (renewsOn = "2027-01-01") => {
     const user = userEvent.setup();
@@ -267,7 +305,7 @@ describe("Start the renewal (the form filled in, D-449)", () => {
   it("saves with the renewal's id, and tells the page which opportunity was made", async () => {
     const { user, dialog } = await openRenewal();
     await user.click(within(dialog).getByRole("button", { name: "Save opportunity" }));
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "o1", version: 1, stage: "qualifying" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "o1", version: 1, stage: "qualifying" }, false));
     expect(createOpportunity).toHaveBeenCalledWith("f1", "a1", expect.objectContaining({ renewalId: "r1", source: "Renewal", targetStart: "2027-01-01", name: "January 2027 renewal", employees: 45, mainContactId: "c1" }));
   });
 

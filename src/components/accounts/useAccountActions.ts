@@ -18,6 +18,11 @@ export interface AccountActions {
   addContact: () => void;
   /** Opens the New opportunity form on this account (CRM-A2.3). Offered where `canAdd` is. */
   newOpportunity: () => void;
+  /**
+   * Starts a quote for this account (CRM-Q2.1, #242): New quote at its one open opportunity, a choice when it has several, or the New opportunity form first when
+   * it has none. Offered where `canAdd` is.
+   */
+  startQuote: () => void;
   /** Opens the New opportunity form filled in for a renewal, which saving links to it ("Start the renewal", CRM-A2.4b, D-449). Offered where `canAdd` is. */
   startRenewal: (renewal: StartingRenewal) => void;
   /** Whether a contact may be offered a move to another account: the person may change this account (the database asks the rest, D-209). */

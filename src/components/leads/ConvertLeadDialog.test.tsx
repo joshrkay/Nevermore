@@ -258,12 +258,39 @@ describe("ConvertLeadDialog: failed", () => {
   });
 });
 
-describe("ConvertLeadDialog: no quote yet", () => {
-  // Catches: a "Convert and start a quote" button that does nothing (it waits for New quote, slice 5.4; D-402, D-810: no dead buttons).
-  it("offers no Convert and start a quote", async () => {
+describe("ConvertLeadDialog: Convert and start a quote (D-810, #242)", () => {
+  // Catches: the lead's way into New quote missing, or converting the same way but leaving the agent on the lead with no quote started.
+  it("converts the same way and tells the page to open New quote at the new opportunity", async () => {
+    const user = userEvent.setup();
+    const made = { account: { id: "a1", name: "Reyes Bakery", created: true }, contact: { id: "c1", name: "Lucia Reyes" }, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } };
+    api.convertLead.mockResolvedValue(made);
     renderDialog();
-    await screen.findByRole("dialog", { name: "Convert Lucia Reyes" });
-    expect(screen.queryByRole("button", { name: /quote/i })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Convert and start a quote" }));
+    await waitFor(() => expect(onConverted).toHaveBeenCalledWith(made, true));
+    expect(api.convertLead).toHaveBeenCalledWith("f1", "l1", expect.objectContaining({ makeOpportunity: true, opportunityName: "Reyes Bakery – PEO search" }));
+  });
+
+  // Catches: a quote started with no opportunity to start it on (New quote needs one; D-402: no button that can only fail).
+  it("is not offered while no opportunity is to be made", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await screen.findByRole("button", { name: "Convert and start a quote" });
+    await user.click(screen.getByRole("checkbox", { name: "Make an opportunity" }));
+    expect(screen.queryByRole("button", { name: "Convert and start a quote" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Convert" })).toBeInTheDocument();
+  });
+
+  // Catches: a second press while the first conversion is on its way (the database makes one chain, but the agent would see an error for the second).
+  it("can't be pressed twice while converting", async () => {
+    const user = userEvent.setup();
+    let finish: (v: unknown) => void = () => undefined;
+    api.convertLead.mockReturnValue(new Promise((r) => { finish = r; }));
+    renderDialog();
+    await user.click(await screen.findByRole("button", { name: "Convert and start a quote" }));
+    expect(screen.getByRole("button", { name: "Convert and start a quote" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Convert" })).toBeDisabled();
+    finish({ account: { id: "a1", name: "Reyes Bakery", created: true }, contact: null, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } });
+    await waitFor(() => expect(onConverted).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -286,7 +313,7 @@ describe("ConvertLeadDialog: converted", () => {
     api.convertLead.mockResolvedValue(made);
     renderDialog();
     await user.click(await screen.findByRole("button", { name: "Convert" }));
-    await waitFor(() => expect(onConverted).toHaveBeenCalledWith(made));
+    await waitFor(() => expect(onConverted).toHaveBeenCalledWith(made, false));
   });
 });
 
