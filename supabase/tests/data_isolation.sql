@@ -282,6 +282,7 @@
 \i supabase/migrations/20261205090000_search_leads.sql
 \i supabase/migrations/20261206090000_lead_labels_column.sql
 \i supabase/migrations/20261207090000_merge_leads.sql
+\i supabase/migrations/20261208090000_email_settings.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1841,6 +1842,12 @@ INSERT INTO callable VALUES
 INSERT INTO callable VALUES
   ('firm_message_templates(p_firm_id uuid)', 'own', NULL, 'a current member of the firm the call acts for reads that firm''s own opening text for its messages; 42501 for anyone else'),
   ('set_firm_message_template(p_firm_id uuid, p_kind text, p_body text)', 'own', NULL, 'a current owner of the firm sets or clears its opening text for one kind of message; 42501 for every other caller');
+-- Email settings (CRM-X2.1, 20261208090000): a person's own signature, and an owner's view of the firm's mailboxes with a reminder for the rest.
+INSERT INTO callable VALUES
+  ('my_email_signature()', 'own', NULL, 'the caller''s own email signature; about the caller only; a signed-out caller or a guest is refused'),
+  ('set_my_email_signature(p_signature text)', 'own', NULL, 'the caller sets or clears their own email signature; about the caller only'),
+  ('firm_mailbox_status(p_firm_id uuid)', 'own', NULL, 'a current owner of the firm, or a support session there, reads how many of its members have connected a mailbox and who has not; 42501 for every other caller'),
+  ('remind_to_connect_mailbox(p_firm_id uuid)', 'own', NULL, 'a current owner of a writable firm queues a reminder to each member with no mailbox, once a day each; 42501 for every other caller');
 -- The duplicate warning for a new lead (BR-5.4, 20261202090000): asks the firm itself; probed with two firms below (4e).
 INSERT INTO callable VALUES
   ('duplicate_lead_check(p_firm_id uuid, p_name text, p_business text, p_email text, p_state text)', 'own', NULL,
@@ -2822,6 +2829,12 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
   ('firm_message_templates', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_message_templates({firm}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$');
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
   ('set_firm_message_template', 'admin', 'by_id', $$SELECT 'set' || public.set_firm_message_template({firm}, 'send', 'Probe')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$', ARRAY['admin', 'owner_b']);
+
+-- ---- Email settings (CRM-X2.1, 20261208090000): an owner reads who in their firm has connected a mailbox, and reminds the rest (a second call the same
+-- day reminds nobody twice, so the probe can be run again).
+INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
+  ('firm_mailbox_status', 'admin', 'by_id', $$SELECT jsonb_typeof(public.firm_mailbox_status({firm}))$$, ARRAY['42501'], '^ok:object$', ARRAY['admin', 'owner_b']),
+  ('remind_to_connect_mailbox', 'admin', 'by_id', $$SELECT jsonb_typeof(public.remind_to_connect_mailbox({firm}))$$, ARRAY['42501'], '^ok:object$', ARRAY['admin', 'owner_b']);
 
 -- ---- The duplicate warning for a new lead (BR-5.4, 20261202090000): any member's question about their own firm.
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
@@ -4088,7 +4101,7 @@ INSERT INTO registry (src, scope, why, names_intakes) VALUES
   ('public.peos', 'platform', 'the PEO list and what each asks for: the same for every firm', false),
   ('storage.objects WHERE bucket_id = ''peo-templates''', 'platform', 'PEO template workbooks: the same for every firm', false),
   ('public.user_roles', 'own', 'a person reads their own roles', false),
-  ('public.member_settings', 'own', 'a person''s own settings for the daily summary (on or off, and their time zone); closed to the API, read and changed through functions about the caller only', false),
+  ('public.member_settings', 'own', 'a person''s own settings: the daily summary (on or off, and their time zone) and their email signature; closed to the API, read and changed through functions about the caller only', false),
   ('public.ai_global_usage', 'closed', 'rate limits', false), ('public.ai_ip_log', 'closed', 'rate limits', false), ('public.ai_request_log', 'closed', 'rate limits', false),
   ('public.broker_mailboxes', 'closed', 'encrypted tokens', false), ('public.email_delivery_events', 'closed', 'delivery log', false),
   ('public.email_suppressions', 'closed', 'do-not-send list', false), ('public.intake_milestones', 'closed', 'read as counts through a function', false),
@@ -5042,6 +5055,11 @@ INSERT INTO fn_class (fn, class, why) VALUES
 INSERT INTO fn_class (fn, class, why) VALUES
   ('firm_message_templates', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s templates; refused for anyone else'),
   ('set_firm_message_template', 'firm_scoped', 'a current owner of the firm named sets that firm''s template; refused for anyone else'),
+  ('my_email_signature', 'own', 'the caller''s own email signature; about the caller only'),
+  ('set_my_email_signature', 'own', 'the caller sets or clears their own email signature; about the caller only'),
+  ('firm_mailbox_status', 'firm_scoped', 'a current owner of the firm named, or a support session there, reads how many of its members have connected a mailbox; refused for anyone else'),
+  ('remind_to_connect_mailbox', 'firm_scoped', 'a current owner of the firm named queues a reminder to its members with no mailbox; refused for anyone else'),
+  ('add_sender_signature', 'trigger', 'adds the sender''s own signature to a message the product records to send for them (direction outbound or sent), inside that insert'),
   ('reply_to_peo', 'firm_scoped', 'a current member of the quote request''s firm, with a connected mailbox, replies on its PEO''s thread (BR-3.4); the same refusal for another firm''s quote request as for one that does not exist (4e)');
 -- The duplicate warning for a new lead (20261202090000).
 INSERT INTO fn_class (fn, class, why) VALUES
@@ -5277,6 +5295,9 @@ INSERT INTO secret_columns VALUES
 CREATE TEMP TABLE secret_readers (fn text PRIMARY KEY, call text NOT NULL);
 INSERT INTO secret_readers VALUES
   ('my_mailbox()', $$SELECT public.my_mailbox()::text$$),
+  -- CRM-X2.1: whether each member has a mailbox, never what is in it; and the reminder, which queues an email naming the member's address alone.
+  ('firm_mailbox_status(p_firm_id uuid)', $$SELECT public.firm_mailbox_status({firm_a})::text$$),
+  ('remind_to_connect_mailbox(p_firm_id uuid)', $$SELECT public.remind_to_connect_mailbox({firm_a})::text || (SELECT string_agg(o.payload::text, ',') FROM public.outbox_events o WHERE o.kind = 'mailbox_reminder')$$),
   -- #237: an opportunity's Activity names its intake's invitations (who was invited and reminded, by name); it answers the invitee and never the link's token.
   ('opportunity_activity(p_firm_id uuid, p_opportunity_id uuid, p_filter text, p_limit integer, p_offset integer)',
    $$SELECT public.opportunity_activity({firm_a}, (SELECT o.id FROM public.opportunities o WHERE o.firm_id = {firm_a} AND o.intake_id IS NOT NULL ORDER BY o.id LIMIT 1), 'all', 100, 0)::text$$),

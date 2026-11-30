@@ -8,6 +8,14 @@ import { blobBytes, blobText } from "@/test/blob";
 // The session is the signed-in person's: its token names the sign-in, and the page must hand it to the one shared answer
 // about which firms they own, so an answer given before the second factor is not handed out after it.
 const auth = { user: { id: "u1", email: "owner@example.com", app_metadata: { providers: ["email"] } }, session: { access_token: "tok-1" } as { access_token: string } | null, signOut: vi.fn() };
+// The Email section (CRM-X2.1) reads through src/lib/emailSettingsApi; its own test is beside it, so here it reads a quiet answer.
+vi.mock("@/lib/emailSettingsApi", () => ({
+  loadMyMailbox: () => Promise.resolve({ connected: false }),
+  loadMySignature: () => Promise.resolve(""),
+  saveMySignature: () => Promise.resolve(""),
+  loadTeamMailboxes: () => Promise.resolve({ members: 1, connected: 1, notConnected: [] }),
+  remindTeamMailboxes: () => Promise.resolve({ reminded: 0, alreadyReminded: 0 }),
+}));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => auth }));
 // The page's calls to the database, by the names advisorApi gives them; AdvisorApiError is the real one, so a refusal is read as it is.
 const api = { fetchOwnedFirms: vi.fn(), fetchMyFirms: vi.fn(), fetchIsAdmin: vi.fn(), listFirmActivityPeople: vi.fn(), listFirmActivity: vi.fn() };

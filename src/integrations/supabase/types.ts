@@ -1404,6 +1404,11 @@ export type Database = {
       my_summary_settings: { Args: Record<PropertyKey, never>; Returns: Json }
       set_my_summary_settings: { Args: { p_daily_summary: boolean; p_time_zone: string }; Returns: Json }
       note_my_time_zone: { Args: { p_time_zone: string }; Returns: undefined }
+      // Email settings (20261208090000, CRM-X2.1): a person's own signature, and an owner's view of the firm's mailboxes with a reminder for the rest.
+      my_email_signature: { Args: Record<PropertyKey, never>; Returns: string | null }
+      set_my_email_signature: { Args: { p_signature: string }; Returns: string | null }
+      firm_mailbox_status: { Args: { p_firm_id: string }; Returns: Json }
+      remind_to_connect_mailbox: { Args: { p_firm_id: string }; Returns: Json }
       // Home (20261128090000, CRM-H1): what needs a member, the counts and the panels, in one read.
       home_page: { Args: { p_firm_id: string; p_whose?: string; p_time_zone?: string }; Returns: Json }
       // Sendable (20261127090000; BR-1.3, BR-1.4, BR-2.2): a firm's own contacts at a PEO or carrier, its requests for one that isn't listed and a platform

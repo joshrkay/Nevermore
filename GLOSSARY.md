@@ -927,6 +927,10 @@ _Avoid_: dashboard (Home is the page of what needs a person), analytics, report 
 What a firm's messages to a PEO or carrier open with, one for each kind: a first send, a **Follow-up**, a withdrawal. An owner keeps them in Settings; a kind with none opens with the product's own text. It may name the employer, the File ID, the version, the day sent and the PEO or carrier, each filled in when the message is opened. Whoever sends still edits the words, and what the product adds under a message (the link and what it opens) is never part of one.
 _Avoid_: canned response, snippet, signature
 
+**Signature** (code: `member_settings.email_signature`, `EmailSettings`; CRM-X2.1, D-2420 to D-2429):
+The plain text a person adds under everything they send from Nevermore: to contacts and leads, and to PEOs and carriers. Their own, one for every firm they belong to, set in Settings. It goes under their own words and above anything the product adds, such as the **Fixed block**, and never on mail that came in or a send recorded by hand.
+_Avoid_: footer, sign-off
+
 **Reply** (on a PEO's or carrier's thread; code: `reply_to_peo`, `FollowUpOrWithdraw`; BR-3.4, M-3.5, D-2355 to D-2358):
 An advisor's own words on the thread of a quote request the product sent, from their connected mailbox, with no bundle link. It changes nothing else: no status, no link. A **Follow-up** carries a fresh link and a withdrawal closes the quote request; a reply does neither.
 _Avoid_: response (a PEO's response is a quote or a decline), message (any email on the thread)

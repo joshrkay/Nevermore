@@ -19,6 +19,7 @@ import {
   parseMarketRequest,
   parseMarketAnswer,
   parseDailySummary,
+  parseMailboxReminder,
   parseFirmClosing,
   parseMemberLeft,
   parseDraftExpiryReminder,
@@ -33,6 +34,7 @@ import {
   renderMarketRequest,
   renderMarketAnswer,
   renderDailySummary,
+  renderMailboxReminder,
   firmAddressUrl,
   renderFirmClosing,
   renderMemberLeft,
@@ -222,6 +224,14 @@ function buildMessage(row: OutboxRow, config: DispatchConfig, advisorTo: string[
     const { from, supportEmail, appBaseUrl } = config.prospectLink;
     const firmUrl = firmAddressUrl(appBaseUrl, n.address);
     return { ok: true, message: { from, to: [n.recipientEmail], replyTo: supportEmail, ...renderDailySummary(n, { homeUrl: `${firmUrl}/home`, settingsUrl: `${firmUrl}/settings` }) } };
+  }
+  if (row.kind === "mailbox_reminder") {
+    // To one member with no mailbox, on an owner's press, with a link to their mailbox page at the firm's own address (CRM-X2.1).
+    if (!config.prospectLink.ok) return { ok: false, reason: "not_configured", final: false };
+    const n = parseMailboxReminder(row.payload);
+    if (!n) return { ok: false, reason: "invalid_payload", final: true };
+    const { from, supportEmail, appBaseUrl } = config.prospectLink;
+    return { ok: true, message: { from, to: [n.recipientEmail], replyTo: supportEmail, ...renderMailboxReminder(n, { mailboxUrl: `${firmAddressUrl(appBaseUrl, n.address)}/advisor/mailbox` }) } };
   }
   // Every other kind is about an intake. An event with none can never be built.
   const sessionId = row.session_id;
@@ -468,7 +478,7 @@ export function sendableKinds(config: DispatchConfig): OutboxKind[] {
   if (config.advisor.ok) kinds.push("advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request");
   if (config.firmNotice.ok) kinds.push("member_left", "firm_closing", "export_alert");
   if (config.prospect.ok) kinds.push("prospect_confirmation");
-  if (config.prospectLink.ok) kinds.push("information_request", "draft_expiry_reminder", "firm_decision", "market_answer", "daily_summary");
+  if (config.prospectLink.ok) kinds.push("information_request", "draft_expiry_reminder", "firm_decision", "market_answer", "daily_summary", "mailbox_reminder");
   return kinds;
 }
 

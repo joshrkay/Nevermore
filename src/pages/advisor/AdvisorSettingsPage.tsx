@@ -18,6 +18,7 @@ import RegistrationStatement from "@/components/advisor/RegistrationStatement";
 import { MessageTemplates } from "@/components/advisor/MessageTemplates";
 import { FirmLicences } from "@/components/advisor/FirmLicences";
 import { DailySummarySettings } from "@/components/advisor/DailySummarySettings";
+import { EmailSettings } from "@/components/advisor/EmailSettings";
 
 /**
  * Settings (story CRM-S1.1a, D-38): where the pages that have no menu item of their own are reached from. Each is a link to a
@@ -137,6 +138,14 @@ const AdvisorSettingsPage = () => {
         <section aria-labelledby="registrations-heading" className="mt-8 rounded-lg border border-border bg-card p-4">
           <h2 id="registrations-heading" className="font-semibold">Registrations with PEOs</h2>
           <RegistrationStatement firmId={firm.id} />
+        </section>
+      )}
+
+      {/* CRM-X2.1: the person's own mailbox and signature, and for an owner (or a support session, to read) who in the firm has connected a mailbox. */}
+      {firm && (
+        <section aria-labelledby="email-heading" className="mt-8 rounded-lg border border-border bg-card p-4">
+          <h2 id="email-heading" className="font-semibold mb-2">Email</h2>
+          <EmailSettings firmId={firm.id} own={!isSupport} team={isOwner || isSupport} canRemind={isOwner && !isSupport} />
         </section>
       )}
 

@@ -231,6 +231,7 @@
 \i supabase/migrations/20261205090000_search_leads.sql
 \i supabase/migrations/20261206090000_lead_labels_column.sql
 \i supabase/migrations/20261207090000_merge_leads.sql
+\i supabase/migrations/20261208090000_email_settings.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -1471,13 +1472,16 @@ DECLARE
     -- Templates and replies (BR-3.5, BR-3.4): an owner's template and a member's reply, each asking assert_firm_writable first
     'set_firm_message_template', 'reply_to_peo',
     -- Merging two leads (CRM-S4.3): a member's, asking assert_firm_writable first
-    'merge_leads'];
+    'merge_leads',
+    -- Email settings (CRM-X2.1): an owner's reminder to the members with no mailbox, asking assert_firm_writable first
+    'remind_to_connect_mailbox'];
   -- Not a member's change to a firm's data, with why.
   exempt jsonb := jsonb_build_object(
     'admin_answer_market_request', 'a platform admin''s: the answer to a firm''s request for a market',
     'admin_record_licence_check', 'a platform admin''s: that they checked a firm''s licences',
     'set_my_summary_settings', 'a person''s own settings for the daily summary: not a firm''s data, and theirs whatever state a firm they belong to is in',
     'note_my_time_zone', 'a person''s own time zone, kept when they have none: not a firm''s data',
+    'set_my_email_signature', 'a person''s own email signature (CRM-X2.1): not a firm''s data, and theirs whatever state a firm they belong to is in',
     'admin_add_peo', 'a platform admin''s: the PEO list is the same for every firm',
     'admin_decide_firm', 'a platform admin''s',
     'admin_discard_peo_draft', 'a platform admin''s',
