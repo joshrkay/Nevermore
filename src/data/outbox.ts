@@ -45,6 +45,7 @@ export const OUTBOX_KIND_LABELS: Record<string, string> = {
   market_request: "A firm asked for a PEO or carrier",
   market_answer: "The answer to a request for a PEO or carrier",
   daily_summary: "A member's daily summary",
+  mailbox_reminder: "A reminder to connect a mailbox",
   conversation_message: "Email to a contact or lead",
   peo_message: "Bundle sent to a PEO",
 };

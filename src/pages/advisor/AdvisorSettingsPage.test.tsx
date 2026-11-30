@@ -3,6 +3,14 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = { user: { id: "u1", email: "sam@example.com" }, session: { access_token: "t" }, signOut: vi.fn() };
+// The Email section (CRM-X2.1) reads through src/lib/emailSettingsApi; its own test is beside it, so here it reads a quiet answer.
+vi.mock("@/lib/emailSettingsApi", () => ({
+  loadMyMailbox: () => Promise.resolve({ connected: false }),
+  loadMySignature: () => Promise.resolve(""),
+  saveMySignature: () => Promise.resolve(""),
+  loadTeamMailboxes: () => Promise.resolve({ members: 1, connected: 1, notConnected: [] }),
+  remindTeamMailboxes: () => Promise.resolve({ reminded: 0, alreadyReminded: 0 }),
+}));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => auth }));
 const api = { fetchMyFirms: vi.fn(), fetchOwnedFirms: vi.fn(), fetchIsAdmin: vi.fn() };
 vi.mock("@/lib/advisorApi", () => api);

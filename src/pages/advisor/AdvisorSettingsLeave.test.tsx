@@ -9,6 +9,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const auth = { user: { id: "u1", email: "sam@acme.example" }, session: { access_token: "tok" }, loading: false, isAnonymous: false, sessionEnded: null, signOut: vi.fn() };
 // Slice A's sections on this page (BR-1.3, BR-1.4, BR-2.2) read through src/lib/marketApi; their own tests are beside them, so here they read nothing.
 // The daily summary section (BR-3.3) reads through src/lib/summaryApi; its own test is beside it, so here it reads a quiet answer.
+// The Email section (CRM-X2.1) reads through src/lib/emailSettingsApi; its own test is beside it, so here it reads a quiet answer.
+vi.mock("@/lib/emailSettingsApi", () => ({
+  loadMyMailbox: () => Promise.resolve({ connected: false }),
+  loadMySignature: () => Promise.resolve(""),
+  saveMySignature: () => Promise.resolve(""),
+  loadTeamMailboxes: () => Promise.resolve({ members: 1, connected: 1, notConnected: [] }),
+  remindTeamMailboxes: () => Promise.resolve({ reminded: 0, alreadyReminded: 0 }),
+}));
 vi.mock("@/lib/summaryApi", () => ({ loadMySummarySettings: () => Promise.resolve({ dailySummary: true, timeZone: "America/New_York" }), saveMySummarySettings: () => Promise.resolve() }));
 // The owner's message templates (BR-3.5) are their own component's to test: here they load quietly, with none.
 vi.mock("@/lib/templatesApi", () => ({ loadFirmTemplates: () => Promise.resolve({}), saveFirmTemplate: () => Promise.resolve() }));

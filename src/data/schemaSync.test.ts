@@ -31,6 +31,7 @@ import { isFileId } from "@/data/manuscript";
 import { OPEN_ITEM_STATUSES } from "@/data/openItems";
 import { INFORMATION_REQUEST_MAX, INFORMATION_REQUEST_MAX_EXTRA_QUESTIONS, NEEDS_ACTION_NOTE_MAX, PIPELINE_STATUSES, PIPELINE_TRANSITIONS } from "@/data/advisor";
 import { OUTBOX_KIND_LABELS } from "@/data/outbox";
+import { EMAIL_SIGNATURE_MAX_CHARS, EMAIL_SIGNATURE_MAX_LINES } from "@/data/emailSettings";
 import { FUNNEL_STEPS } from "@/data/funnel";
 import { SOURCE_CODE_MAX, SOURCE_CODE_PATTERN } from "@/data/intakeSource";
 import { REFERRAL_PARTNER_KINDS } from "@/data/referralPartners";
@@ -671,6 +672,14 @@ describe("server and client intake rules agree", () => {
     expect(runbook).toContain(`drops reports past ${cap("per_account")} an hour per`);
     expect(runbook).toContain(`${cap("signed_out")} an hour for all signed-out visitors`);
     expect(runbook).toContain(`${cap("everyone").toLocaleString("en-US")} an hour overall`);
+  });
+
+  // CRM-X2.1 (20261208090000): the form says what is too long by the same limits the database refuses past.
+  it("holds a signature to the limits the database keeps", () => {
+    const limits = blocks("email_signature_limits").join("\n");
+    const limit = (name: string) => Number(new RegExp(`${name} constant integer := (\\d+);`).exec(limits)?.[1]);
+    expect(limit("max_chars")).toBe(EMAIL_SIGNATURE_MAX_CHARS);
+    expect(limit("max_lines")).toBe(EMAIL_SIGNATURE_MAX_LINES);
   });
 
   // A prospect agrees to the wording in src/data/intakeConsent.ts; the database refuses any other version.

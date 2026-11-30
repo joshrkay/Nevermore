@@ -92,6 +92,7 @@ export function kindReadiness(config: DispatchConfig): [OutboxKind, Readiness<ob
     ["firm_decision", config.prospectLink],
     ["market_answer", config.prospectLink],
     ["daily_summary", config.prospectLink],
+    ["mailbox_reminder", config.prospectLink],
   ];
 }
 

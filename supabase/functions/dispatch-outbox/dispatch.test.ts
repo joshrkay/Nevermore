@@ -956,7 +956,7 @@ describe("log routing", () => {
 
 describe("sendableKinds", () => {
   it("lists the kinds whose configuration is complete", () => {
-    expect(sendableKinds(config)).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "member_left", "firm_closing", "export_alert", "prospect_confirmation", "information_request", "draft_expiry_reminder", "firm_decision", "market_answer", "daily_summary"]);
+    expect(sendableKinds(config)).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "member_left", "firm_closing", "export_alert", "prospect_confirmation", "information_request", "draft_expiry_reminder", "firm_decision", "market_answer", "daily_summary", "mailbox_reminder"]);
     expect(sendableKinds(readDispatchConfig((n) => ({ ...env, SUPPORT_EMAIL: "" })[n]))).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "member_left", "firm_closing", "export_alert"]);
     // The emails that link to the intake need the app's address; the confirmation and the firm's own notices (no link) don't.
     expect(sendableKinds(readDispatchConfig((n) => ({ ...env, APP_BASE_URL: "" })[n]))).toEqual(["member_left", "firm_closing", "export_alert", "prospect_confirmation"]);
@@ -1198,6 +1198,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       ["firm_decision", "EMAIL_FROM is not set to a valid sender address"],
       ["market_answer", "EMAIL_FROM is not set to a valid sender address"],
       ["daily_summary", "EMAIL_FROM is not set to a valid sender address"],
+      ["mailbox_reminder", "EMAIL_FROM is not set to a valid sender address"],
     ]);
     // Who an advisor alert goes to is the intake's firm's members, so the platform list is not a setting it waits for.
     expect(blockedKinds(configFrom({ ...env, ADVISORY_NOTIFY_EMAIL: "" }), null)).toEqual([]);
@@ -1217,6 +1218,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       { kind: "firm_decision", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
       { kind: "market_answer", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
       { kind: "daily_summary", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
+      { kind: "mailbox_reminder", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
     ]);
   });
 
@@ -1236,6 +1238,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       { kind: "firm_decision", problem: "RESEND_API_KEY is not set" },
       { kind: "market_answer", problem: "RESEND_API_KEY is not set" },
       { kind: "daily_summary", problem: "RESEND_API_KEY is not set" },
+      { kind: "mailbox_reminder", problem: "RESEND_API_KEY is not set" },
     ]);
     expect(blockedKinds(configFrom({ ...env, SUPPORT_EMAIL: "" }), "RESEND_API_KEY is not set")[8].problem)
       .toBe("RESEND_API_KEY is not set; SUPPORT_EMAIL is not set to a valid address");
@@ -1253,7 +1256,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       if (kind === "advisor_notification") throw { code: "PGRST202", message: "function not found, row jo@acme.example" };
     });
     await noteBlockedKinds(blockedKinds(config, "RESEND_API_KEY is not set"), note, (l) => logs.push(l));
-    expect(note).toHaveBeenCalledTimes(14);
+    expect(note).toHaveBeenCalledTimes(15);
     expect(note).toHaveBeenCalledWith("prospect_confirmation", "RESEND_API_KEY is not set");
     expect(note).toHaveBeenCalledWith("information_request", "RESEND_API_KEY is not set");
     expect(logs).toEqual(["OUTBOX_NOTE_ERROR: kind=advisor_notification PGRST202"]);
@@ -2259,5 +2262,52 @@ describe("dispatching a member's daily summary", () => {
     expect(sendableKinds(configFrom({ ...env, APP_BASE_URL: "" }))).not.toContain("daily_summary");
     expect(sendableKinds(configFrom({ ...env, APP_BASE_URL: "" }))).not.toContain("market_request");
     expect(sendableKinds(config)).toEqual(expect.arrayContaining(["market_request", "market_answer", "daily_summary"]));
+  });
+});
+
+// The reminder an owner sends a member with no mailbox (CRM-X2.1; 20261208090000_email_settings.sql).
+const reminderRow = (over: Partial<OutboxRow> = {}): OutboxRow => ({
+  id: "evt-reminder", kind: "mailbox_reminder", session_id: null, firm_id: FIRM, attempts: 1, pending_send: null,
+  payload: { recipient_email: "gus@acme.example", firm_name: "Acme Brokers", address: "acme-brokers", asked_by: "Ada Park" },
+  ...over,
+});
+
+describe("dispatching the reminder to connect a mailbox", () => {
+  // Catches: the reminder going to the owner or the firm instead of the member, naming nobody, or linking somewhere the member can't connect.
+  it("tells the member who asked and why, from the product's address, with a link to their mailbox page at the firm's address", async () => {
+    const { deps, sent } = harness();
+    await dispatchEvents([reminderRow()], deps);
+    expect(sent).toHaveLength(1);
+    const { message } = sent[0];
+    expect(message.to).toEqual(["gus@acme.example"]);
+    expect(message.from).toBe(config.prospectLink.ok ? config.prospectLink.from : "");
+    expect(message.subject).toBe("Connect your email to Nevermore for Acme Brokers");
+    expect(message.text).toContain("Ada Park at Acme Brokers asked you to connect your email to Nevermore, so the messages you send from it go from your own address.");
+    expect(message.text).toContain("Nevermore only sends from it; your inbox stays yours.");
+    expect(message.text).toContain("https://acme-brokers.app.example.com/advisor/mailbox");
+    expect(message.html).toContain('href="https://acme-brokers.app.example.com/advisor/mailbox"');
+  });
+
+  // Catches: an owner's name carrying markup into the email.
+  it("escapes who asked", async () => {
+    const { deps, sent } = harness();
+    await dispatchEvents([reminderRow({ payload: { ...reminderRow().payload as object, asked_by: "<b>Ada</b> & Co" } })], deps);
+    expect(sent[0].message.html).toContain("&lt;b&gt;Ada&lt;/b&gt; &amp; Co");
+    expect(sent[0].message.html).not.toContain("<b>Ada");
+  });
+
+  it("is dead at once without the member's address, the firm, its address or who asked", async () => {
+    const payload = reminderRow().payload as Record<string, unknown>;
+    for (const broken of [{ ...payload, recipient_email: "nobody" }, { ...payload, firm_name: "" }, { ...payload, address: null }, { ...payload, asked_by: "  " }]) {
+      const { deps, sent } = harness();
+      await dispatchEvents([reminderRow({ payload: broken })], deps);
+      expect(sent).toHaveLength(0);
+      expect(deps.fail).toHaveBeenCalledWith("evt-reminder", "invalid_payload", null, 1, false);
+    }
+  });
+
+  it("waits, and is not sent, when the app's address is not set", () => {
+    expect(sendableKinds(configFrom({ ...env, APP_BASE_URL: "" }))).not.toContain("mailbox_reminder");
+    expect(sendableKinds(config)).toContain("mailbox_reminder");
   });
 });

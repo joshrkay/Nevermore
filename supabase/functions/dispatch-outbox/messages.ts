@@ -8,7 +8,7 @@
 // flattened to one line (a request's message keeps its line breaks), capped, and HTML-escaped before it
 // reaches a message.
 
-export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert" | "lead_from_link" | "firm_waiting" | "firm_decision" | "market_request" | "market_answer" | "daily_summary";
+export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert" | "lead_from_link" | "firm_waiting" | "firm_decision" | "market_request" | "market_answer" | "daily_summary" | "mailbox_reminder";
 
 /** The kinds sent to the prospect's own address; the database's public.outbox_kind_reaches_prospect agrees. */
 export const PROSPECT_KINDS: readonly OutboxKind[] = ["prospect_confirmation", "information_request", "draft_expiry_reminder"];
@@ -392,6 +392,25 @@ export function parseDailySummary(raw: unknown): DailySummary | null {
   if (lines.length === 0) return null;
   const total = typeof p.total === "number" && Number.isInteger(p.total) && p.total >= lines.length ? p.total : lines.length;
   return { recipientEmail, firmName, address, day, timeZone, total, lines };
+}
+
+/** A reminder an owner sent to a member with no mailbox connected (public.remind_to_connect_mailbox, CRM-X2.1). */
+export interface MailboxReminder {
+  recipientEmail: string;
+  firmName: string;
+  address: string;
+  /** The owner who asked: their name, else their email. */
+  askedBy: string;
+}
+
+/** The reminder's fields, or null without the address to send to, the firm, its address and who asked. Only these are ever read. */
+export function parseMailboxReminder(raw: unknown): MailboxReminder | null {
+  const p = asObject(raw);
+  const recipientEmail = p && asEmail(p.recipient_email);
+  const firmName = p && oneLine(p.firm_name, 200);
+  const address = p && oneLine(p.address, 100);
+  const askedBy = p && oneLine(p.asked_by, 200);
+  return p && recipientEmail && firmName && address && askedBy ? { recipientEmail, firmName, address, askedBy } : null;
 }
 
 /** The confirmation's fields, or null without a usable reference and recipient address. */
@@ -850,6 +869,25 @@ export function renderDailySummary(n: DailySummary, ctx: { homeUrl: string; sett
 <ul style="margin:0 0 16px;padding-left:20px;">${lines.map((l) => `<li style="margin:0 0 6px;">${escapeHtml(l)}</li>`).join("")}</ul>
 ${more ? `<p style="margin:0 0 16px;">${escapeHtml(more)}</p>` : ""}${button(ctx.homeUrl, "Open Home")}
 ${small(`${footnote} ${ctx.settingsUrl}`)}`,
+  );
+  return { subject, text, html };
+}
+
+/**
+ * The reminder to one member: who asked them to connect their email, why (what they send from the product then goes from their own address), that
+ * it only sends, and a link to their mailbox page at the firm's own address (CRM-X2.1).
+ */
+export function renderMailboxReminder(n: MailboxReminder, ctx: { mailboxUrl: string }): RenderedEmail {
+  const subject = `Connect your email to ${BRAND} for ${n.firmName}`;
+  const headline = `${n.askedBy} at ${n.firmName} asked you to connect your email to ${BRAND}, so the messages you send from it go from your own address.`;
+  const how = `It takes a minute: sign in with Google or Microsoft and allow sending. ${BRAND} only sends from it; your inbox stays yours.`;
+  const text = [headline, "", how, "", "Connect your email:", ctx.mailboxUrl, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+<p style="margin:0 0 16px;">${escapeHtml(how)}</p>
+${button(ctx.mailboxUrl, "Connect your email")}`,
   );
   return { subject, text, html };
 }
