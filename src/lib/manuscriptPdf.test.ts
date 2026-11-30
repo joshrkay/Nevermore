@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pdfText } from "@/test/blob";
 import { DEMO_CHAMBER_DATA, EMPTY_CHAMBER_DATA } from "@/data/chamberTypes";
-import { buildManuscript, type ChamberSubmission } from "@/data/manuscript";
+import { buildManuscript, MANUSCRIPT_SECTIONS, type ChamberSubmission } from "@/data/manuscript";
 import { parsePeoCatalog } from "@/data/peoProfiles";
 import { buildManuscriptPdf, pdfSafe } from "./manuscriptPdf";
 
@@ -88,15 +88,11 @@ describe("buildManuscriptPdf", () => {
     expect(occurrences(text, `(File ID ${FILE_ID} · v1 · data version 4)`)).toBe(pageCount);
   });
 
-  it("prints every section of the packet, numbered, in the page's order", async () => {
+  it("prints every section of the packet, numbered, in the page's order (one list for both, US-2.1c)", async () => {
     const { text } = await render();
-    for (const heading of [
-      "1 — Company Profile", "2 — Workforce Summary", "3 — Employee Census", "4 — Dependent Summary", "5 — Locations",
-      "6 — Payroll & Time", "7 — Current Benefits", "8 — Workers' Compensation", "9 — Operations & HR", "10 — Documents",
-      "11 — Underwriting Readiness", "12 — Submission Certification",
-    ]) {
-      expect(text).toContain(heading);
-    }
+    const at = Object.values(MANUSCRIPT_SECTIONS).map((heading) => text.indexOf(`(${pdfSafe(heading)})`));
+    for (const [i, heading] of Object.values(MANUSCRIPT_SECTIONS).entries()) expect(at[i], heading).toBeGreaterThan(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(text).toContain("Pinnacle Mutual"); // the workers' comp carrier
     expect(text).toContain("census.csv"); // the document snapshot
     expect(text).toContain("8810"); // the class code column

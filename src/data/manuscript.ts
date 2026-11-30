@@ -213,6 +213,25 @@ export function employeeFlag(emp: CensusEmployee): string | null {
 
 // ---------- Manuscript view model ----------
 
+/**
+ * The packet's sections, numbered, in order. The page and the PDF both take their headings from here, so they show the
+ * same sections (US-2.1c).
+ */
+export const MANUSCRIPT_SECTIONS = {
+  company: "1 — Company Profile",
+  workforce: "2 — Workforce Summary",
+  census: "3 — Employee Census",
+  dependents: "4 — Dependent Summary",
+  locations: "5 — Locations",
+  payroll: "6 — Payroll & Time",
+  benefits: "7 — Current Benefits",
+  workersComp: "8 — Workers' Compensation",
+  operations: "9 — Operations & HR",
+  documents: "10 — Documents",
+  readiness: "11 — Underwriting Readiness",
+  certification: "12 — Submission Certification",
+} as const;
+
 const MONOPOLISTIC_STATES = new Set(["ND", "OH", "WA", "WY"]);
 const STATE_RATING_BUREAUS: Record<string, string> = {
   CA: "WCIRB",
