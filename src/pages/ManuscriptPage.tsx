@@ -9,7 +9,7 @@ import { DEMO_CHAMBER_DATA } from "@/data/chamberTypes";
 import type { ChamberData } from "@/data/chamberTypes";
 import { parseChamberData } from "@/data/chamberValidation";
 import { CONSENT_DRAFT_LABEL } from "@/data/certification";
-import { buildManuscript, CHECK_OUTCOME, isFileId, manuscriptFilename, maskDob, NOT_PROVIDED, rowProvenance, rowSourceLine, type ChamberSubmission, type Manuscript, type ManuscriptRow } from "@/data/manuscript";
+import { buildManuscript, CHECK_OUTCOME, isFileId, MANUSCRIPT_SECTIONS, manuscriptFilename, maskDob, NOT_PROVIDED, rowProvenance, rowSourceLine, type ChamberSubmission, type Manuscript, type ManuscriptRow } from "@/data/manuscript";
 import { parseProvenance, STATUS_LABELS, type FieldKey, type FieldProvenance, type ProvenanceMap } from "@/data/provenance";
 import { checkedLine, localToday } from "@/data/peoProfiles";
 import { FIT_WORDS, NOT_MET_NOTE } from "@/data/peoCatalog";
@@ -586,17 +586,17 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
         </div>
 
         <section>
-          <SectionHeader>1 — Company Profile</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.company}</SectionHeader>
           <Card>{renderRows(d.companyRows, d)}</Card>
         </section>
 
         <section>
-          <SectionHeader>2 — Workforce Summary</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.workforce}</SectionHeader>
           <Card>{renderRows(d.workforceRows, d)}</Card>
         </section>
 
         <section>
-          <SectionHeader>3 — Employee Census</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.census}</SectionHeader>
           {d.census.length === 0 ? (
             <div className="bg-card border border-border rounded-xl p-6 text-sm text-muted-foreground">
               No employee census captured yet.
@@ -640,7 +640,7 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
         </section>
 
         <section>
-          <SectionHeader>4 — Dependent Summary</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.dependents}</SectionHeader>
           <Card>
             <table className="w-full text-sm">
               <thead><tr className="text-muted-foreground text-left border-b border-border"><th className="pb-2">Tier</th><th className="pb-2 text-right">Employees</th><th className="pb-2 text-right">%</th></tr></thead>
@@ -665,7 +665,7 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
         </section>
 
         <section>
-          <SectionHeader>5 — Locations</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.locations}</SectionHeader>
           <div className="grid md:grid-cols-2 gap-6">
             <Card>{renderRows(d.locationRows, d)}</Card>
             <Card>
@@ -691,30 +691,30 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
         </section>
 
         <section>
-          <SectionHeader>6 — Payroll &amp; Time</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.payroll}</SectionHeader>
           <Card>{renderRows(d.payrollRows, d)}</Card>
           {renderTables(d, "payroll")}
         </section>
 
         <section>
-          <SectionHeader>7 — Current Benefits</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.benefits}</SectionHeader>
           <Card>{renderRows(d.benefitsRows, d)}</Card>
           {renderTables(d, "benefits")}
         </section>
 
         <section>
-          <SectionHeader>8 — Workers' Compensation</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.workersComp}</SectionHeader>
           <Card>{renderRows(d.workersCompRows, d)}</Card>
           {renderTables(d, "workers_comp")}
         </section>
 
         <section>
-          <SectionHeader>9 — Operations &amp; HR</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.operations}</SectionHeader>
           <Card>{renderRows(d.operationsRows, d)}</Card>
         </section>
 
         <section>
-          <SectionHeader>10 — Documents</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.documents}</SectionHeader>
           <Card>
             {d.documents === null ? (
               <p className="text-sm text-muted-foreground">{isSample ? "No documents in the sample." : "Documents were not recorded with this certification."}</p>
@@ -738,7 +738,7 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
         </section>
 
         <section>
-          <SectionHeader>11 — Underwriting Readiness</SectionHeader>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.readiness}</SectionHeader>
           <div className="bg-card border border-border rounded-xl p-6 space-y-3">
             <p className="text-xs font-medium text-muted-foreground mb-4">Confirmed</p>
             {d.resolved.length === 0 && <p className="text-sm text-muted-foreground">Nothing confirmed yet.</p>}
@@ -801,8 +801,8 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
           </div>
         </section>
 
-        {/* Section 12 — Certification */}
         <section>
+          <SectionHeader>{MANUSCRIPT_SECTIONS.certification}</SectionHeader>
           <div className="bg-card border border-primary/40 rounded-xl overflow-hidden">
             <div className="h-1.5 bg-primary" />
             <div className="p-8 md:p-10">
