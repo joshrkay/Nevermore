@@ -5,7 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useFirmAddress } from "@/hooks/useFirmAddress";
 import { fetchIsMemberOfFirmAddress, fetchIsMySuspendedFirmAtAddress, recordFirmSignIn } from "@/lib/firmApi";
 import NotFound from "@/pages/NotFound";
-import { AUTH_CALLBACK_PATH } from "@/lib/authRedirect";
+import { AUTH_CALLBACK_PATH, RESET_PASSWORD_PATH } from "@/lib/authRedirect";
 import { BROKER_CALLBACK_PATH } from "@/lib/brokerAuth";
 import { JOIN_PATH } from "@/lib/invitationLink";
 import { onMembershipChanged } from "@/lib/membershipChanged";
@@ -15,8 +15,9 @@ import { platformFirmsUrl } from "@/lib/firmHost";
 
 // The pages a sign-in lands on hold no data and finish by redirecting. At an existing firm's address they are left
 // alone: hiding one while the new session is checked would unmount it half-way, and its one-time code would be spent
-// twice. At an address no firm holds they are not mounted at all (D-27).
-const SIGN_IN_LANDING_PATHS: readonly string[] = [AUTH_CALLBACK_PATH, BROKER_CALLBACK_PATH];
+// twice. At an address no firm holds they are not mounted at all (D-27). The password-reset page is one: its link signs
+// the person in to set the new password, and the page ends that session itself once it is set.
+const SIGN_IN_LANDING_PATHS: readonly string[] = [AUTH_CALLBACK_PATH, BROKER_CALLBACK_PATH, RESET_PASSWORD_PATH];
 
 // An employer is never a member of the firm whose address they work at (D-1907). The firm's own "Get a quote" link, an invitation's link (`/intake-invite`) and a sign-in
 // at the address all make one a signed-in person who is not a member, and they still have to finish: verify their email, accept the invitation, sign. These are the pages

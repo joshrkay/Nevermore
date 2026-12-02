@@ -18,6 +18,7 @@ const authApi = {
   signInWithOtp: vi.fn(),
   signUp: vi.fn(),
   resend: vi.fn(),
+  resetPasswordForEmail: vi.fn(),
 };
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: authApi } }));
 
@@ -326,5 +327,51 @@ describe("useAuth email sign-up", () => {
     expect(authApi.verifyOtp).toHaveBeenCalledWith({ token_hash: "hash123", type: "email" });
     // Which account the link signed in to, so the page can say so.
     expect(outcome).toEqual({ error: null, email: "jo@acme.com" });
+  });
+});
+
+describe("useAuth password reset", () => {
+  beforeEach(() => {
+    currentSession = null;
+    authApi.resetPasswordForEmail.mockReset().mockResolvedValue({ error: null });
+    authApi.updateUser.mockReset().mockResolvedValue({ error: null });
+    authApi.verifyOtp.mockReset().mockResolvedValue({ data: { user: { email: "rae@acme.example" } }, error: null });
+    authApi.signOut.mockClear();
+  });
+
+  it("sends the reset link back to the reset page on the site the person asked from", async () => {
+    const { result } = await mountAuth();
+    await act(async () => { await result.current.requestPasswordReset("rae@acme.example"); });
+    expect(authApi.resetPasswordForEmail).toHaveBeenCalledWith("rae@acme.example", { redirectTo: `${window.location.origin}/reset-password` });
+    await act(async () => { await result.current.requestPasswordReset("rae@acme.example", "advisor"); });
+    expect(authApi.resetPasswordForEmail).toHaveBeenLastCalledWith("rae@acme.example", { redirectTo: `${window.location.origin}/reset-password?audience=advisor` });
+  });
+
+  it("verifies a reset token as a recovery token, and says whose it was", async () => {
+    const { result } = await mountAuth();
+    let outcome: { error: Error | null; email: string | null } | undefined;
+    await act(async () => { outcome = await result.current.confirmRecoveryToken("hash-1"); });
+    expect(authApi.verifyOtp).toHaveBeenCalledWith({ token_hash: "hash-1", type: "recovery" });
+    expect(outcome).toEqual({ error: null, email: "rae@acme.example" });
+  });
+
+  it("sets the password through Supabase, handing back a refusal such as the authenticator-code one", async () => {
+    const refusal = Object.assign(new Error("AAL2 session is required"), { code: "insufficient_aal" });
+    authApi.updateUser.mockResolvedValueOnce({ error: refusal });
+    const { result } = await mountAuth();
+    let outcome: { error: Error | null } | undefined;
+    await act(async () => { outcome = await result.current.updatePassword("a-new-password"); });
+    expect(authApi.updateUser).toHaveBeenCalledWith({ password: "a-new-password" });
+    expect(outcome?.error).toBe(refusal);
+  });
+
+  // Break caught: a reset that leaves the old sessions alive lets whoever had the old password stay signed in. The scope is the person's every device, even at a firm's address.
+  it("ends every session of the person after a reset, and reads it as a sign-out the person asked for", async () => {
+    currentSession = { user: { id: "u1" } };
+    const { result } = await mountAuth();
+    await act(async () => { await result.current.endSessionsAfterReset(); });
+    expect(authApi.signOut).toHaveBeenCalledWith({ scope: "global" });
+    act(() => listener?.("SIGNED_OUT", null));
+    expect(result.current.sessionEnded).toBe("signed_out");
   });
 });

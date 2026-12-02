@@ -63,6 +63,8 @@ export const PUBLIC_PAGES: PageMeta[] = [
 // Everything else needs an account or belongs to one visitor, and is never indexed. Only the tab's title differs.
 const PRIVATE_ROUTES: [RegExp, string][] = [
   [/^\/login$/, "Sign in"],
+  [/^\/forgot-password$/, "Reset your password"],
+  [/^\/reset-password$/, "Set a new password"],
   [/^\/auth\/.+$/, "Signing you in"],
   [/^\/broker\/sign-in$/, "Advisor and broker sign in"],
   [/^\/broker\/callback$/, "Signing you in"],
@@ -108,6 +110,8 @@ const PRIVATE_ROUTES: [RegExp, string][] = [
 /** A private route of each kind, for the tests that hold vercel.json and the router to this table. */
 export const PRIVATE_PATH_EXAMPLES = [
   "/login",
+  "/forgot-password",
+  "/reset-password",
   "/auth/callback",
   "/broker/sign-in",
   "/broker/callback",

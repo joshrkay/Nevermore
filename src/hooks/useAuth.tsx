@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { supabase } from "@/integrations/supabase/client";
 import type { EmailOtpType, User, Session } from "@supabase/supabase-js";
 import { clearAllBackups } from "@/data/intakeBackup";
-import { authCallbackUrl } from "@/lib/authRedirect";
+import { authCallbackUrl, resetPasswordUrl } from "@/lib/authRedirect";
 import { firmAddressFromHost } from "@/lib/firmHost";
 
 /**
@@ -44,6 +44,20 @@ interface AuthContextType {
   /** Verifies the token from an email link that points at this app (`#token_hash=…&type=…`), signing the person in as `email`. */
   confirmEmailToken: (tokenHash: string, type: EmailOtpType) => Promise<{ error: Error | null; email: string | null }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
+  /**
+   * Emails a password-reset link to an address. Supabase answers the same whether or not the address has an account, so the form can't
+   * reveal who has one. The link returns to this site's reset page (`audience` "advisor" is kept so the sign-in after it is the advisor's).
+   */
+  requestPasswordReset: (email: string, audience?: string) => Promise<{ error: Error | null }>;
+  /** Verifies the token from a password-reset link, which signs this browser in as `email` until the new password is set. */
+  confirmRecoveryToken: (tokenHash: string) => Promise<{ error: Error | null; email: string | null }>;
+  /**
+   * Sets the signed-in person's password. An account with an authenticator app is refused (`insufficient_aal`) until the session has
+   * entered that app's code, so a reset link alone can't take over an advisor's account.
+   */
+  updatePassword: (password: string) => Promise<{ error: Error | null }>;
+  /** Ends the person's sessions on every device, after a reset: whoever held the old password is signed out too. */
+  endSessionsAfterReset: () => Promise<{ error: Error | null }>;
   /** Why the last signed-in session ended; null while signed in, and until someone has signed in. */
   sessionEnded: SessionEnded | null;
   /**
@@ -132,6 +146,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return { error: error as Error | null };
   };
 
+  const requestPasswordReset = async (email: string, audience?: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: resetPasswordUrl(window.location.origin, audience) });
+    return { error: error as Error | null };
+  };
+
+  const confirmRecoveryToken = async (tokenHash: string) => {
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+    return { error: error as Error | null, email: data?.user?.email ?? null };
+  };
+
+  const updatePassword = async (password: string) => {
+    const { error } = await supabase.auth.updateUser({ password });
+    return { error: error as Error | null };
+  };
+
+  const endSessionsAfterReset = async () => {
+    // A deliberate end, not a lapse; and every device's, unlike a sign-out at a firm's address, which ends only that address's.
+    requestedEnd.current = "signed_out";
+    const { error } = await supabase.auth.signOut({ scope: "global" });
+    return { error: error as Error | null };
+  };
+
   const signInAnonymously = async (captchaToken?: string) => {
     const { error } = await supabase.auth.signInAnonymously(captchaToken ? { options: { captchaToken } } : undefined);
     return { error: error as Error | null };
@@ -178,7 +214,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   return (
     <AuthContext.Provider value={{
         user, session, loading, isAnonymous: user?.is_anonymous === true, sessionEnded,
-        signInAnonymously, requestEmailCode, verifyEmailCode, requestSignInCode, verifySignInCode, signUp, resendConfirmation, verifySignupCode, confirmEmailToken, signIn, signOut,
+        signInAnonymously, requestEmailCode, verifyEmailCode, requestSignInCode, verifySignInCode, signUp, resendConfirmation, verifySignupCode, confirmEmailToken, signIn, requestPasswordReset, confirmRecoveryToken, updatePassword, endSessionsAfterReset, signOut,
       }}>
       {children}
     </AuthContext.Provider>

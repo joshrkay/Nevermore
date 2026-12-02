@@ -12,8 +12,10 @@ const auth = {
   isAnonymous: false,
   confirmEmailToken: vi.fn(),
   resendConfirmation: vi.fn(),
+  confirmRecoveryToken: vi.fn(),
 };
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => auth }));
+vi.mock("@/lib/secondFactor", () => ({ verifiedAuthenticatorId: vi.fn(), checkCode: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 async function loadPage(address: string) {
@@ -21,6 +23,7 @@ async function loadPage(address: string) {
   vi.resetModules();
   const { default: AuthRedirectGate } = await import("./AuthRedirectGate");
   const { default: AuthCallbackPage } = await import("@/pages/AuthCallbackPage");
+  const { default: ResetPasswordPage } = await import("@/pages/ResetPasswordPage");
   return render(
     <BrowserRouter>
       <AuthRedirectGate>
@@ -28,6 +31,7 @@ async function loadPage(address: string) {
           <Route path="/" element={<p>Landing page</p>} />
           <Route path="/start" element={<p>The Chamber</p>} />
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
         </Routes>
       </AuthRedirectGate>
     </BrowserRouter>,
@@ -40,6 +44,7 @@ describe("a link result that lands outside /auth/callback", () => {
     auth.loading = false;
     auth.isAnonymous = false;
     auth.confirmEmailToken.mockReset().mockResolvedValue({ error: null, email: "pat@example.com" });
+    auth.confirmRecoveryToken.mockReset().mockResolvedValue({ error: null, email: "pat@example.com" });
   });
   afterEach(() => window.history.replaceState(null, "", "/"));
 
@@ -58,6 +63,16 @@ describe("a link result that lands outside /auth/callback", () => {
     button.click();
     await waitFor(() => expect(auth.confirmEmailToken).toHaveBeenCalledWith("abc123", "email"));
     expect(await screen.findByText("The Chamber")).toBeInTheDocument();
+  });
+
+  // Break caught: the gate moves a reset link off the Site URL but drops its token, so the reset page opens with "Nothing to reset here".
+  it("keeps a password-reset token that landed on the bare Site URL, for the click on the reset page", async () => {
+    await loadPage("/#token_hash=abc123&type=recovery");
+    const button = await screen.findByRole("button", { name: "Continue" });
+    expect(window.location.pathname).toBe("/reset-password");
+    expect(auth.confirmRecoveryToken).not.toHaveBeenCalled();
+    button.click();
+    await waitFor(() => expect(auth.confirmRecoveryToken).toHaveBeenCalledWith("abc123"));
   });
 
   it("takes a link carrying a session off /start to the callback page, which signs nobody in and drops the tokens from the address", async () => {

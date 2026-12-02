@@ -7,6 +7,8 @@ import FirmName from "@/components/FirmName";
 import LegalLinks from "@/components/LegalLinks";
 import { useAuth } from "@/hooks/useAuth";
 import { authErrorMessage } from "@/data/authRateLimit";
+import { MIN_PASSWORD_LENGTH } from "@/data/passwordPolicy";
+import { FORGOT_PASSWORD_PATH } from "@/lib/authRedirect";
 import { toast } from "sonner";
 
 const AuthPage = () => {
@@ -45,7 +47,9 @@ const AuthPage = () => {
         ? "Sign in again to export a whole table."
         : routeState?.reason === "signed_out"
           ? "You've been signed out."
-          : null;
+          : routeState?.reason === "password_reset"
+            ? "Your password is changed, and you're signed out everywhere. Sign in with the new one."
+            : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,9 +247,20 @@ const AuthPage = () => {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 required
-                minLength={6}
+                minLength={MIN_PASSWORD_LENGTH}
                 className="w-full bg-muted border border-border rounded-lg px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/50 transition-colors"
               />
+              {!isSignUp && (
+                <p className="text-right mt-1.5">
+                  <Link
+                    to={FORGOT_PASSWORD_PATH}
+                    state={{ audience: routeState?.audience, from: fromLocation }}
+                    className="text-xs text-primary hover:text-primary/80 transition-colors"
+                  >
+                    Forgot your password?
+                  </Link>
+                </p>
+              )}
             </div>
 
             <button

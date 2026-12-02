@@ -75,6 +75,17 @@ describe("AuthRedirectGate", () => {
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/auth\/callback$/);
   });
 
+  // Break caught: the reset link is dropped on the landing page, or the callback page takes it for a sign-up link and signs the browser in.
+  it("sends a password-reset link that landed on the bare Site URL to the reset page, and never to the callback page", async () => {
+    await openApp("/#token_hash=abc&type=recovery");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/reset-password$/);
+  });
+
+  it("leaves a reset link that already landed on the reset page alone", async () => {
+    await openApp("/reset-password?audience=advisor#token_hash=abc&type=recovery");
+    expect(screen.getByTestId("where")).toHaveTextContent("/reset-password?audience=advisor");
+  });
+
   it("leaves a link that already landed on the callback page alone", async () => {
     await openApp("/auth/callback?token_hash=abc&type=email");
     expect(screen.getByTestId("where")).toHaveTextContent("/auth/callback?token_hash=abc&type=email");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authCallbackUrl, parseAuthRedirect, safeNext } from "./authRedirect";
+import { authCallbackUrl, parseAuthRedirect, parseRecoveryLink, resetPasswordUrl, safeNext } from "./authRedirect";
 
 const SITE = "https://nevermorepeo.com";
 
@@ -89,5 +89,34 @@ describe("authCallbackUrl", () => {
     expect(authCallbackUrl(SITE, "/start")).toBe(`${SITE}/auth/callback`);
     expect(authCallbackUrl(SITE, "/advisor")).toBe(`${SITE}/auth/callback?next=%2Fadvisor`);
     expect(authCallbackUrl(SITE, "https://evil.example")).toBe(`${SITE}/auth/callback`);
+  });
+});
+
+describe("password-reset links", () => {
+  it("reads the recovery token from the fragment the reset email puts it in, or from the query", () => {
+    expect(parseRecoveryLink(`${SITE}/reset-password#token_hash=abc123&type=recovery`)).toEqual({ tokenHash: "abc123" });
+    expect(parseRecoveryLink(`${SITE}/reset-password?audience=advisor#token_hash=abc123&type=recovery`)).toEqual({ tokenHash: "abc123" });
+    // Where Supabase fell back to the bare Site URL.
+    expect(parseRecoveryLink(`${SITE}#token_hash=abc123&type=recovery`)).toEqual({ tokenHash: "abc123" });
+    expect(parseRecoveryLink(`${SITE}/reset-password?token_hash=abc123&type=recovery`)).toEqual({ tokenHash: "abc123" });
+  });
+
+  it("reads nothing else as a recovery link", () => {
+    expect(parseRecoveryLink(`${SITE}/reset-password`)).toBeNull();
+    expect(parseRecoveryLink(`${SITE}/reset-password#token_hash=abc123&type=email`)).toBeNull();
+    expect(parseRecoveryLink(`${SITE}/reset-password#token_hash=abc123&type=magiclink`)).toBeNull();
+    expect(parseRecoveryLink(`${SITE}/reset-password#type=recovery`)).toBeNull();
+    expect(parseRecoveryLink("not a url")).toBeNull();
+  });
+
+  it("is not a sign-up link: the callback page never acts on a recovery token", () => {
+    expect(parseAuthRedirect(`${SITE}/auth/callback#token_hash=abc123&type=recovery`)).toBeNull();
+  });
+
+  it("links the reset email back to the reset page on the site the person asked from", () => {
+    expect(resetPasswordUrl(SITE)).toBe(`${SITE}/reset-password`);
+    expect(resetPasswordUrl("https://acme.nevermorepeo.com", "advisor")).toBe("https://acme.nevermorepeo.com/reset-password?audience=advisor");
+    // Anything but "advisor" is dropped: the address is not a place to carry other text.
+    expect(resetPasswordUrl(SITE, "<script>")).toBe(`${SITE}/reset-password`);
   });
 });

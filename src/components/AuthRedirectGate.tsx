@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { BrandMark } from "@/components/BrandMark";
 import { useAuth } from "@/hooks/useAuth";
-import { AUTH_CALLBACK_PATH, authCallbackUrl, DEFAULT_NEXT, peekInitialAuthRedirect, safeNext } from "@/lib/authRedirect";
+import { AUTH_CALLBACK_PATH, authCallbackUrl, DEFAULT_NEXT, peekInitialAuthRedirect, peekInitialRecoveryLink, RESET_PASSWORD_PATH, safeNext } from "@/lib/authRedirect";
 
 /**
  * A page load whose address carries the result of an email link (an error, or a session Supabase
@@ -14,19 +14,24 @@ import { AUTH_CALLBACK_PATH, authCallbackUrl, DEFAULT_NEXT, peekInitialAuthRedir
  * A link carrying a session (#access_token=…) goes there too and is refused: the client never signs in from
  * the address (detectSessionInUrl is off), and moving to the callback page drops the tokens from it.
  *
+ * A password-reset link (`type=recovery`) that landed anywhere else goes to the reset page, token and all: that page, not the
+ * callback page, is the one that acts on it.
+ *
  * It waits for auth to load, so the callback page knows who, if anyone, this browser is signed in as.
  */
 const AuthRedirectGate = ({ children }: { children: ReactNode }) => {
   const { loading } = useAuth();
   const location = useLocation();
-  const [pending, setPending] = useState(() => location.pathname !== AUTH_CALLBACK_PATH && peekInitialAuthRedirect() !== null);
+  const [pending, setPending] = useState(
+    () => location.pathname !== AUTH_CALLBACK_PATH && location.pathname !== RESET_PASSWORD_PATH && (peekInitialAuthRedirect() !== null || peekInitialRecoveryLink() !== null),
+  );
   const [arrivedAt] = useState(() => location.pathname);
 
   useEffect(() => {
-    if (location.pathname === AUTH_CALLBACK_PATH) setPending(false);
+    if (location.pathname === AUTH_CALLBACK_PATH || location.pathname === RESET_PASSWORD_PATH) setPending(false);
   }, [location.pathname]);
 
-  if (!pending || location.pathname === AUTH_CALLBACK_PATH) return <>{children}</>;
+  if (!pending || location.pathname === AUTH_CALLBACK_PATH || location.pathname === RESET_PASSWORD_PATH) return <>{children}</>;
 
   if (loading) {
     return (
@@ -34,6 +39,11 @@ const AuthRedirectGate = ({ children }: { children: ReactNode }) => {
         <BrandMark className="w-10 h-10 text-primary animate-pulse" />
       </div>
     );
+  }
+
+  // The token is in the address: carry it to the reset page, which reads it from there.
+  if (peekInitialRecoveryLink() !== null && peekInitialAuthRedirect() === null) {
+    return <Navigate to={{ pathname: RESET_PASSWORD_PATH, hash: location.hash, search: location.search }} replace />;
   }
 
   // The site root is where Supabase falls back to; the person was on their way into the Chamber.

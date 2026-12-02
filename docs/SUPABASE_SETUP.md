@@ -161,6 +161,12 @@ verifies:
   Defender Safe Links, Mimecast, Proofpoint) that opens it first uses it up. The script replaces a
   template that still uses `{{ .ConfirmationURL }}`; the text it installs is
   `SIGNUP_CONFIRM_TEMPLATE` in `scripts/supabase-setup-lib.mjs`, to paste by hand.
+- **Reset password** template (the "recovery" one): a link to `{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=recovery`, which the reset page
+  (`/reset-password`) verifies only when the person clicks **Continue**. Supabase's default links straight to its verify endpoint, which signs the
+  browser in when anything opens it, so a mail scanner uses it up. The script replaces a template that still uses `{{ .ConfirmationURL }}`; the text it
+  installs is `RECOVERY_TEMPLATE` in `scripts/supabase-setup-lib.mjs`, to paste by hand. `--check` fails ("Password-reset email survives mail scanners")
+  until it is in. The reset page must be deployed first, like `/auth/callback`: an older front end has no `/reset-password`. The firm-address wildcard
+  above also lets a reset return to a firm's own address.
 - **Change email address** template: the 6-digit `{{ .Token }}` a guest types to certify.
 - **Magic link** template: the 6-digit `{{ .Token }}` a returning prospect types to get back to an intake
   from another browser (`RecoverIntake`). The text the script installs is `SIGN_IN_CODE_TEMPLATE`.

@@ -67,6 +67,8 @@ information is used, so the table describes it with the page.
 | `/` | Anyone. At a firm's address, a signed-in member is sent on to `/home`. | None | The landing page. At a firm's address, its quote link asks `firm_takes_intakes()`, and its contact form posts to the `contact-request` edge function, which checks Turnstile and then calls `request_contact()` as the service role. |
 | `/login` | Signed-out visitors, and guests making an account. A signed-in account is sent on to where it was going: `/home` for an advisor, otherwise `/start`. | None | Supabase Auth only. |
 | `/auth/callback` | Anyone opening an emailed confirmation link. `AuthRedirectGate` sends any email link's result here. | None | Supabase Auth (`verifyOtp`, `resend`). A link that carries session tokens is always refused. |
+| `/forgot-password` | Anyone who can't remember a password: an advisor or broker, or an employer, since both sign in with an email and a password at `/login`. | None | Supabase Auth (`resetPasswordForEmail`). It answers the same whether or not the address has an account. |
+| `/reset-password` | Anyone opening the link in a password-reset email. `AuthRedirectGate` brings such a link here when it lands elsewhere. At a firm's address it always renders, like the callback pages. | None | Supabase Auth: `verifyOtp` (type `recovery`, on a click), then `updateUser` for the password, which Supabase refuses to an account with an authenticator app until the session has entered its code, then a sign-out of every session. |
 | `/broker/sign-in` | Advisors signing in with Google or Microsoft. A signed-in account is sent on, by default to `/home`. | None | Supabase Auth OAuth, with PKCE. |
 | `/broker/callback` | Where Google or Microsoft returns. | None | Redeems `?code=` once with Supabase Auth. For a member, it may connect the mailbox through the `mailbox` edge function, which refuses anyone with no membership (`my_firms()`). |
 | `/advisor/second-factor` | A password sign-in that a firm or platform role makes owe a second factor. Anyone else is sent on, or to `/login`. | None | `advisor_needs_second_factor()`, then Supabase Auth's second factor. The database enforces the rule itself, through `second_factor_rule_met()` inside `firm_role()` and `has_role()`. |
@@ -148,7 +150,7 @@ information is used, so the table describes it with the page.
 - **A firm's own address**, depending on who arrives:
   - **Signed out, or a guest:** every route renders, and its own guard decides. A guest session is an employer's intake, not a
     sign-in to the firm.
-  - **Anyone opening `/auth/callback` or `/broker/callback`:** these always render. They hold no data and finish a sign-in.
+  - **Anyone opening `/auth/callback`, `/broker/callback` or `/reset-password`:** these always render. They hold no data and finish a sign-in.
   - **Anyone opening `/join`:** it always renders, since an invited person isn't a member yet.
   - **A signed-in current member:** every route renders. If Nevermore has suspended the firm, every route says so instead.
   - **A platform admin with an open support session for the firm:** every route renders, read-only. Once the hour is over,
