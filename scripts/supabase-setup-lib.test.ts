@@ -250,6 +250,21 @@ describe("authConfigPatch", () => {
     expect(authConfigPatch({ mailer_templates_confirmation_content: verifyLink }, goodEnv).patch.mailer_templates_confirmation_content).toContain("#token_hash=");
   });
 
+  it("installs the password-reset email: a link to the reset page that verifies on a click, never Supabase's verify endpoint", () => {
+    const { patch } = authConfigPatch({}, goodEnv);
+    expect(patch.mailer_subjects_recovery).toBe("Reset your password");
+    expect(patch.mailer_templates_recovery_content).toContain('href="{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=recovery"');
+    expect(patch.mailer_templates_recovery_content).not.toContain("ConfirmationURL");
+    // Supabase's default is a single-use link to its own verify endpoint, which a mail scanner uses up and which signs the browser in when opened.
+    const fresh = authConfigPatch({ mailer_templates_recovery_content: '<a href="{{ .ConfirmationURL }}">Reset</a>' }, goodEnv).patch;
+    expect(fresh.mailer_templates_recovery_content).toContain("{{ .TokenHash }}");
+    const verifyLink = '<a href="https://abc.supabase.co/auth/v1/verify?token={{ .TokenHash }}&type=recovery&redirect_to={{ .RedirectTo }}">Go</a>';
+    expect(authConfigPatch({ mailer_templates_recovery_content: verifyLink }, goodEnv).patch.mailer_templates_recovery_content).toContain("#token_hash=");
+    // A safe template someone customised is left alone.
+    const custom = '<p>Hi</p><a href="{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=recovery">Choose a new password</a>';
+    expect(authConfigPatch({ mailer_templates_recovery_content: custom }, goodEnv).patch).not.toHaveProperty("mailer_templates_recovery_content");
+  });
+
   it("refuses to build a patch without the current settings, which would replace the Redirect URLs", () => {
     expect(() => authConfigPatch(null, goodEnv)).toThrow(/current auth settings/);
   });
@@ -547,6 +562,7 @@ describe("interpretChecks", () => {
       rate_limit_email_sent: MIN_AUTH_EMAILS_PER_HOUR,
       site_url: "https://nevermorepeo.com", uri_allow_list: "https://nevermorepeo.com/**",
       mailer_templates_confirmation_content: "{{ .Token }} {{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=email",
+      mailer_templates_recovery_content: "{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=recovery",
     },
     functions: Object.fromEntries(FUNCTIONS.map((fn) => [fn, { status: fn === "contact-request" ? 400 : 401, ourError: true }])),
     secretNames: ["ANTHROPIC_API_KEY", "IP_HASH_SECRET", "APP_BASE_URL"],
@@ -649,6 +665,14 @@ describe("interpretChecks", () => {
     const checks = interpretChecks(fresh, { localMigrations: 16 });
     expect(setupComplete(checks)).toBe(false);
     expect(checks.find((c) => c.name === "Sign-up email survives mail scanners")?.ok).toBe(false);
+  });
+
+  it("fails while the password-reset email is Supabase's default link", () => {
+    const fresh = { ...allSet, authConfig: { ...allSet.authConfig, mailer_templates_recovery_content: '<a href="{{ .ConfirmationURL }}">Reset</a>' } };
+    const checks = interpretChecks(fresh, { localMigrations: 16 });
+    expect(setupComplete(checks)).toBe(false);
+    expect(checks.find((c) => c.name === "Password-reset email survives mail scanners")?.ok).toBe(false);
+    expect(interpretChecks(allSet, { localMigrations: 16 }).find((c) => c.name === "Password-reset email survives mail scanners")?.ok).toBe(true);
   });
 
   describe("Sign-in email limit", () => {

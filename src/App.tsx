@@ -19,6 +19,8 @@ import { BackgroundRoutes } from "./components/newquote/BackgroundRoutes";
 import WorkspaceShell from "./components/workspace/WorkspaceShell";
 import AuthPage from "./pages/AuthPage";
 import AuthCallbackPage from "./pages/AuthCallbackPage";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import ChamberPage from "./pages/ChamberPage";
 import ProfilePage from "./pages/ProfilePage";
 import NotFound from "./pages/NotFound";
@@ -78,6 +80,8 @@ const AppRoutes = () => (
                 <Route path="/" element={<HomeRoute />} />
                 <Route path="/login" element={<AuthPage />} />
                 <Route path="/auth/callback" element={<AuthCallbackPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/firms/new" element={<SignUpFirmPage />} />
                 <Route path="/join" element={<JoinFirmPage />} />
                 {/* The link in a broker's invitation to finish and certify an intake (slice 5.3): the secret is after the #, and the database decides who may take the intake over. */}

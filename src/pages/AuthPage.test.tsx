@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 const auth = {
   user: null as { id: string } | null,
@@ -19,6 +19,11 @@ vi.mock("sonner", () => ({ toast }));
 
 const { default: AuthPage } = await import("./AuthPage");
 
+const ForgotProbe = () => {
+  const { state } = useLocation();
+  return <p data-testid="forgot">{JSON.stringify(state)}</p>;
+};
+
 const renderLogin = (state?: Record<string, unknown>) =>
   render(
     <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
@@ -29,6 +34,7 @@ const renderLogin = (state?: Record<string, unknown>) =>
         <Route path="/advisor/submissions/:id" element={<p>One submission</p>} />
         <Route path="/start" element={<p>The Chamber</p>} />
         <Route path="/firms/new" element={<p>Sign up your firm form</p>} />
+        <Route path="/forgot-password" element={<ForgotProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -267,5 +273,25 @@ describe("AuthPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(auth.verifySignupCode).toHaveBeenCalledWith("pat@example.com", "654321"));
     expect(await screen.findByText("The Chamber")).toBeInTheDocument();
+  });
+
+  describe("password reset", () => {
+    it("offers a way to reset a forgotten password on the sign-in form, and not on sign-up", () => {
+      renderLogin();
+      expect(screen.getByRole("link", { name: /forgot your password/i })).toHaveAttribute("href", "/forgot-password");
+      fireEvent.click(screen.getByRole("button", { name: "Create one" }));
+      expect(screen.queryByRole("link", { name: /forgot your password/i })).toBeNull();
+    });
+
+    it("takes an advisor's reset back to the advisor's sign-in", () => {
+      renderLogin({ audience: "advisor", from: { pathname: "/advisor" } });
+      fireEvent.click(screen.getByRole("link", { name: /forgot your password/i }));
+      expect(JSON.parse(screen.getByTestId("forgot").textContent!)).toEqual({ audience: "advisor", from: { pathname: "/advisor" } });
+    });
+
+    it("tells the person who just reset their password that they are signed out everywhere", () => {
+      renderLogin({ reason: "password_reset" });
+      expect(screen.getByRole("status")).toHaveTextContent(/password is changed.*sign in with the new one/i);
+    });
   });
 });

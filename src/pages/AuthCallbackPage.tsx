@@ -6,22 +6,12 @@ import { BrandMark, Wordmark } from "@/components/BrandMark";
 import LegalLinks from "@/components/LegalLinks";
 import { useAuth } from "@/hooks/useAuth";
 import { authErrorMessage } from "@/data/authRateLimit";
-import { parseAuthRedirect, safeNext, takeInitialAuthRedirect, type AuthRedirect } from "@/lib/authRedirect";
+import { parseAuthRedirect, safeNext, takeInitialAuthRedirect, tokenRefused, type AuthRedirect } from "@/lib/authRedirect";
 
 const inputClass =
   "w-full bg-muted border border-border rounded-lg px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/50 transition-colors";
 const primaryButton =
   "w-full bg-primary text-primary-foreground font-medium py-3 rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-2";
-
-/**
- * Whether Supabase looked at the token and refused it, as opposed to a request that never got an
- * answer (offline, a 5xx, a rate limit), after which the same token can be tried again.
- */
-function tokenRefused(error: Error): boolean {
-  const { status, code } = error as { status?: number; code?: string };
-  if (code === "otp_expired") return true;
-  return typeof status === "number" && status >= 400 && status < 500 && status !== 429;
-}
 
 /** Says which account a link signed in to: someone else's link would sign this browser in as them. */
 const confirmedToast = (email: string | null | undefined) =>

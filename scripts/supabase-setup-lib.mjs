@@ -271,6 +271,27 @@ export const SIGNUP_CONFIRM_TEMPLATE = [
   "<p>If you didn't sign up, you can ignore this email.</p>",
 ].join("\n");
 
+/**
+ * The password-reset message (Supabase's "recovery" template). Supabase's default is a single-use link to its own verify endpoint, which a
+ * mail scanner opening it first uses up, and which signs the browser in the moment it is opened. This one links to the app's reset page with
+ * the token in the fragment (it never reaches a server or a Referer header), and the page verifies it only when the person clicks Continue.
+ * `{{ .RedirectTo }}` is the reset page on the site the person asked from, or the Site URL when Supabase didn't allow it (the app brings such a
+ * link to the reset page). There is no code: the reset page takes the link only.
+ */
+export const RECOVERY_SUBJECT = "Reset your password";
+export const RECOVERY_TEMPLATE = [
+  "<h2>Reset your password</h2>",
+  "<p>Someone asked to reset the password for {{ .Email }}. Open this link, click Continue, and choose a new one:</p>",
+  "<p><a href=\"{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=recovery\">Reset my password</a></p>",
+  "<p>If you didn't ask for this, you can ignore this email: your password hasn't changed.</p>",
+].join("\n");
+
+/** True when a password-reset template links to the app with the token (verified on a click), and not to Supabase's verify endpoint, which any GET uses up. */
+export function recoveryTemplateOk(content) {
+  const text = String(content ?? "");
+  return /token_hash=\{\{\s*\.TokenHash\s*\}\}&type=recovery/.test(text) && !text.includes(".ConfirmationURL") && !text.includes("/auth/v1/verify");
+}
+
 /** True when a template sends the 6-digit code itself: `{{ .Token }}`, not just `{{ .TokenHash }}`. */
 export function sendsOtpCode(content) {
   return /\{\{\s*\.Token\s*\}\}/.test(String(content ?? ""));
@@ -336,6 +357,11 @@ export function authConfigPatch(current, env) {
   if (!signupTemplateOk(c.mailer_templates_confirmation_content)) {
     patch.mailer_subjects_confirmation = SIGNUP_CONFIRM_SUBJECT;
     patch.mailer_templates_confirmation_content = SIGNUP_CONFIRM_TEMPLATE;
+  }
+
+  if (!recoveryTemplateOk(c.mailer_templates_recovery_content)) {
+    patch.mailer_subjects_recovery = RECOVERY_SUBJECT;
+    patch.mailer_templates_recovery_content = RECOVERY_TEMPLATE;
   }
 
   const sender = parseSender(env.EMAIL_FROM);
@@ -633,6 +659,8 @@ export function interpretChecks(seen, { localMigrations, appBaseUrl = null }) {
   const signupOk = !!ac && signupTemplateOk(ac.mailer_templates_confirmation_content);
   add("Sign-up email survives mail scanners", signupOk, ac ? (signupOk ? "6-digit code and a link that confirms on a click" : "the Confirm signup template must carry {{ .Token }} and an app link with {{ .TokenHash }}, not {{ .ConfirmationURL }}") : "auth config unreadable");
   add("Email code message", codeOk, ac ? (codeOk ? "6-digit code in the email-change template" : "the email-change template must send a 6-digit {{ .Token }}") : "auth config unreadable");
+  const recoveryOk = !!ac && recoveryTemplateOk(ac.mailer_templates_recovery_content);
+  add("Password-reset email survives mail scanners", recoveryOk, ac ? (recoveryOk ? "a link to the reset page that works on a click" : "the Reset password template must link to the app with {{ .TokenHash }} and type=recovery, not {{ .ConfirmationURL }}") : "auth config unreadable");
   const urlProblems = authUrlProblems(ac, appBaseUrl);
   add("Email links return to the site", urlProblems.length === 0, urlProblems.length === 0 ? `Site URL ${ac.site_url}, redirects allowed under it` : urlProblems.join("; "));
   const signInOk = !!ac && ac.mailer_otp_length === 6 && sendsOtpCode(ac.mailer_templates_magic_link_content);
