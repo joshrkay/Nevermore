@@ -256,7 +256,6 @@ const AccountsPage = () => {
         {making && firmId && (
           <NewAccountDialog
             firmId={firmId}
-            person={workspace?.person ?? ""}
             onClose={() => setMaking(false)}
             onCreated={(account, thenContact) => navigate(thenContact ? `/accounts/${account.id}?addContact=1` : `/accounts/${account.id}`)}
           />

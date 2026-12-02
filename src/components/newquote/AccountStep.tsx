@@ -11,10 +11,14 @@ import { newAccountProblems, splitName } from "@/data/newQuote";
 import { createAccount } from "@/lib/accountCreateApi";
 import { AccountError } from "@/lib/accountPageApi";
 import { addContact, ContactError } from "@/lib/contactApi";
+import { startBrokerIntake } from "@/lib/brokerIntake";
 import { createOpportunity, OpportunityError } from "@/lib/opportunityCreateApi";
 import { searchRecords } from "@/lib/searchApi";
 
 // Step 1 of New quote, the account (CRM-Q2.1, screen 4): the agent types the business's name and sees the accounts that could be it, or keeps "New account".
+// "Start the quote" saves it and goes straight on to step 2 in the same dialog (the founder's direction: fewer steps); for an account made here it also starts the intake, since
+// a new account has no earlier certified answers to choose from. For an existing account step 2 is where that choice is offered, so it is left to step 2. "Save and close" saves and
+// stops, as before.
 
 /** Searching waits for a pause in typing (the menu's search waits the same), and the database answers nothing under two characters (D-240). */
 const WAIT_MS = 300;
@@ -29,7 +33,13 @@ function useDebounced<T>(value: T, ms: number): T {
   return held;
 }
 
-export function AccountStep({ firmId, onSaved }: { firmId: string; onSaved: (done: { opportunityId: string }) => void }) {
+export function AccountStep({ firmId, onSaved, onContinue }: {
+  firmId: string;
+  /** Save and close: the opportunity is saved and the flow ends. */
+  onSaved: (done: { opportunityId: string }) => void;
+  /** Start the quote: the opportunity is saved and the flow goes on to step 2 on it. */
+  onContinue: (opportunityId: string) => void;
+}) {
   const [typed, setTyped] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [making, setMaking] = useState<NewAccountValues | null>(null);
@@ -65,7 +75,7 @@ export function AccountStep({ firmId, onSaved }: { firmId: string; onSaved: (don
     return opportunity.id;
   };
 
-  const save = async () => {
+  const save = async (thenStart: boolean) => {
     setFailure(null);
     if (making) {
       const found = newAccountProblems(making);
@@ -73,14 +83,21 @@ export function AccountStep({ firmId, onSaved }: { firmId: string; onSaved: (don
       if (Object.keys(found).length > 0) return;
     } else if (!choice) return;
     setSaving(true);
+    // Where the flow goes once the opportunity is saved. A new account's intake is started first; if that is refused the opportunity is still saved, and step 2 offers Start the
+    // intake again and says why it was refused, so nothing is lost and no second account is made.
+    const done = async (opportunityId: string, startIntake: boolean) => {
+      if (!thenStart) return onSaved({ opportunityId });
+      if (startIntake) await startBrokerIntake(opportunityId, firmId).catch(() => undefined);
+      onContinue(opportunityId);
+    };
     try {
-      if (making) return onSaved({ opportunityId: await makeAll(making) });
-      if (choice && choice.opportunityId !== "new") return onSaved({ opportunityId: choice.opportunityId });
+      if (making) return await done(await makeAll(making), true);
+      if (choice && choice.opportunityId !== "new") return await done(choice.opportunityId, false);
       const opportunity = await createOpportunity(firmId, picked as string, {
         name: (choice as ExistingChoice).newName, targetStart: "", employees: (choice as ExistingChoice).employees, mainContactId: (choice as ExistingChoice).contactId || null, expectedClose: "", value: null, source: "",
         referralPartnerCode: null, nextStep: "", ownerId: null, renewalId: null,
       });
-      onSaved({ opportunityId: opportunity.id });
+      await done(opportunity.id, false);
     } catch (e) {
       setFailure(e instanceof AccountError || e instanceof ContactError || e instanceof OpportunityError ? e.message : "Couldn't save. Check your connection and try again.");
     } finally {
@@ -107,8 +124,9 @@ export function AccountStep({ firmId, onSaved }: { firmId: string; onSaved: (don
       {making && <><NewAccountFields value={making} onChange={setMaking} problems={problems} /><DuplicateWarning found={duplicates} kind="account" /></>}
       <Button type="button" variant="outline" onClick={() => { setPicked(null); setChoice(null); setMaking({ name: typed.trim(), state: "", employees: "", contactName: "", contactEmail: "", contactPhone: "" }); }}>New account</Button>
       {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
-      <div>
-        <Button type="button" disabled={saving} onClick={() => void save()}>Save and close</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" disabled={saving} onClick={() => void save(true)}>Start the quote</Button>
+        <Button type="button" variant="outline" disabled={saving} onClick={() => void save(false)}>Save and close</Button>
       </div>
     </section>
   );

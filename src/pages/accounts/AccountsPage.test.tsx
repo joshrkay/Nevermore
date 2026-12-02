@@ -680,16 +680,16 @@ describe("the Accounts page: New account", () => {
     expect(await screen.findByRole("button", { name: "New account" })).toBeInTheDocument();
   });
 
-  // Catches: a field of screen 23 missing or worded differently, "Save and add a contact" shown before the contact form exists (CRM-A2.2), the renewal date and the
-  // firm's own fields shown before their stories (D-186), or the maker not the owner by default (D-214).
-  it("opens the form with the story's fields, the person as the owner, and Save and add a contact", async () => {
+  // Catches: the long form coming back (D-2440: New account asks for a name and nothing else), "Save and add a contact" shown before the contact form exists
+  // (CRM-A2.2), or the renewal date and the firm's own fields shown before their stories (D-186).
+  it("opens the form with the account name as its only field, and Save and add a contact", async () => {
     const { dialog } = await open();
-    for (const label of ["Account name", "Trade name", "Website", "Phone", "Street", "City", "State", "ZIP", "Industry", "Employees", "States of operation", "Current PEO or payroll provider", "Owner"]) {
-      expect(within(dialog).getByLabelText(label)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Account name")).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("textbox")).toHaveLength(1);
+    for (const label of ["Trade name", "Website", "Phone", "Street", "City", "State", "ZIP", "Industry", "Employees", "States of operation", "Current PEO or payroll provider", "Owner"]) {
+      expect(within(dialog).queryByLabelText(label)).not.toBeInTheDocument();
     }
     expect(within(dialog).getByText("Required")).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getByLabelText("Owner")).toHaveValue("u1"));
-    expect(within(dialog).getByRole("option", { name: "Dana Reyes" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Save account" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Save and add a contact" })).toBeInTheDocument();
@@ -697,59 +697,25 @@ describe("the Accounts page: New account", () => {
   });
 
   // Catches: an account saved with no name, an error that is not in words, or a request sent for a form that is not right.
-  it("will not save without a name, a phone that is not one or a number of employees that is not a number, and says why in words", async () => {
+  it("will not save without a name, and says why in words", async () => {
     const { user, dialog } = await open();
-    await user.type(text(dialog, "Phone"), "call me");
-    await user.type(text(dialog, "Employees"), "forty");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));
     expect(await within(dialog).findByText("Enter the account's name.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Enter a phone number like (503) 555-0142. An extension can follow, like x12.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Enter a whole number, like 45.")).toBeInTheDocument();
     expect(createAccount).not.toHaveBeenCalled();
   });
 
-  // Catches: a state that is not a state accepted, the states of operation not checked, a state kept in lower case.
-  it("takes only states from the list, and the states of operation as codes", async () => {
-    const { user, dialog } = await open();
-    const states = within(text(dialog, "State") as HTMLElement);
-    expect(states.getByRole("option", { name: "OR" })).toBeInTheDocument();
-    await user.type(text(dialog, "Account name"), "Harborview Dental East");
-    await user.type(text(dialog, "States of operation"), "or, xx");
-    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
-    expect(await within(dialog).findByText("Use two-letter state codes from the list, like OR, WA.")).toBeInTheDocument();
-    expect(createAccount).not.toHaveBeenCalled();
-  });
-
-  // Catches: what is typed not sent (or sent untrimmed), the owner dropped, and the new account not opening (the story: on save the account opens).
-  it("saves what was typed for the firm, with the owner chosen, and opens the new account", async () => {
+  // Catches: what is typed not sent (or sent untrimmed), an owner named that nobody chose (the database makes the maker the owner when none is named, D-214), and the new
+  // account not opening (the story: on save the account opens).
+  it("saves the name for the firm with no owner named, and opens the new account", async () => {
     createAccount.mockResolvedValue(made);
-    const { user, dialog } = await open(workspace({ role: "Owner", isOwner: true }));
+    const { user, dialog } = await open();
     await user.type(text(dialog, "Account name"), "  Harborview Dental East ");
-    await user.type(text(dialog, "Website"), "harborviewdental.example");
-    await user.type(text(dialog, "Phone"), "(503) 555-0142 x12");
-    await user.type(text(dialog, "City"), "Gresham");
-    await user.selectOptions(text(dialog, "State"), "OR");
-    await user.type(text(dialog, "Employees"), "12");
-    await user.type(text(dialog, "States of operation"), "or, wa");
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
-    await user.selectOptions(text(dialog, "Owner"), "u2");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));
     expect(await screen.findByText("Account page for a9")).toBeInTheDocument();
     expect(createAccount).toHaveBeenCalledWith("f1", {
-      name: "Harborview Dental East", tradeName: "", website: "harborviewdental.example", phone: "(503) 555-0142 x12", street: "", city: "Gresham", state: "OR", postalCode: "",
-      industry: "", employees: 12, statesOfOperation: ["OR", "WA"], currentProvider: "", ownerId: "u2",
+      name: "Harborview Dental East", tradeName: "", website: "", phone: "", street: "", city: "", state: "", postalCode: "",
+      industry: "", employees: null, statesOfOperation: [], currentProvider: "", ownerId: null,
     });
-  });
-
-  // Catches: the maker not being the owner when nobody chose.
-  it("makes the person the owner by default", async () => {
-    createAccount.mockResolvedValue(made);
-    const { user, dialog } = await open();
-    await user.type(text(dialog, "Account name"), "Name only");
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
-    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
-    await waitFor(() => expect(createAccount).toHaveBeenCalled());
-    expect(createAccount.mock.calls[0][1]).toMatchObject({ name: "Name only", ownerId: "u1" });
   });
 
   // Catches: "Save and add a contact" (CRM-A1.2) only saving, so the person lands on the account with nothing open; or the contact form opening after a plain Save.
@@ -757,7 +723,6 @@ describe("the Accounts page: New account", () => {
     createAccount.mockResolvedValue(made);
     const { user, dialog } = await open();
     await user.type(text(dialog, "Account name"), "Harborview Dental East");
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
     await user.click(within(dialog).getByRole("button", { name: "Save and add a contact" }));
     expect(await screen.findByText("Account page for a9?addContact=1")).toBeInTheDocument();
     expect(createAccount).toHaveBeenCalledTimes(1);
@@ -785,30 +750,6 @@ describe("the Accounts page: New account", () => {
     expect(await screen.findByText("Account page for a9")).toBeInTheDocument();
   });
 
-  // Catches: the Owner choice offering a person the database will refuse (an agent anyone but themselves, a lead anyone outside their teams), as it did when it
-  // listed every member. The choices are the database's own (account_owner_choices), asked for this firm.
-  it("offers as owner only the people the database lists for the person, and nobody else of the firm", async () => {
-    listAccountOwners.mockResolvedValue([{ value: "u1", label: "Dana Reyes" }]);
-    const { dialog } = await open(workspace({ role: "Lead" }));
-    await waitFor(() => expect(listAccountOwners).toHaveBeenCalledWith("f1"));
-    expect(await within(dialog).findByRole("option", { name: "Dana Reyes" })).toBeInTheDocument();
-    expect(within(dialog).queryByRole("option", { name: "Marcus Hale" })).not.toBeInTheDocument();
-  });
-
-  // Catches: the form being unusable when the choices can't be loaded: the person can still make an account for themselves.
-  it("offers the person themselves when the choices could not be loaded", async () => {
-    listAccountOwners.mockRejectedValue(new Error("Couldn't load the firm's people."));
-    const { dialog } = await open(workspace({ role: "Lead" }));
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
-    expect(within(dialog).getAllByRole("option", { name: /Dana Reyes/ })).toHaveLength(1);
-    expect(within(dialog).queryByRole("option", { name: "Marcus Hale" })).not.toBeInTheDocument();
-  });
-
-  it("offers a firm's owner everyone the database lists", async () => {
-    const { dialog } = await open(workspace({ role: "Owner", isOwner: true }));
-    expect(await within(dialog).findByRole("option", { name: "Marcus Hale" })).toBeInTheDocument();
-  });
-
   // Catches: a refusal swallowed, the form closed and what was typed lost, or the database's words changed.
   it("says what the database refused beside Save and keeps what was typed", async () => {
     const { AccountError } = await import("@/lib/accountPageApi");
@@ -821,27 +762,15 @@ describe("the Accounts page: New account", () => {
     expect(screen.queryByText(/Account page for/)).not.toBeInTheDocument();
   });
 
-  it("puts a refused owner under Owner", async () => {
+  // Catches: a refusal for who may make the account (a lead for someone outside their teams cannot happen now that no owner is chosen, but the database's level rule is still its
+  // to say) swallowed or shown as a connection failure.
+  it("shows a refusal of who may make the account in the database's words, not as a failure to connect", async () => {
     const { AccountError } = await import("@/lib/accountPageApi");
     createAccount.mockRejectedValue(new AccountError("notAllowed", "You can make an account only for yourself and, as a lead, for people on your teams.", "42501"));
     const { user, dialog } = await open(workspace({ role: "Lead" }));
     await user.type(text(dialog, "Account name"), "Harborview Dental East");
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
-    await user.selectOptions(text(dialog, "Owner"), "u2");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));
-    const message = await within(dialog).findByText("You can make an account only for yourself and, as a lead, for people on your teams.");
-    expect(text(dialog, "Owner")).toHaveAccessibleDescription(expect.stringContaining(message.textContent!));
-  });
-
-  // Catches: the database's answer to a number out of range shown as the generic failure, not under Employees.
-  it("puts the database's answer to a number out of range under Employees", async () => {
-    const { AccountError } = await import("@/lib/accountPageApi");
-    createAccount.mockRejectedValue(new AccountError("invalid", "Enter a number up to 2,147,483,647.", "22003"));
-    const { user, dialog } = await open();
-    await user.type(text(dialog, "Account name"), "Harborview Dental East");
-    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
-    const message = await within(dialog).findByText("Enter a number up to 2,147,483,647.");
-    expect(text(dialog, "Employees")).toHaveAccessibleDescription(expect.stringContaining(message.textContent!));
+    expect(await within(dialog).findByText("You can make an account only for yourself and, as a lead, for people on your teams.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/Couldn't save the account/)).not.toBeInTheDocument();
   });
 

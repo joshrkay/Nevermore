@@ -189,9 +189,10 @@ describe("Convert on a row (CRM-L1.1's row action, #190)", () => {
   });
 
   // Catches: the row's Convert opening the lead's page instead of the dialog (a click on the row), or opening it for another lead than the row's.
-  it("opens the Convert dialog for that row's lead, over the table", async () => {
+  it("opens the Convert dialog for that row's lead, over the table, when an account may be that lead's business", async () => {
     listLeads.mockResolvedValue({ rows: [lucia, hal], total: 2 });
     leadsCanConvert.mockResolvedValue(["l1", "l2"]);
+    getConvertMatches.mockResolvedValue([{ id: "a7", name: "Brenner Mechanical LLC", city: null, state: null, reasons: ["name"] }]);
     renderAt();
     const user = userEvent.setup();
     await user.click(await within(await rowOf("Hal Brenner")).findByRole("button", { name: "Convert Hal Brenner" }));
@@ -201,27 +202,46 @@ describe("Convert on a row (CRM-L1.1's row action, #190)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Leads", hidden: true })).toBeInTheDocument();
   });
 
-  // Catches: a conversion that leaves the table showing the lead as it was (a Convert still offered on a Converted lead), or says nothing of where the lead went.
-  it("after converting, says where the lead went and reads the table again", async () => {
-    convertLead.mockResolvedValue({ account: { id: "a9", name: "Reyes Bakery", created: true }, contact: null, opportunity: null });
+  // Catches: a conversion that leaves the table showing the lead as it was (a Convert still offered on a Converted lead), or says nothing of where the lead went; and a
+  // row's Convert that asks for a form when nothing needs deciding.
+  it("converts in one click, with no dialog, says where the lead went and reads the table again", async () => {
+    // The table reads the lead as Converted from the moment the database has converted it.
+    convertLead.mockImplementation(async () => {
+      listLeads.mockResolvedValue({ rows: [row({ id: "l1", name: "Lucia Reyes", status: "converted" })], total: 1 });
+      return { account: { id: "a9", name: "Reyes Bakery", created: true }, contact: null, opportunity: null };
+    });
+    leadsCanConvert.mockResolvedValue(["l1"]);
+    renderAt();
+    const user = userEvent.setup();
+    const button = await within(await rowOf("Lucia Reyes")).findByRole("button", { name: "Convert Lucia Reyes" });
+    const before = listLeads.mock.calls.length;
+    await user.click(button);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Converted into Reyes Bakery", undefined));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(listLeads.mock.calls.length).toBeGreaterThan(before));
+    expect(convertLead.mock.calls[0].slice(0, 2)).toEqual(["f1", "l1"]);
+  });
+
+  // Catches: the row's one-click convert leaving no way into New quote, now that Convert no longer shows the dialog that offered it.
+  it("offers Start a quote after a one-click convert, which opens New quote at the new opportunity over the table", async () => {
+    convertLead.mockResolvedValue({ account: { id: "a9", name: "Reyes Bakery", created: true }, contact: null, opportunity: { id: "o9", name: "Reyes Bakery – PEO search" } });
     leadsCanConvert.mockResolvedValue(["l1"]);
     renderAt();
     const user = userEvent.setup();
     await user.click(await within(await rowOf("Lucia Reyes")).findByRole("button", { name: "Convert Lucia Reyes" }));
-    const dialog = await screen.findByRole("dialog", { name: "Convert Lucia Reyes" });
-    const before = listLeads.mock.calls.length;
-    listLeads.mockResolvedValue({ rows: [row({ id: "l1", name: "Lucia Reyes", status: "converted" })], total: 1 });
-    await user.click(within(dialog).getByRole("button", { name: "Convert" }));
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Converted into Reyes Bakery"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(listLeads.mock.calls.length).toBeGreaterThan(before));
-    expect(convertLead.mock.calls[0].slice(0, 2)).toEqual(["f1", "l1"]);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    const [message, options] = toastSuccess.mock.calls[0] as unknown as [string, { action: { label: string; onClick: () => void } }];
+    expect(message).toBe("Converted into Reyes Bakery");
+    expect(options.action.label).toBe("Start a quote");
+    options.action.onClick();
+    expect(await screen.findByTestId("new-quote")).toHaveTextContent("/new-quote/o9 over /leads");
   });
 
   // Catches: the row's Convert and start a quote converting but opening no quote, or opening it over nothing, so Save and close loses the table (#242).
   it("opens New quote at the new opportunity, over the table, after Convert and start a quote", async () => {
     convertLead.mockResolvedValue({ account: { id: "a9", name: "Reyes Bakery", created: true }, contact: null, opportunity: { id: "o9", name: "Reyes Bakery – PEO search" } });
     leadsCanConvert.mockResolvedValue(["l1"]);
+    getConvertMatches.mockResolvedValue([{ id: "a7", name: "Reyes Bakery LLC", city: null, state: null, reasons: ["name"] }]);
     renderAt();
     const user = userEvent.setup();
     await user.click(await within(await rowOf("Lucia Reyes")).findByRole("button", { name: "Convert Lucia Reyes" }));

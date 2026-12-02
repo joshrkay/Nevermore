@@ -387,43 +387,114 @@ describe("LeadPage: Convert", () => {
     expect(within(screen.getByRole("banner")).getByRole("button", { name: /^Convert/ })).toBeInTheDocument();
   });
 
-  // Catches: a Convert button that opens nothing.
-  it("opens the Convert dialog for the lead", async () => {
+  const made = { account: { id: "a1", name: "Reyes Bakery", created: true }, contact: { id: "c1", name: "Lucia Reyes" }, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } };
+  const maybe = [{ id: "a7", name: "Reyes Bakery LLC", city: "Portland", state: "OR", reasons: ["name"] }];
+  const convertedPage = () => page({
+    canChange: false, canAdd: false, stages: { ...page().stages, converted: "2026-11-15T10:00:00+00:00" },
+    converted: { account: { id: "a1", name: "Reyes Bakery" }, contact: { id: "c1", name: "Lucia Reyes" }, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } },
+  }, { status: "converted" });
+
+  // Catches: Convert asking the person to fill in a form when there is nothing to decide, which is what made converting heavy.
+  it("converts in one click, with no dialog, when no account may be the lead's business and the lead has what a contact needs", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    convert.convertLead.mockResolvedValue(made);
+    await user.click(await screen.findByRole("button", { name: /^Convert/ }));
+    await waitFor(() => expect(convert.convertLead).toHaveBeenCalledTimes(1));
+    expect(convert.convertLead).toHaveBeenCalledWith("f1", "l1", {
+      accountId: null, makeContact: true, firstName: "Lucia", lastName: "Reyes", email: "lucia@reyes.example", phone: "(503) 555-0142",
+      makeOpportunity: true, opportunityName: "Reyes Bakery – PEO search", targetStart: "",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Catches: a one-click conversion that leaves the page showing a working lead (the person would convert it twice), or no word that it happened.
+  it("reloads the lead as Converted after a one-click convert, with the banner, and offers Start a quote", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    // The lead reads as Converted from the moment the database has converted it, as it does.
+    convert.convertLead.mockImplementation(async () => { client.getLeadPage.mockResolvedValue(convertedPage()); return made; });
+    await user.click(await screen.findByRole("button", { name: /^Convert/ }));
+    expect(await screen.findByRole("note", { name: "Converted" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Convert/ })).toBeNull();
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/leads\/l1$/);
+    const [message, options] = vi.mocked(toast.success).mock.calls[0] as unknown as [string, { action: { label: string; onClick: () => void } }];
+    expect(message).toBe("Converted into Reyes Bakery");
+    expect(options.action.label).toBe("Start a quote");
+    options.action.onClick();
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o1 over /leads/l1"));
+  });
+
+  // Catches: Convert pressed twice making two accounts while the first is still running.
+  it("can't be pressed again while converting", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    let done!: (m: typeof made) => void;
+    convert.convertLead.mockReturnValue(new Promise((resolve) => { done = resolve; }));
+    const button = await screen.findByRole("button", { name: /^Convert/ });
+    await user.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    await user.click(button);
+    expect(convert.getConvertMatches).toHaveBeenCalledTimes(1);
+    done(made);
+    await waitFor(() => expect(button).not.toBeDisabled());
+  });
+
+  // Catches: an account that may be the same business being made again without the person seeing it (the duplicate the dialog exists to prevent).
+  it("opens the Convert dialog, converting nothing, when an account may be the lead's business", async () => {
+    convert.getConvertMatches.mockResolvedValue(maybe);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Convert/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Convert Lucia Reyes" });
+    expect(within(dialog).getByText(/Reyes Bakery LLC/)).toBeInTheDocument();
+    expect(convert.convertLead).not.toHaveBeenCalled();
+  });
+
+  // Catches: a one-click convert sent with a contact the database must refuse (a person with neither an email nor a phone), so it fails with no way to fix it.
+  it("opens the Convert dialog when the lead's person has neither an email nor a phone", async () => {
+    client.getLeadPage.mockResolvedValue(page({}, { email: null, phone: null }));
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("button", { name: /^Convert/ }));
     expect(await screen.findByRole("dialog", { name: "Convert Lucia Reyes" })).toBeInTheDocument();
+    expect(convert.convertLead).not.toHaveBeenCalled();
+  });
+
+  // Catches: a failed look for accounts the lead may be blocking Convert altogether, or converting blind past it.
+  it("opens the Convert dialog, which says it could not look, when the check for matching accounts fails", async () => {
+    convert.getConvertMatches.mockRejectedValue(new Error("down"));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Convert/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Convert Lucia Reyes" });
+    expect(await within(dialog).findByText(/Couldn't look for accounts/)).toBeInTheDocument();
+    expect(convert.convertLead).not.toHaveBeenCalled();
+  });
+
+  // Catches: the database's refusal swallowed, or a dialog opened over it that cannot show it.
+  it("says the database's words in a message, and opens no dialog, when it refuses the convert", async () => {
+    const { ContactError } = await import("@/lib/contactApi");
+    convert.convertLead.mockRejectedValue(new ContactError("notAllowed", "You can't convert this lead."));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Convert/ }));
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith("You can't convert this lead."));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Convert/ })).not.toBeDisabled();
   });
 
   // Catches: Convert and start a quote converting but leaving the agent on the lead, or opening New quote at the wrong opportunity or over nothing (#242).
-  it("opens New quote at the new opportunity, over the lead, after Convert and start a quote", async () => {
+  it("opens New quote at the new opportunity, over the lead, after Convert and start a quote in the dialog", async () => {
+    convert.getConvertMatches.mockResolvedValue(maybe);
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("button", { name: /^Convert/ }));
     const dialog = await screen.findByRole("dialog", { name: "Convert Lucia Reyes" });
-    convert.convertLead.mockResolvedValue({ account: { id: "a1", name: "Reyes Bakery", created: true }, contact: { id: "c1", name: "Lucia Reyes" }, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } });
+    convert.convertLead.mockResolvedValue(made);
     await user.click(within(dialog).getByRole("button", { name: "Convert and start a quote" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o1 over /leads/l1"));
-    expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Converted into Reyes Bakery");
-  });
-
-  // Catches: a conversion that leaves the page showing a working lead (the person would convert it twice), or no word that it happened.
-  it("reloads the lead as Converted after converting, with the banner and no dialog", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(await screen.findByRole("button", { name: /^Convert/ }));
-    const dialog = await screen.findByRole("dialog", { name: "Convert Lucia Reyes" });
-    client.getLeadPage.mockResolvedValue(page({
-      canChange: false, canAdd: false, stages: { ...page().stages, converted: "2026-11-15T10:00:00+00:00" },
-      converted: { account: { id: "a1", name: "Reyes Bakery" }, contact: { id: "c1", name: "Lucia Reyes" }, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } },
-    }, { status: "converted" }));
-    convert.convertLead.mockResolvedValue({ account: { id: "a1", name: "Reyes Bakery", created: true }, contact: { id: "c1", name: "Lucia Reyes" }, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } });
-    await user.click(within(dialog).getByRole("button", { name: "Convert" }));
-    expect(await screen.findByRole("note", { name: "Converted" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Convert/ })).toBeNull();
-    expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Converted into Reyes Bakery");
-    expect(screen.getByTestId("where")).toHaveTextContent(/^\/leads\/l1$/);
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Converted into Reyes Bakery", undefined);
   });
 
   // Catches: a Convert button on a Not a fit lead, which the database refuses until it is reopened (D-810).
