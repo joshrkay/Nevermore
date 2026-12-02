@@ -45,7 +45,7 @@ const open = async () => {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
-        <NewQuoteDialog firmId="f1" person="Dana Reyes" opportunityId="o1" onClose={onClose} />
+        <NewQuoteDialog firmId="f1" person="Dana Reyes" opportunityId="o1" onClose={onClose} onContinue={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   );

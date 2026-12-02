@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Outlet, Route } from "react-router-dom";
+import { MemoryRouter, Outlet, Route, useNavigationType } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
 
@@ -9,11 +9,12 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 // The dialog itself is tested in NewQuoteDialog.test.tsx; here it is a stand-in that shows what it was given and closes the two ways it can.
 vi.mock("./NewQuoteDialog", () => ({
-  NewQuoteDialog: ({ firmId, opportunityId, onClose }: { firmId: string; opportunityId?: string; onClose: (closed?: { opportunityId?: string }) => void }) => (
+  NewQuoteDialog: ({ firmId, opportunityId, onClose, onContinue }: { firmId: string; opportunityId?: string; onClose: (closed?: { opportunityId?: string }) => void; onContinue: (opportunityId: string) => void }) => (
     <div role="dialog" aria-label="New quote">
       <span data-testid="given">{`${firmId}|${opportunityId ?? "none"}`}</span>
       <button type="button" onClick={() => onClose()}>Close without saving</button>
       <button type="button" onClick={() => onClose({ opportunityId: "o9" })}>Save and close</button>
+      <button type="button" onClick={() => onContinue("o9")}>Start the quote</button>
     </div>
   ),
 }));
@@ -24,11 +25,15 @@ const { NewQuoteHost } = await import("./NewQuoteHost");
 const workspace: Workspace = { firm: { id: "f1", name: "Alpha Advisory", address: "alpha" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null, isPlatformAdmin: false, person: "Dana Reyes" };
 
 const Where = () => { const real = useRealLocation(); return <span data-testid="where">{real.pathname + real.search}</span>; };
+// Outside the routes: inside them the navigation type is always POP (Routes sets it), so it is read from the router itself.
+const HowWeGotHere = () => <span data-testid="how">{useNavigationType()}</span>;
+const Beneath = () => { const real = useRealLocation(); const over = (real.state as { backgroundLocation?: { pathname: string; search: string } } | null)?.backgroundLocation; return <span data-testid="beneath">{over ? over.pathname + over.search : "nothing"}</span>; };
 const Shell = () => (
   <WorkspaceContext.Provider value={workspace}>
     <Outlet />
     <NewQuoteHost />
     <Where />
+    <Beneath />
   </WorkspaceContext.Provider>
 );
 
@@ -38,6 +43,7 @@ const renderAt = (entry: string | { pathname: string; search?: string; state?: u
   return render(
     <QueryClientProvider client={queryClient}>
     <MemoryRouter initialEntries={[entry]}>
+      <HowWeGotHere />
       <BackgroundRoutes>
         <Route element={<Shell />}>
           <Route path="/accounts" element={<p>The accounts page</p>} />
@@ -113,5 +119,23 @@ describe("New quote drawn over the page it was opened from (D-1709)", () => {
     const refresh = vi.spyOn(queryClient, "invalidateQueries");
     await userEvent.click(screen.getByRole("button", { name: "Close without saving" }));
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  // Catches: Start the quote closing New quote (the whole point is to go on), or going on at an address that loses the page it was opened from so that Save and close on step 2 lands somewhere else.
+  it("goes on to the opportunity's step 2 on Start the quote, in place, keeping the page it was opened from beneath", async () => {
+    renderAt({ pathname: "/new-quote", state: { backgroundLocation: { pathname: "/accounts", search: "?view=clients", hash: "", state: null, key: "k" } } });
+    await userEvent.click(screen.getByRole("button", { name: "Start the quote" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o9");
+    expect(screen.getByTestId("beneath")).toHaveTextContent("/accounts?view=clients");
+    expect(screen.getByTestId("given")).toHaveTextContent("f1|o9");
+    expect(screen.getByText("The accounts page")).toBeInTheDocument();
+  });
+
+  // Catches: going on adding a history entry, so Back returns to step 1 of a quote already made and a second Start the quote makes a duplicate.
+  it("replaces step 1's address rather than adding to the history, so Back does not return to it", async () => {
+    renderAt("/new-quote");
+    await userEvent.click(screen.getByRole("button", { name: "Start the quote" }));
+    expect(screen.getByTestId("given")).toHaveTextContent("f1|o9");
+    expect(screen.getByTestId("how")).toHaveTextContent("REPLACE");
   });
 });

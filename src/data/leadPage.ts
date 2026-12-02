@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { nameRule, optionalEmailRule, phoneRule, stateRule, wholeNumberRule } from "@/components/workspace/form/fieldRules";
+import type { ConvertChoice } from "@/lib/leadConvertApi";
 import type { LeadEdit, LeadEditable, LeadFields } from "@/lib/leadPageApi";
 
 // A lead's own fields as the edit form on its page holds them (story CRM-L2.1, screen 15): the form's rules, its starting values and what it sends. The rules
@@ -52,6 +53,22 @@ export const convertingMakes = (l: Pick<LeadFields, "name" | "business">): { acc
 export const personNameParts = (name: string): { firstName: string; lastName: string } => {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return { firstName: words.slice(0, -1).join(" "), lastName: words.at(-1) ?? "" };
+};
+
+/**
+ * What one-click Convert sends, or `null` when a person has to decide first (the Convert dialog opens instead): there is an account the lead may be, or the lead names
+ * a person the database could not make a contact of (no last name, and neither an email nor a phone). Otherwise it is what the dialog opens with: a new account from the
+ * business, the lead's person as the contact (none for a business with no person), and an opportunity named for the account with no target start.
+ */
+export const oneClickConvertChoice = (lead: Pick<LeadFields, "name" | "business" | "email" | "phone">, possibleAccounts: number): ConvertChoice | null => {
+  if (possibleAccounts > 0) return null;
+  const makes = convertingMakes(lead);
+  const person = makes.contact !== null;
+  const { firstName, lastName } = person ? personNameParts(lead.name) : { firstName: "", lastName: "" };
+  const email = lead.email ?? "";
+  const phone = lead.phone ?? "";
+  if (person && (lastName === "" || (email.trim() === "" && phone.trim() === ""))) return null;
+  return { accountId: null, makeContact: person, firstName, lastName, email, phone, makeOpportunity: true, opportunityName: makes.opportunity, targetStart: "" };
 };
 
 /** What the form sends: every field, a blank as typed (the database clears it), an owner left empty as "keep". */

@@ -16,14 +16,16 @@ const leadPlace = (l: Pick<LeadFields, "city" | "state">): string | null => [l.c
  * call where something can be logged, Convert where the person may convert the lead (CRM-L2.2; its dialog also offers "Convert and start a quote", the lead's way
  * into New quote, #242), Not a fit where the person may change the lead and it is New or Working.
  */
-export function LeadHeader({ lead, canEmail, onNotFit, onConvert }: {
+export function LeadHeader({ lead, canEmail, onNotFit, onConvert, converting = false }: {
   lead: LeadFields;
   /** Whether the place to write is on the page (not for a converted lead or one in the bin). */
   canEmail: boolean;
   /** Not a fit, or null where the person may not mark it. */
   onNotFit: (() => void) | null;
-  /** Convert (opens its dialog), or null where the person may not convert the lead. */
+  /** Convert, in one click or by its dialog (useConvertLead), or null where the person may not convert the lead. */
   onConvert: (() => void) | null;
+  /** A convert is running: Convert can't be pressed again. */
+  converting?: boolean;
 }) {
   // Log a call is the lead's actions' (leadActions.tsx), offered where something can be logged; with no actions (a support session) it is not drawn.
   const actions = useAccountActions();
@@ -61,7 +63,7 @@ export function LeadHeader({ lead, canEmail, onNotFit, onConvert }: {
             <Button asChild variant="outline"><a href="#emails">Email<span className="sr-only"> {lead.name}</span></a></Button>
           )}
           {onLogCall && <Button type="button" onClick={onLogCall}>Log a call<span className="sr-only"> with {lead.name}</span></Button>}
-          {onConvert && <Button type="button" variant="outline" onClick={onConvert}>Convert<span className="sr-only"> {lead.name}</span></Button>}
+          {onConvert && <Button type="button" variant="outline" disabled={converting} onClick={onConvert}>Convert<span className="sr-only"> {lead.name}</span></Button>}
           {onNotFit && <Button type="button" variant="outline" onClick={onNotFit}>Not a fit</Button>}
         </div>
       )}

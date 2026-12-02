@@ -27,6 +27,9 @@ vi.mock("@/lib/opportunityCreateApi", async () => ({
   createOpportunity: (...a: unknown[]) => createOpportunity(...a),
 }));
 
+const startBrokerIntake = vi.fn();
+vi.mock("@/lib/brokerIntake", async () => ({ ...(await vi.importActual<object>("@/lib/brokerIntake")), startBrokerIntake: (...a: unknown[]) => startBrokerIntake(...a) }));
+
 const getOpportunityPage = vi.fn();
 vi.mock("@/lib/opportunityPageApi", async () => ({ ...(await vi.importActual<object>("@/lib/opportunityPageApi")), getOpportunityPage: (...a: unknown[]) => getOpportunityPage(...a) }));
 const checkAccountDuplicates = vi.fn();
@@ -43,6 +46,7 @@ vi.mock("@/pages/ChamberPage", () => ({ default: ({ intakeId }: { intakeId?: str
 const { NewQuoteDialog } = await import("./NewQuoteDialog");
 
 const onClose = vi.fn();
+const onContinue = vi.fn();
 const context = () => ({
   account: { id: "a1", name: "Harborview Dental Group", archived: false, employees: 45 },
   mainContact: { id: "c1", name: "Elena Marsh" },
@@ -65,7 +69,7 @@ const open = async (props: Record<string, unknown> = {}) => {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
-        <NewQuoteDialog firmId="f1" person="Dana Reyes" onClose={onClose} {...props} />
+        <NewQuoteDialog firmId="f1" person="Dana Reyes" onClose={onClose} onContinue={onContinue} {...props} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -74,10 +78,11 @@ const open = async (props: Record<string, unknown> = {}) => {
 };
 
 beforeEach(() => {
-  for (const m of [searchRecords, getNewOpportunityContext, listAccountTab, createAccount, addContact, createOpportunity, checkAccountDuplicates, getOpportunityPage, onClose, toast.success, toast.error]) m.mockReset();
+  for (const m of [searchRecords, getNewOpportunityContext, listAccountTab, createAccount, addContact, createOpportunity, checkAccountDuplicates, getOpportunityPage, onClose, onContinue, startBrokerIntake, toast.success, toast.error]) m.mockReset();
   searchRecords.mockResolvedValue(found([]));
   getNewOpportunityContext.mockResolvedValue(context());
   listAccountTab.mockResolvedValue({ count: 0, rows: [] });
+  startBrokerIntake.mockResolvedValue({ intakeId: "i1" });
 });
 
 describe("New quote is step 1 only (founder's direction, D-1763)", () => {
@@ -98,6 +103,7 @@ describe("New quote is step 1 only (founder's direction, D-1763)", () => {
     expect(within(dialog).queryByRole("button", { name: /continue/i })).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText("Business name")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Save and close" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Start the quote" })).toBeInTheDocument();
   });
 });
 
@@ -173,6 +179,83 @@ describe("New quote step 1, the account (CRM-Q2.1)", () => {
     expect(createOpportunity).toHaveBeenCalledWith("f1", "a9", expect.objectContaining({ name: "PEO search", mainContactId: "c9", employees: 12 }));
     expect(createAccount.mock.invocationCallOrder[0]).toBeLessThan(addContact.mock.invocationCallOrder[0]);
     expect(addContact.mock.invocationCallOrder[0]).toBeLessThan(createOpportunity.mock.invocationCallOrder[0]);
+  });
+
+  // Catches: Start the quote saving step 1 and stopping there, so the agent still has to find and press Start the intake on another screen (the extra hop this button removes).
+  it("on Start the quote with a new account makes the account, contact and opportunity, starts the intake, and goes on to step 2 instead of closing", async () => {
+    createAccount.mockResolvedValue({ id: "a9", version: 1, name: "Acme Bakery", employees: 12, state: "OR", source: "new_quote" });
+    addContact.mockResolvedValue({ contact: { id: "c9", firstName: "Lucia", lastName: "Ortega", isMain: true }, previousMain: null });
+    createOpportunity.mockResolvedValue({ id: "o9", version: 1, stage: "qualifying" });
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Business name"), "Acme Bakery");
+    await user.click(within(dialog).getByRole("button", { name: "New account" }));
+    await user.type(within(dialog).getByLabelText("Contact name"), "Lucia Ortega");
+    await user.type(within(dialog).getByLabelText("Contact email"), "lucia@acme.example");
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    await vi.waitFor(() => expect(onContinue).toHaveBeenCalledWith("o9"));
+    expect(startBrokerIntake).toHaveBeenCalledWith("o9", "f1");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(createOpportunity.mock.invocationCallOrder[0]).toBeLessThan(startBrokerIntake.mock.invocationCallOrder[0]);
+    expect(startBrokerIntake.mock.invocationCallOrder[0]).toBeLessThan(onContinue.mock.invocationCallOrder[0]);
+  });
+
+  // Catches: a refusal to start the intake (a lost opportunity, a closing firm) losing the account just made, or leaving the agent stuck on step 1 with a second account made on the next press.
+  it("still goes on to step 2 when the intake is refused, which says why on its own Start the intake, and makes nothing twice", async () => {
+    startBrokerIntake.mockRejectedValue(new Error("This firm is closing."));
+    createAccount.mockResolvedValue({ id: "a9", version: 1, name: "Acme Bakery", employees: null, state: null, source: "new_quote" });
+    addContact.mockResolvedValue({ contact: { id: "c9", firstName: null, lastName: "Lucia", isMain: true }, previousMain: null });
+    createOpportunity.mockResolvedValue({ id: "o9", version: 1, stage: "qualifying" });
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Business name"), "Acme Bakery");
+    await user.click(within(dialog).getByRole("button", { name: "New account" }));
+    await user.type(within(dialog).getByLabelText("Contact name"), "Lucia");
+    await user.type(within(dialog).getByLabelText("Contact email"), "lucia@acme.example");
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    await vi.waitFor(() => expect(onContinue).toHaveBeenCalledWith("o9"));
+    expect(createAccount).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // Catches: Start the quote refused for a missing field going on anyway, or starting an intake for nothing.
+  it("makes nothing, starts no intake and does not go on when the account or contact is missing", async () => {
+    const { user, dialog } = await open();
+    await user.click(within(dialog).getByRole("button", { name: "New account" }));
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    expect(await within(dialog).findByText("Enter the account's name.")).toBeInTheDocument();
+    expect(createAccount).not.toHaveBeenCalled();
+    expect(startBrokerIntake).not.toHaveBeenCalled();
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  // Catches: Start the quote on an existing account starting its intake before the agent has seen last year's certified answers offered (step 2 is where that choice is, and a started intake can't be started again), or making a second opportunity.
+  it("on Start the quote with an existing account's open opportunity, goes on to step 2 on it and leaves starting the intake to step 2", async () => {
+    searchRecords.mockResolvedValue(found([account("a1", "Harborview Dental Group")]));
+    listAccountTab.mockResolvedValue({ count: 1, rows: [opportunity("o1", "January 2028 PEO search", "qualifying")] });
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Business name"), "Harb");
+    await user.click(await within(dialog).findByRole("option", { name: /Harborview Dental Group/ }));
+    await within(dialog).findByRole("radiogroup", { name: "Contact" });
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    await vi.waitFor(() => expect(onContinue).toHaveBeenCalledWith("o1"));
+    expect(startBrokerIntake).not.toHaveBeenCalled();
+    expect(createAccount).not.toHaveBeenCalled();
+    expect(createOpportunity).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // Catches: Start the quote on an existing account with a new opportunity making the opportunity and then closing, or starting the intake over the choice step 2 offers.
+  it("on Start the quote with an existing account and New opportunity, makes just the opportunity and goes on to step 2 on it", async () => {
+    searchRecords.mockResolvedValue(found([account("a1", "Harborview Dental Group")]));
+    createOpportunity.mockResolvedValue({ id: "o9", version: 1, stage: "qualifying" });
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Business name"), "Harb");
+    await user.click(await within(dialog).findByRole("option", { name: /Harborview Dental Group/ }));
+    await within(dialog).findByRole("radiogroup", { name: "Opportunity" });
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    await vi.waitFor(() => expect(onContinue).toHaveBeenCalledWith("o9"));
+    expect(createOpportunity).toHaveBeenCalledTimes(1);
+    expect(startBrokerIntake).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   // Catches: a new account saved with no name, or with no contact name (both required), or the refusal not said next to the field in words.

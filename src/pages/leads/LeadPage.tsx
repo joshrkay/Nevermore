@@ -4,13 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import PlaceToWrite from "@/components/conversations/PlaceToWrite";
 import { LeadDetailsPanel } from "@/components/leads/LeadDetails";
-import { ConvertLeadDialog } from "@/components/leads/ConvertLeadDialog";
 import { LeadActionsProvider } from "@/components/leads/leadActions";
 import { LeadHeader, LeadHeaderLoading } from "@/components/leads/LeadHeader";
 import { ConvertedBanner, ConvertingMakes, LeadActivity, NotFitBanner } from "@/components/leads/LeadPanels";
 import { LeadStatusBar } from "@/components/leads/LeadStatusBar";
 import { openNewQuoteAt } from "@/components/newquote/openNewQuote";
 import { NotFitDialog } from "@/components/leads/NotFitDialog";
+import { useConvertLead } from "@/components/leads/useConvertLead";
 import { leadKey, useLeadPageQuery } from "@/components/leads/useLeadQueries";
 import { LoadFailed, NotAvailable, PlaceholderLines, PlaceholderPanel, RecordLoading, SlowLoadLine, useSlowLoad } from "@/components/workspace/states";
 import { useWorkspace } from "@/components/workspace/useWorkspace";
@@ -47,7 +47,6 @@ const LeadPage = () => {
   const slow = useSlowLoad(waiting, retry);
   const [markingNotFit, setMarkingNotFit] = useState(false);
   const [reopening, setReopening] = useState(false);
-  const [converting, setConverting] = useState(false);
 
   // The saved fields go on the page at once (the reload that follows confirms them, and brings the status a save may have moved); every list of the lead is
   // asked again.
@@ -67,6 +66,15 @@ const LeadPage = () => {
     }
     setReopening(false);
   };
+
+  // Convert is one click where nothing needs deciding (useConvertLead); the dialog opens only when an account may be the lead's business or its person can't be a contact.
+  // New quote opens at the new opportunity, over this page, from "Convert and start a quote" or the toast's "Start a quote".
+  const { convert, converting, dialog: convertDialog } = useConvertLead(firmId ?? undefined, (made, startQuote) => {
+    toast.success(`Converted into ${made.account.name}`, !startQuote && made.opportunity ? { action: { label: "Start a quote", onClick: () => openNewQuoteAt(navigate, made.opportunity!.id, location) } } : undefined);
+    // The lead is Converted now: what the page holds is read again, and every list of it with it.
+    void queryClient.invalidateQueries({ queryKey: leadKey(firmId, id) });
+    if (startQuote && made.opportunity) openNewQuoteAt(navigate, made.opportunity.id, location);
+  });
 
   // Only the answer for this address is drawn: what is held for another lead (or firm) is not shown under it.
   const answered = query.data === null || query.data === undefined || query.data.lead.id === id;
@@ -93,7 +101,8 @@ const LeadPage = () => {
         lead={lead}
         canEmail={lead.status !== "converted" && !page.inBin}
         onNotFit={canAct && page.canChange ? () => setMarkingNotFit(true) : null}
-        onConvert={canAct && page.canChange && (lead.status === "new" || lead.status === "working") && !page.inBin ? () => setConverting(true) : null}
+        onConvert={canAct && page.canChange && (lead.status === "new" || lead.status === "working") && !page.inBin ? () => void convert(lead) : null}
+        converting={converting}
       />
       {lead.status === "converted" && page.converted && <ConvertedBanner on={page.stages.converted} made={page.converted} />}
       {lead.status === "not_fit" && (
@@ -119,19 +128,7 @@ const LeadPage = () => {
           {firmId && <LeadActivity key={lead.id} firmId={firmId} leadId={lead.id} />}
         </div>
       </div>
-      {converting && firmId && <ConvertLeadDialog
-        firmId={firmId}
-        lead={lead}
-        onClose={() => setConverting(false)}
-        onConverted={(made, startQuote) => {
-          setConverting(false);
-          toast.success(`Converted into ${made.account.name}`);
-          // The lead is Converted now: what the page holds is read again, and every list of it with it.
-          void queryClient.invalidateQueries({ queryKey: leadKey(firmId, id) });
-          // Convert and start a quote (D-810, #242): New quote opens at the new opportunity, over this page.
-          if (startQuote && made.opportunity) openNewQuoteAt(navigate, made.opportunity.id, location);
-        }}
-      />}
+      {convertDialog}
       {markingNotFit && firmId && (
         <NotFitDialog
           firmId={firmId}

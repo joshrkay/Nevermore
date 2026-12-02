@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { RefreshCw, SearchX, Trash2, UserPlus } from "lucide-react";
 import { leadsTableWords } from "@/data/leads";
 import { countLeadsViews, fetchLeadsPage, leadExportColumnsFor, useLeadsTable } from "@/components/leads/leadsTable";
-import { ConvertLeadDialog } from "@/components/leads/ConvertLeadDialog";
+import { useConvertLead } from "@/components/leads/useConvertLead";
 import { openNewQuoteAt } from "@/components/newquote/openNewQuote";
 import { NewLeadDialog } from "@/components/leads/NewLeadDialog";
 import { MergeDialog } from "@/components/accounts/MergeDialog";
@@ -79,7 +79,15 @@ const LeadsPage = () => {
     retry: false,
   });
   const convertible = useMemo(() => new Set(canConvert.data ?? []), [canConvert.data]);
-  const [converting, setConverting] = useState<LeadRow | null>(null);
+  // Convert is one click where nothing needs deciding (useConvertLead); the dialog opens only when an account may be the lead's business or its person can't be a contact.
+  const { convert, converting, dialog: convertDialog } = useConvertLead(firmId ?? undefined, (made, startQuote) => {
+    toast.success(`Converted into ${made.account.name}`, !startQuote && made.opportunity ? { action: { label: "Start a quote", onClick: () => openNewQuoteAt(navigate, made.opportunity!.id, here) } } : undefined);
+    // The lead is Converted now, and the menu counts open leads: the table is read again, with what it asked about the rows.
+    refresh();
+    void queryClient.invalidateQueries({ queryKey: ["menu-counts"] });
+    // Convert and start a quote (D-810, #242): New quote opens at the new opportunity, over the table.
+    if (startQuote && made.opportunity) openNewQuoteAt(navigate, made.opportunity.id, here);
+  });
 
   // Selecting rows (CRM-S3.6) and the leads' bulk actions (D-811), as the Accounts page has them. Nevermore support is offered none of the changes (ADR 0024).
   const selection = useRowSelection(table, address, data.page, (row) => row.name);
@@ -227,25 +235,10 @@ const LeadsPage = () => {
           error={error}
           selection={selection}
           rowActions={convertible.size > 0 ? (r) => (convertible.has(r.id) ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => setConverting(r)}>Convert<span className="sr-only"> {r.name}</span></Button>
+            <Button type="button" variant="outline" size="sm" disabled={converting} onClick={() => void convert(r)}>Convert<span className="sr-only"> {r.name}</span></Button>
           ) : null) : undefined}
         />
-        {converting && firmId && (
-          <ConvertLeadDialog
-            firmId={firmId}
-            lead={converting}
-            onClose={() => setConverting(null)}
-            onConverted={(made, startQuote) => {
-              setConverting(null);
-              toast.success(`Converted into ${made.account.name}`);
-              // The lead is Converted now, and the menu counts open leads: the table is read again, with what it asked about the rows.
-              refresh();
-              void queryClient.invalidateQueries({ queryKey: ["menu-counts"] });
-              // Convert and start a quote (D-810, #242): New quote opens at the new opportunity, over the table.
-              if (startQuote && made.opportunity) openNewQuoteAt(navigate, made.opportunity.id, here);
-            }}
-          />
-        )}
+        {convertDialog}
         {asking && firmId && (
           <LeadBulkDialog
             firmId={firmId}

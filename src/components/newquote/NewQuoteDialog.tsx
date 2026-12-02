@@ -11,7 +11,14 @@ export interface NewQuoteClosed {
   opportunityId?: string;
 }
 
-export function NewQuoteDialog({ firmId, opportunityId, onClose }: { firmId: string; person: string; opportunityId?: string; onClose: (closed?: NewQuoteClosed) => void }) {
+export function NewQuoteDialog({ firmId, opportunityId, onClose, onContinue }: {
+  firmId: string;
+  person: string;
+  opportunityId?: string;
+  onClose: (closed?: NewQuoteClosed) => void;
+  /** Step 1 is saved and the agent chose Start the quote: the dialog goes on to step 2 on this opportunity (the host moves the address to it). */
+  onContinue: (opportunityId: string) => void;
+}) {
   // The intake (step 2) needs the room for Lenore and the tabs side by side; the other views keep the narrow dialog.
   const [wide, setWide] = useState(false);
   return (
@@ -22,7 +29,7 @@ export function NewQuoteDialog({ firmId, opportunityId, onClose }: { firmId: str
         {opportunityId ? (
           <OpportunitySaved firmId={firmId} opportunityId={opportunityId} onClose={() => onClose({ opportunityId })} onWide={setWide} />
         ) : (
-          <AccountStep firmId={firmId} onSaved={(done) => onClose(done)} />
+          <AccountStep firmId={firmId} onSaved={(done) => onClose(done)} onContinue={onContinue} />
         )}
       </DialogContent>
     </Dialog>

@@ -27,7 +27,9 @@ export function NewQuoteHost() {
   const { firm, person } = useWorkspace();
   const opportunity = opportunityOf(pathname);
   if (opportunity === undefined || !firm) return null;
-  return <NewQuoteDialog firmId={firm.id} person={person} opportunityId={opportunity ?? undefined} onClose={(closed) => {
+  // Start the quote: the address moves to the opportunity step 1 made, keeping the page beneath, so Save and close on step 2 still returns to it.
+  const onContinue = (opportunityId: string) => navigate(`${NEW_QUOTE_PATH}/${opportunityId}`, { replace: true, state: real.state });
+  return <NewQuoteDialog firmId={firm.id} person={person} opportunityId={opportunity ?? undefined} onContinue={onContinue} onClose={(closed) => {
     // The dialog reads the opportunity under its own query keys, so what it did to it (an intake started, PEOs chosen) isn't on the page beneath until that page asks again: closed without a reload,
     // the opportunity's page would still say "No intake yet" and offer Start the quote. The opportunity is the one step 1 made, else the one the address names.
     const touched = closed?.opportunityId ?? opportunity;

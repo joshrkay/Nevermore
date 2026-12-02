@@ -214,7 +214,6 @@ export default function MenuSearch() {
       {making && !isSupport && (
         <NewAccountDialog
           firmId={firmId}
-          person={person}
           initialName={term}
           onClose={() => setMaking(false)}
           onCreated={(account, thenContact) => {
