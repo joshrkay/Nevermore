@@ -47,6 +47,22 @@ export const PUBLIC_PAGES: PageMeta[] = [
     index: true,
   },
   {
+    path: "/brokers",
+    title: titled("For brokers and advisors: one intake, many PEOs"),
+    description:
+      "How a broker or advisor uses Nevermore: one intake, one certified packet, sent to the PEOs you choose, with replies and quotes compared in one place.",
+    // Its wording is draft until counsel has read it (docs/LEGAL_REVIEW.md), as the legal pages' is.
+    index: LEGAL_COPY_APPROVED,
+  },
+  {
+    path: "/peos",
+    title: titled("For PEOs: the packet your underwriters receive"),
+    description:
+      "What a PEO's underwriters receive from Nevermore: one layout every time, open items listed, a certified packet. No PEO pays to be listed, ranked or recommended.",
+    // Its wording is draft until counsel has read it (docs/LEGAL_REVIEW.md), as the legal pages' is.
+    index: LEGAL_COPY_APPROVED,
+  },
+  {
     path: "/privacy",
     title: titled("Privacy Policy"),
     description: "What Nevermore collects during a PEO underwriting intake, who handles it and how long it's kept.",
@@ -104,6 +120,7 @@ const PRIVATE_ROUTES: [RegExp, string][] = [
   [/^\/quotes\/[^/]+$/, "Quote"],
   [/^\/advisor\/held$/, "Held mail"],
   [/^\/advisor\/firms$/, "Firm approvals"],
+  [/^\/advisor\/peo-requests$/, "PEO requests"],
   [/^\/advisor(\/.*)?$/, "Advisor Console"],
 ];
 

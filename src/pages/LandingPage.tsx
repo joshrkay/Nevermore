@@ -7,6 +7,7 @@ import LegalLinks from "@/components/LegalLinks";
 import ContactMeForm from "@/components/ContactMeForm";
 import GetAQuote from "@/components/GetAQuote";
 import { useFirmAddress } from "@/hooks/useFirmAddress";
+import { PEO_PARTNER_POINTS } from "@/data/peoPoints";
 
 const CTA_CLASS = "inline-flex items-center justify-center min-h-[52px] px-7 rounded-full bg-primary text-primary-foreground font-bold text-[17px] hover:bg-primary/90 transition-colors";
 
@@ -21,23 +22,6 @@ const sectionFade = {
   whileInView: { opacity: 1, y: 0 },
   viewport: { once: true },
 };
-
-// What a PEO's underwriting team gets in every packet. Keep each point true of the PDF the prospect sends
-// (src/lib/manuscriptPdf.ts), not just the on-screen page; copy.guard.test.ts keeps it PEO-neutral.
-const PEO_PARTNER_POINTS = [
-  {
-    title: "The same layout, every time",
-    desc: "Company profile, workforce and state breakdown, employee census, dependent tiers, current benefits and underwriting readiness, then the signed certification.",
-  },
-  {
-    title: "Open items are listed, not buried",
-    desc: "Underwriting readiness lists the checks that passed and every open item, including answers that were only inferred, are incomplete or conflict, so you know what to ask before you price.",
-  },
-  {
-    title: "Certified by a verified contact",
-    desc: "The prospect verifies their email, reviews the data and signs a certification before the packet is generated. Every packet carries a File ID.",
-  },
-];
 
 // The complaints the product exists to end. Each is answered by "Never more."
 const FAMILIAR = [
@@ -185,6 +169,16 @@ const LandingPage = () => {
               </Fragment>
             ))}
           </motion.p>
+          {/* The other two doors (docs/SIGNUP_FLOWS_SPEC.md, W-1): always in sight, never the hero's button. Only on the bare domain: at a firm's address the visitor is at one firm's page. */}
+          {firm.status !== "known" && (
+            <motion.div {...fadeUp(0.45)} className="mt-4 space-y-2 text-sm text-muted-foreground">
+              <div role="group" aria-label="Not an employer?" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+                <Link to="/brokers" className="underline underline-offset-4 hover:text-foreground transition-colors">I'm a broker or advisor</Link>
+                <Link to="/peos" className="underline underline-offset-4 hover:text-foreground transition-colors">I'm a PEO</Link>
+              </div>
+              <p>Invited by your broker? Use the link in their email. It opens your broker's page.</p>
+            </motion.div>
+          )}
         </div>
         <motion.div {...fadeUp(0.5)} className="mx-auto max-w-5xl mt-14">
           <IntakePreview />
@@ -263,16 +257,22 @@ const LandingPage = () => {
         </div>
       </section>
 
-      {/* For PEO Partners: what a PEO's underwriters receive. Names no PEO, so it implies no affiliation. */}
+      {/* For PEOs: a short teaser for the /peos page. Names no PEO, so it implies no affiliation. The id is kept so a link to /#peo-partners still works. */}
       <section id="peo-partners" className="px-6 py-20 scroll-mt-16">
         <div className="mx-auto max-w-5xl">
           <motion.div {...sectionFade} className="text-center mb-12">
-            <p className="text-sm font-bold uppercase tracking-widest text-primary mb-3">For PEO Partners</p>
+            <p className="text-sm font-bold uppercase tracking-widest text-primary mb-3">For PEOs</p>
             <h2 className="text-3xl md:text-4xl font-extrabold mb-4">A packet your underwriters can work from.</h2>
             <p className="text-muted-foreground text-lg leading-relaxed max-w-2xl mx-auto">
               Every packet follows the same layout, whichever PEO the prospect chooses to send it to. The facts that
               usually take three email threads to collect arrive in one document.
             </p>
+            <Link
+              to="/peos"
+              className="inline-block mt-5 font-bold underline underline-offset-4 decoration-2 hover:text-primary transition-colors"
+            >
+              See what PEOs receive →
+            </Link>
           </motion.div>
           <div className="grid md:grid-cols-3 gap-5">
             {PEO_PARTNER_POINTS.map((item, i) => (
@@ -358,10 +358,14 @@ const LandingPage = () => {
           <p className="font-semibold text-muted-foreground">Never more back-and-forth.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
             <a href="#how-it-works" className="whitespace-nowrap hover:text-foreground transition-colors">How It Works</a>
-            <a href="#peo-partners" className="whitespace-nowrap hover:text-foreground transition-colors">For PEO Partners</a>
+            <Link to="/peos" className="whitespace-nowrap hover:text-foreground transition-colors">For PEOs</Link>
             <Link to="/start" className="whitespace-nowrap hover:text-foreground transition-colors">Start your intake</Link>
             {firm.status === "none" && (
-              <Link to="/firms/new" className="whitespace-nowrap hover:text-foreground transition-colors">Sign up your firm</Link>
+              <>
+                <Link to="/brokers" className="whitespace-nowrap hover:text-foreground transition-colors">For brokers</Link>
+                {/* Kept beside the broker door: decision D-1848 gives a broker a way in from the page itself, not only from the header. */}
+                <Link to="/firms/new" className="whitespace-nowrap hover:text-foreground transition-colors">Sign up your firm</Link>
+              </>
             )}
           </div>
           <p className="text-xs text-muted-foreground">Nevermore is a service of Edgar Allan Advisory.</p>

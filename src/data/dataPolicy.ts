@@ -338,6 +338,16 @@ export const DATA_CLASSES: DataClass[] = [
     awaitingCounsel: "How long a registration is kept once its intake is deleted or its firm has closed, and what an employer who asks for deletion is told about it, is counsel's to set (QP-D4).",
   },
   {
+    id: "peo_requests",
+    label: "Requests from people at PEOs",
+    sensitivity: "internal",
+    examples: "What a person at a PEO wrote on the public PEOs page: their name, work email, the PEO's name as they typed it, their role, how they want to be sent packets, and the codes of the link that brought them. It is not an account, a listing or an agreement, and no firm sees it.",
+    stored: { tables: ["peo_requests"], buckets: [], elsewhere: [] },
+    retention: "Kept until a platform admin deletes it. No window deletes it by itself yet.",
+    deletion: "Read only by a platform admin, through one function; no API role reads or changes the table. A person who asks us to delete their request is answered by an admin.",
+    awaitingCounsel: "How long a request is kept, and whether it needs an automatic window and a notice on the Privacy page, is counsel's to set (docs/LEGAL_REVIEW.md).",
+  },
+  {
     id: "intake_access_ends",
     label: "Firm access ended by the employer",
     sensitivity: "internal",

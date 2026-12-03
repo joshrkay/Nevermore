@@ -284,6 +284,8 @@
 \i supabase/migrations/20261207090000_merge_leads.sql
 \i supabase/migrations/20261208090000_email_settings.sql
 \i supabase/migrations/20261209090000_new_quote_entries.sql
+\i supabase/migrations/20261210090000_peo_requests.sql
+\i supabase/migrations/20261210100000_firm_signup_source.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -852,6 +854,8 @@ BEGIN
     SELECT c.id, fid, 'account', acc1, '{}', '{}' FROM public.bulk_changes c WHERE c.firm_id = fid;
     -- 7.7, N-3.2: a note on the owned account's search's comparison.
     INSERT INTO public.quote_comparison_notes (firm_id, opportunity_id, visibility, body) VALUES (fid, opp1, 'internal', 'Fixture comparison note');
+    -- W-6: a request from a person at a PEO, which belongs to no firm.
+    INSERT INTO public.peo_requests (name, email, peo_name) VALUES ('Fixture PEO contact', 'fixture@peo.example', 'Fixture PEO');
     -- Sendable: a contact of the firm's at a seeded PEO, a request for a market, and a licence on record.
     INSERT INTO public.firm_market_contacts (firm_id, peo_id, name, email) SELECT fid, p.id, 'Fixture contact', 'fixture@market.example' FROM public.peos p ORDER BY p.id LIMIT 1;
     INSERT INTO public.market_requests (firm_id, name, line) VALUES (fid, 'Fixture Unlisted PEO', 'peo');
@@ -1083,6 +1087,10 @@ INSERT INTO matrix VALUES
 -- opportunity's account and written through add_comparison_note (supabase/tests/quote_comparison.sql).
 INSERT INTO matrix VALUES
   ('public.quote_comparison_notes',                     '{}', NULL);
+-- PEO requests (W-6, 20261210090000): what a person at a PEO wrote on the public /peos page. Closed to the API; written by request_peo_listing for the service role and
+-- read by a platform admin through peo_requests_list (supabase/tests/peo_requests.sql). It belongs to no firm.
+INSERT INTO matrix VALUES
+  ('public.peo_requests',                               '{}', NULL);
 -- Sendable (BR-1.3, BR-1.4, BR-2.2, 20261127090000): a firm's contacts at markets, its requests for a market and its licences on record. All closed to the
 -- API: a member reads their firm's through firm_market_contacts_list, firm_market_requests and firm_licence_record, and writes through the functions beside
 -- them (supabase/tests/sendable.sql).
@@ -1419,6 +1427,7 @@ INSERT INTO callable VALUES
   ('firm_takes_intakes(p_address text)',     'anyone',  NULL,'whether the link at a firm address takes intakes now (P-2.1, D-1741): a yes or no for a signed-out visitor, nothing else about the firm; no name, no reason'),
   ('is_member_of_firm_address(p_address text)', 'own',   NULL, 'whether the caller is a current member of the firm at an address; about the caller only; signed-out callers can''t call it'),
   ('sign_up_firm(p_name text, p_address text)', 'own',     NULL, 'a signed-in person with a verified email makes a firm of their own and becomes its owner; refuses guests and unverified accounts; acts only for the caller'),
+  ('record_firm_source(p_firm_id uuid, p_referral_code text, p_utm_source text, p_utm_medium text, p_utm_campaign text)', 'own', NULL, 'the person who signed a firm up keeps the codes of the link they came by on it, once, within an hour; refuses anyone else (W-7)'),
   ('invite_member(p_firm_id uuid, p_email text, p_role text, p_team_id uuid, p_token_hash text)', 'own', NULL, 'a current owner of the firm invites an email with a role; refused for every other caller, another firm''s owner and a platform admin included (supabase/tests/firm_invitations.sql)'),
   ('leave_firm(p_firm_id uuid)', 'own', NULL, 'a current member of the firm ends their own membership now; acts only on the caller''s own membership, so it refuses everyone who is not a member of that firm (supabase/tests/leave_a_firm.sql)'),
   ('remove_member(p_firm_id uuid, p_user_id uuid)', 'own', NULL, 'a current owner of the firm ends a member''s membership now (or closes a suspended person''s); refused for every other caller, another firm''s owner, a platform admin who is no member, a former member and a suspended one included (supabase/tests/firm_members.sql)'),
@@ -1610,6 +1619,8 @@ INSERT INTO callable VALUES
   ('admin_held_mail()',                      'admin',   'SELECT count(*) FROM public.admin_held_mail()', 'the holding list for a platform admin: File ID and PEO only (D-16)'),
   ('admin_assignable_quote_requests()',      'admin',   'SELECT count(*) FROM public.admin_assignable_quote_requests()', 'the quote requests held mail may be assigned to: File ID and PEO only (D-16)'),
   ('admin_ops_summary(p_hours integer)',       'admin',   'SELECT count(*) FROM public.admin_ops_summary(24)', 'monitoring counts'),
+  ('admin_signup_sources()',                  'admin',   'SELECT jsonb_array_length(public.admin_signup_sources())', 'how many firms signed up and PEOs asked, by the link codes they carried, counts only (W-7)'),
+  ('peo_requests_list(p_limit integer)',       'admin',   'SELECT jsonb_array_length(public.peo_requests_list(5))', 'what people at PEOs wrote on the public /peos page: a platform admin reads them, no firm member does (W-6)'),
   ('peo_catalog()',                            'signed_in', NULL, 'the PEOs and each one''s published profile; never a contact or an admin''s id, and for anyone but an advisor no person''s name'),
   ('admin_add_peo(p_name text, p_line text)',  'admin',   'SELECT public.admin_add_peo(''Probe PEO'')', 'adding a market: a PEO, or a carrier for workers'' comp (ADR 0029)'),
   ('admin_save_peo_profile(p_peo_id bigint, p_profile jsonb, p_draft_revision uuid, p_in_use_version integer)', 'admin', 'SELECT public.admin_save_peo_profile(0, ''{}'', NULL, NULL)', 'saving a PEO''s draft profile, based on the draft as the editor opened it'),
@@ -4114,6 +4125,7 @@ INSERT INTO registry (src, scope, why, names_intakes) VALUES
   ('storage.objects WHERE bucket_id = ''peo-templates''', 'platform', 'PEO template workbooks: the same for every firm', false),
   ('public.user_roles', 'own', 'a person reads their own roles', false),
   ('public.member_settings', 'own', 'a person''s own settings: the daily summary (on or off, and their time zone) and their email signature; closed to the API, read and changed through functions about the caller only', false),
+  ('public.peo_requests', 'closed', 'what people at PEOs wrote on the public /peos page: it belongs to no firm, is written by one function for the service role and read by a platform admin through another (supabase/tests/peo_requests.sql)', false),
   ('public.ai_global_usage', 'closed', 'rate limits', false), ('public.ai_ip_log', 'closed', 'rate limits', false), ('public.ai_request_log', 'closed', 'rate limits', false),
   ('public.broker_mailboxes', 'closed', 'encrypted tokens', false), ('public.email_delivery_events', 'closed', 'delivery log', false),
   ('public.email_suppressions', 'closed', 'do-not-send list', false), ('public.intake_milestones', 'closed', 'read as counts through a function', false),
@@ -4962,8 +4974,12 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('ask_to_join_firm', 'own', 'a signed-in person at a firm''s address who is from an organisation the firm lists asks to join it; reads only the caller''s own sign-in claims and answers asked or none, the same none for everyone else; acts only for the caller (supabase/tests/join_by_organisation.sql)'),
   ('accept_invitation', 'own', 'the invited person, signed in with the invited email verified, becomes a member of the inviting firm at that firm''s own address; acts only for the caller and the one invitation its token opens'),
   ('sign_up_firm', 'own', 'a signed-in person with a verified email makes a firm of their own and becomes its owner; acts only for the caller'),
+  ('record_firm_source', 'own', 'the person who signed a firm up keeps the codes of the link they came by on it, once, within an hour; acts only on a firm the caller signed up (supabase/tests/firm_signup_source.sql)'),
+  ('admin_signup_sources', 'platform_wide', 'counts of firm sign-ups and PEO requests by the link codes they carried, for platform admins; no name, email or firm (supabase/tests/firm_signup_source.sql)'),
   ('admin_ops_summary', 'platform_wide', 'counts of the platform''s own monitoring events by kind, source and code, for platform admins; no firm''s row and no id'),
   ('report_client_event', 'platform_wide', 'a browser failure report from anyone, kept in the platform''s monitoring; keeps only an intake the caller owns or is a firm member of (4h)'),
+  ('request_peo_listing', 'platform_wide', 'a person at a PEO asks, on the public /peos page, to say how they want submissions sent: callable only by the peo-request edge function as the service role, after Turnstile has checked the visitor; writes one note for a platform admin and belongs to no firm (supabase/tests/peo_requests.sql)'),
+  ('peo_requests_list', 'platform_wide', 'a platform admin reads the newest PEO requests; no firm''s member reads one (supabase/tests/peo_requests.sql)'),
   ('request_contact', 'platform_wide', 'a visitor on a firm''s public link asks to be contacted: callable only by the contact-request edge function as the service role, after Turnstile has checked the visitor (D-1673, amending D-1662), and writes one lead of the firm the address names and one email to its owners; no firm is chosen by the caller and nothing of a firm is read back (CRM-L1.2b, supabase/tests/request_contact.sql)'),
   ('archive_chamber_session', 'own', 'the prospect''s Start over, on their own intake'),
   ('record_intake_consent', 'own', 'the caller''s own agreement'),

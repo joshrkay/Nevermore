@@ -15,6 +15,7 @@ import FirmAddressGate from "./components/FirmAddressGate";
 import { FirmAddressProvider } from "@/hooks/useFirmAddress";
 import IntakeConsentGate from "./components/chamber/IntakeConsentGate";
 import HomeRoute from "./components/HomeRoute";
+import Navbar from "./components/Navbar";
 import { BackgroundRoutes } from "./components/newquote/BackgroundRoutes";
 import WorkspaceShell from "./components/workspace/WorkspaceShell";
 import AuthPage from "./pages/AuthPage";
@@ -28,6 +29,8 @@ import NotFound from "./pages/NotFound";
 // jsPDF and html2canvas are only needed here, so keep them out of the main bundle.
 const ManuscriptPage = lazy(() => import("./pages/ManuscriptPage"));
 // The firm's console is only for its members; keep it out of the prospect's bundle.
+const PeosPage = lazy(() => import("./pages/PeosPage"));
+const BrokersPage = lazy(() => import("./pages/BrokersPage"));
 const BrokerSignInPage = lazy(() => import("./pages/BrokerSignInPage"));
 const BrokerCallbackPage = lazy(() => import("./pages/BrokerCallbackPage"));
 const BundleLinkPage = lazy(() => import("./pages/BundleLinkPage"));
@@ -57,6 +60,7 @@ const AdvisorActivityPage = lazy(() => import("./pages/advisor/AdvisorActivityPa
 const AdvisorSettingsPage = lazy(() => import("./pages/advisor/AdvisorSettingsPage"));
 const AdvisorMembersPage = lazy(() => import("./pages/advisor/AdvisorMembersPage"));
 const AdvisorFirmsPage = lazy(() => import("./pages/advisor/AdvisorFirmsPage"));
+const AdvisorPeoRequestsPage = lazy(() => import("./pages/advisor/AdvisorPeoRequestsPage"));
 const SignUpFirmPage = lazy(() => import("./pages/SignUpFirmPage"));
 const JoinFirmPage = lazy(() => import("./pages/JoinFirmPage"));
 const IntakeInvitePage = lazy(() => import("./pages/IntakeInvitePage"));
@@ -95,6 +99,9 @@ const AppRoutes = () => (
                 {/* Nothing of the Chamber opens until the account has agreed to how intake information is used. */}
                 <Route path="/start" element={<RequireAuth><IntakeConsentGate><ChamberPage /></IntakeConsentGate></RequireAuth>} />
                 <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
+                {/* The PEO door (W-5, W-6): what a PEO receives and a request that makes no account. Its form posts to the peo-request function. */}
+                <Route path="/brokers" element={<><Navbar /><BrokersPage /></>} />
+                <Route path="/peos" element={<><Navbar /><PeosPage /></>} />
                 <Route path="/privacy" element={<PrivacyPage />} />
                 <Route path="/terms" element={<TermsPage />} />
                 {/* The bundle link a PEO opens (ADR 0003): no sign-in, the edge function checks the token. */}
@@ -142,6 +149,7 @@ const AppRoutes = () => (
                 {/* The platform's own pages stay outside the workspace, with the console header. */}
                 <Route path="/advisor/held" element={<RequirePlatformAdmin><AdvisorHeldMailPage /></RequirePlatformAdmin>} />
                 <Route path="/advisor/firms" element={<RequirePlatformAdmin><AdvisorFirmsPage /></RequirePlatformAdmin>} />
+                <Route path="/advisor/peo-requests" element={<RequirePlatformAdmin><AdvisorPeoRequestsPage /></RequirePlatformAdmin>} />
                 <Route path="*" element={<NotFound />} />
               </BackgroundRoutes>
               </FirmAddressGate>

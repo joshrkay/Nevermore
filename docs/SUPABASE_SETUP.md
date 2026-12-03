@@ -213,6 +213,7 @@ The "Rather talk to someone first?" form on a firm's public address never opens 
    intake already reads, so one widget serves both.
 
 With either one missing the form says "Asking to be contacted isn't available right now" and the function refuses everyone, so a missing key closes the form rather than opening it.
+The request form on the public `/peos` page (docs/SIGNUP_FLOWS_SPEC.md, W-6) uses the same two keys and the same widget: its function is `peo-request`, it says "Sending a request isn't available right now" while either is missing, and `--check` shows it as "Function peo-request" in the same way. A request is kept in `peo_requests` and read by a platform admin at `/advisor/peo-requests`; nobody is emailed about one yet, so an admin has to open that page.
 The setup script's `--check` shows the function ("Function contact-request": its own 400 to an empty request, or its own 503 while the secret is unset, which is listed as a to-do)
 and the run warns while `TURNSTILE_SECRET_KEY` is unset. Turning the secret on after a deploy needs no redeploy of the function; `VITE_TURNSTILE_SITE_KEY` needs a new build of the app.
 The database's caps (20 requests an hour for one firm's link, 200 for all) stay, and the owners get one email per lead (kind `lead_from_link`, which needs `APP_BASE_URL` as well as the sender).

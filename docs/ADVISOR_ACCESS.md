@@ -21,7 +21,7 @@ Every route of the app, with the guards in front of it, is in `docs/ROUTE_ACCESS
 | `/advisor/activity` | A firm's owner, or a platform admin's support session (reads only) | `firm_activity_list()` (`can_read_firm_activity()`) refuses everyone else |
 | `/firm/invitations` (invitations, the firm's listed organisations, and who asked to join) | A firm's owner, for the lists; a member sees only that it is for owners | `firm_organisations()`, `firm_join_requests()` and the functions that change them refuse everyone but a current owner of the firm |
 | `/choose-firm` | A current member of a firm (the bare domain sends a member of several firms here) | `my_firms()`, the person's own firms, not narrowed by the address |
-| `/advisor/firms`, `/advisor/held` | A platform admin | `has_role('admin')` in each function and policy |
+| `/advisor/firms`, `/advisor/held`, `/advisor/peo-requests` | A platform admin | `has_role('admin')` in each function and policy |
 
 ## Roles
 
