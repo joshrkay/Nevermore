@@ -226,7 +226,8 @@ describe("authConfigPatch", () => {
       smtp_user: "resend",
       smtp_pass: "re_key",
       smtp_admin_email: "intake@mail.example.com",
-      smtp_sender_name: "Edgar Allan Advisory",
+      // The brand, not the operator EMAIL_FROM names (goodEnv): a rerun must not put the operator's name back on the emails.
+      smtp_sender_name: "Nevermore",
     });
     expect(patch.mailer_templates_email_change_content).toContain("{{ .Token }}");
     expect(patch.mailer_templates_magic_link_content).toContain("{{ .Token }}");
@@ -248,6 +249,14 @@ describe("authConfigPatch", () => {
   it("doesn't count a link to Supabase's verify endpoint as scanner-safe, since any GET confirms it", () => {
     const verifyLink = '<p>{{ .Token }}</p><a href="https://abc.supabase.co/auth/v1/verify?token={{ .TokenHash }}&type=signup&redirect_to={{ .RedirectTo }}">Go</a>';
     expect(authConfigPatch({ mailer_templates_confirmation_content: verifyLink }, goodEnv).patch.mailer_templates_confirmation_content).toContain("#token_hash=");
+  });
+
+  it("sends the auth emails from Nevermore whatever EMAIL_FROM's display name is, or when it has none", () => {
+    const bare = authConfigPatch({}, { ...goodEnv, EMAIL_FROM: "intake@mail.example.com" }).patch;
+    expect(bare).toMatchObject({ smtp_admin_email: "intake@mail.example.com", smtp_sender_name: "Nevermore" });
+    // Resend already set up with the operator's name: the next run replaces it.
+    const stale = authConfigPatch({ smtp_host: "smtp.resend.com", smtp_sender_name: "Edgar Allan Advisory" }, goodEnv).patch;
+    expect(stale.smtp_sender_name).toBe("Nevermore");
   });
 
   it("installs the password-reset email: a link to the reset page that verifies on a click, never Supabase's verify endpoint", () => {
