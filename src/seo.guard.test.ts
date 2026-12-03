@@ -70,7 +70,7 @@ describe("page meta table", () => {
 describe("the title of each workspace page", () => {
   const PAGES = [
     "/settings", "/advisor", "/advisor/submissions/123", "/advisor/outbox", "/advisor/funnel", "/advisor/partners", "/advisor/peos",
-    "/advisor/mailbox", "/advisor/activity", "/advisor/held", "/advisor/firms", "/firm/invitations",
+    "/advisor/mailbox", "/advisor/activity", "/advisor/held", "/advisor/firms", "/advisor/peo-requests", "/firm/invitations",
   ];
   it("is different for each page and never the console's generic one", () => {
     const titles = PAGES.map((path) => pageMetaFor(path).title);
@@ -120,7 +120,7 @@ describe("the head the app sets", () => {
 describe("what the build writes", () => {
   it("writes a page of its own for each public page but the home page, with that page's head", () => {
     const files = seoFiles(indexHtml);
-    expect(Object.keys(files).sort()).toEqual(["llms.txt", "manuscript/demo/index.html", "privacy/index.html", "sitemap.xml", "terms/index.html"]);
+    expect(Object.keys(files).sort()).toEqual(["llms.txt", "manuscript/demo/index.html", "peos/index.html", "privacy/index.html", "sitemap.xml", "terms/index.html"]);
 
     const sample = files["manuscript/demo/index.html"];
     expect(sample).toContain("<title>Sample PEO underwriting packet | Nevermore</title>");

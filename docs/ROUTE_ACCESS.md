@@ -70,6 +70,7 @@ information is used, so the table describes it with the page.
 | `/broker/sign-in` | Advisors signing in with Google or Microsoft. A signed-in account is sent on, by default to `/home`. | None | Supabase Auth OAuth, with PKCE. |
 | `/broker/callback` | Where Google or Microsoft returns. | None | Redeems `?code=` once with Supabase Auth. For a member, it may connect the mailbox through the `mailbox` edge function, which refuses anyone with no membership (`my_firms()`). |
 | `/advisor/second-factor` | A password sign-in that a firm or platform role makes owe a second factor. Anyone else is sent on, or to `/login`. | None | `advisor_needs_second_factor()`, then Supabase Auth's second factor. The database enforces the rule itself, through `second_factor_rule_met()` inside `firm_role()` and `has_role()`. |
+| `/peos` | Anyone. | None | What a PEO receives, and a request form. The form posts to the `peo-request` edge function, which checks a Cloudflare Turnstile token and then asks the database as the service role (`request_peo_listing`); nothing is read from the database. It makes no account and no firm's lead. |
 | `/privacy` | Anyone. | None | A static page. |
 | `/terms` | Anyone. | None | A static page. |
 | `*` | Anyone: an address the app doesn't route. | None | The not-found page. |
@@ -137,6 +138,7 @@ information is used, so the table describes it with the page.
 |---|---|---|---|
 | `/advisor/held` | A platform admin. | `RequirePlatformAdmin` | The page checks `has_role('admin')` again. Actions go through the `held-mail` edge function. **Open issue:** the list reads `quote_request_messages` directly. Row security lets only the members of a message's firm read held mail, and the admin reader `admin_held_mail()` isn't called. So an admin who belongs to no firm likely sees an empty list. |
 | `/advisor/firms` | A platform admin. | `RequirePlatformAdmin` | `admin_waiting_firms()`, `admin_decide_firm()`, `admin_suspend_firm()` and `start_support_session()` each check `has_role('admin')`. The support sessions started here are the `support` role above. |
+| `/advisor/peo-requests` | A platform admin. | `RequirePlatformAdmin` | `peo_requests_list()` checks `has_role('admin')`. The table `peo_requests` is closed to every API role; the one writer is `request_peo_listing()`, called only by the `peo-request` edge function. |
 
 ## At a firm's address
 

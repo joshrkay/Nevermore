@@ -7,6 +7,7 @@ import LegalLinks from "@/components/LegalLinks";
 import ContactMeForm from "@/components/ContactMeForm";
 import GetAQuote from "@/components/GetAQuote";
 import { useFirmAddress } from "@/hooks/useFirmAddress";
+import { PEO_PARTNER_POINTS } from "@/data/peoPoints";
 
 const CTA_CLASS = "inline-flex items-center justify-center min-h-[52px] px-7 rounded-full bg-primary text-primary-foreground font-bold text-[17px] hover:bg-primary/90 transition-colors";
 
@@ -21,23 +22,6 @@ const sectionFade = {
   whileInView: { opacity: 1, y: 0 },
   viewport: { once: true },
 };
-
-// What a PEO's underwriting team gets in every packet. Keep each point true of the PDF the prospect sends
-// (src/lib/manuscriptPdf.ts), not just the on-screen page; copy.guard.test.ts keeps it PEO-neutral.
-const PEO_PARTNER_POINTS = [
-  {
-    title: "The same layout, every time",
-    desc: "Company profile, workforce and state breakdown, employee census, dependent tiers, current benefits and underwriting readiness, then the signed certification.",
-  },
-  {
-    title: "Open items are listed, not buried",
-    desc: "Underwriting readiness lists the checks that passed and every open item, including answers that were only inferred, are incomplete or conflict, so you know what to ask before you price.",
-  },
-  {
-    title: "Certified by a verified contact",
-    desc: "The prospect verifies their email, reviews the data and signs a certification before the packet is generated. Every packet carries a File ID.",
-  },
-];
 
 // The complaints the product exists to end. Each is answered by "Never more."
 const FAMILIAR = [
@@ -273,6 +257,12 @@ const LandingPage = () => {
               Every packet follows the same layout, whichever PEO the prospect chooses to send it to. The facts that
               usually take three email threads to collect arrive in one document.
             </p>
+            <Link
+              to="/peos"
+              className="inline-block mt-5 font-bold underline underline-offset-4 decoration-2 hover:text-primary transition-colors"
+            >
+              Tell us how you want submissions sent →
+            </Link>
           </motion.div>
           <div className="grid md:grid-cols-3 gap-5">
             {PEO_PARTNER_POINTS.map((item, i) => (

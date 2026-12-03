@@ -7,6 +7,10 @@ import { describe, expect, it } from "vitest";
 const PUBLIC_COPY_FILES = [
   "index.html",
   "src/pages/LandingPage.tsx",
+  // The PEO door: what a PEO receives, and the request form that makes no account (W-5, W-6).
+  "src/pages/PeosPage.tsx",
+  "src/components/PeoRequestForm.tsx",
+  "src/data/peoPoints.ts",
   "src/pages/ChamberPage.tsx",
   "src/components/chamber/ReckoningTab.tsx",
   // The emails sent to prospects and advisors are public-facing copy too.
@@ -133,7 +137,7 @@ describe("production domain", () => {
 // (the legal pages through their shared layout). A member's page sits inside the workspace shell, which carries them
 // (story CRM-S1.1a); a platform admin's page keeps the console header, which carries them.
 describe("legal links", () => {
-  const PLATFORM_PAGES = ["AdvisorHeldMailPage", "AdvisorFirmsPage"];
+  const PLATFORM_PAGES = ["AdvisorHeldMailPage", "AdvisorFirmsPage", "AdvisorPeoRequestsPage"];
   const MEMBER_PAGE_OUTSIDE_ADVISOR_DIR = ["FirmInvitationsPage"];
   const pageFiles = readdirSync("src/pages")
     .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"))

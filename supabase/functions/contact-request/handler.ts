@@ -3,6 +3,8 @@
 // only then asks the database, as the service role, to make the lead (public.request_contact). The database no longer answers a browser, so the check cannot be
 // skipped. With no secret configured it refuses: it is never open without the check. index.ts wires in Deno and the real client; the tests wire in fakes.
 
+import { callerAddress, checkToken } from "../_shared/turnstile.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -30,31 +32,6 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 export const NOT_AVAILABLE = "Asking to be contacted isn't available right now";
 
 const NO_TOKEN = "Confirm you are not a robot, then try again.";
-
-const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-
-/** The visitor's address as the platform's proxy passes it: the first of X-Forwarded-For. Turnstile weighs it as remoteip. */
-const callerAddress = (req: Request) => req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
-
-/**
- * Turnstile's verdict on a token: `passed`, `failed` (it says no), or `unavailable` (it could not be asked, or its answer is no verdict at all). Anything but a
- * plain success is never a pass, so a provider that is down closes the form rather than opening it.
- */
-async function checkToken(deps: ContactRequestDeps, secret: string, token: string, remoteip: string): Promise<"passed" | "failed" | "unavailable"> {
-  try {
-    const res = await deps.fetch(SITEVERIFY, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ secret, response: token, remoteip }).toString(),
-    });
-    if (!res.ok) return "unavailable";
-    const verdict = (await res.json()) as { success?: unknown } | null;
-    if (verdict?.success === true) return "passed";
-    return verdict?.success === false ? "failed" : "unavailable";
-  } catch {
-    return "unavailable";
-  }
-}
 
 /** Something on our side failed: try again. The log names the step's code, never a message (it can hold what the visitor typed) and never the token. */
 function failed(deps: ContactRequestDeps, code: string | undefined): Response {

@@ -18,6 +18,11 @@ describe("how the webhook function is deployed", () => {
     expect(read("supabase/config.toml")).toMatch(/\[functions\.contact-request\]\s*\n\s*verify_jwt\s*=\s*false/);
   });
 
+  // The PEOs page's request form (W-6) is posted by a visitor who signs in nowhere, so its gateway check is off and the function checks Turnstile instead.
+  it("has the gateway's JWT check turned off for the peo-request function, which checks a Turnstile token instead", () => {
+    expect(read("supabase/config.toml")).toMatch(/\[functions\.peo-request\]\s*\n\s*verify_jwt\s*=\s*false/);
+  });
+
   it("leaves it on for every other function", () => {
     const toml = read("supabase/config.toml");
     const sections = [...toml.matchAll(/\[functions\.([a-z-]+)\]/g)].map((m) => m[1]);
@@ -25,7 +30,8 @@ describe("how the webhook function is deployed", () => {
     // which answers only a live link's token.
     // And the file link a contact opens from an agent's message (D-605), which answers only a live link's token too.
     // And the "contact me" form a visitor on a firm's link posts (slice 8.7b): nobody signs in, so the function checks a Turnstile token instead of a JWT.
-    expect(sections).toEqual(["resend-webhook", "receive-mail", "bundle-link", "message-file", "contact-request"]);
+    // And the request form on the PEOs page: the same Turnstile check in place of a JWT.
+    expect(sections).toEqual(["resend-webhook", "receive-mail", "bundle-link", "message-file", "contact-request", "peo-request"]);
   });
 
   it("is checked on a signed-out call by the setup, which relies on its own 401", () => {

@@ -96,6 +96,12 @@ const AdvisorHeader = () => {
           >
             Firms
           </NavLink>
+          <NavLink
+            to="/advisor/peo-requests"
+            className={({ isActive }) => (isActive ? "text-foreground font-medium" : "text-muted-foreground hover:text-foreground")}
+          >
+            PEO requests
+          </NavLink>
             </>
           )}
           {ownsThisFirm && (

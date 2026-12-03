@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   adminSql, advisorSql, authConfigPatch, authUrlProblems, checkSecrets, cliCommands, cronScheduleSql, envFileLine, EXPIRY_SCHEDULE_SQL, FUNCTIONS, functionScheduleSql, interpretChecks,
   MIN_AUTH_EMAILS_PER_HOUR, migrationVersions, newMigrations, parseCliVersion, REMINDER_SCHEDULE_SQL, resendKeyVerdict, RETENTION_SCHEDULE_SQL, SCHEDULED_FUNCTIONS,
-  isProjectRef, parseEnvFile, parseSender, publicKeyFrom, rowsFrom, serviceRoleKeyFrom, setupComplete, smtpKeyNote, summaryLines,
+  isProjectRef, parseEnvFile, parseSender, PUBLIC_FUNCTIONS, publicKeyFrom, rowsFrom, serviceRoleKeyFrom, setupComplete, smtpKeyNote, summaryLines,
   sqlLiteral, vaultSecretSql,
 } from "./supabase-setup-lib.mjs";
 
@@ -131,6 +131,11 @@ describe("checkSecrets", () => {
 
   it("deploys and checks the contact-request function, the captcha in front of a firm's 'contact me' form (slice 8.7b)", () => {
     expect(FUNCTIONS).toContain("contact-request");
+  });
+
+  it("deploys and checks the peo-request function, the captcha in front of the PEOs page's request form (docs/SIGNUP_FLOWS_SPEC.md, W-6)", () => {
+    expect(FUNCTIONS).toContain("peo-request");
+    expect(PUBLIC_FUNCTIONS).toEqual(["contact-request", "peo-request"]);
   });
 
   it("deploys and checks the upload and scan functions", () => {
@@ -548,7 +553,7 @@ describe("interpretChecks", () => {
       site_url: "https://nevermorepeo.com", uri_allow_list: "https://nevermorepeo.com/**",
       mailer_templates_confirmation_content: "{{ .Token }} {{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=email",
     },
-    functions: Object.fromEntries(FUNCTIONS.map((fn) => [fn, { status: fn === "contact-request" ? 400 : 401, ourError: true }])),
+    functions: Object.fromEntries(FUNCTIONS.map((fn) => [fn, { status: PUBLIC_FUNCTIONS.includes(fn) ? 400 : 401, ourError: true }])),
     secretNames: ["ANTHROPIC_API_KEY", "IP_HASH_SECRET", "APP_BASE_URL"],
   };
 
@@ -563,6 +568,18 @@ describe("interpretChecks", () => {
     expect(setupComplete(off)).toBe(true);
     const gateway = probed({ status: 404, ourError: false });
     expect(gateway.find((c) => c.name === "Function contact-request")).toMatchObject({ ok: false, required: true });
+  });
+
+  // The same holds for the PEOs page's request function: public, its own 400 to an empty request, its own 503 while the Turnstile secret is unset.
+  // Break caught: the new function is held to the 401 only signed-in functions give, so a good deploy fails the setup.
+  it("probes the peo-request function as it probes contact-request: its own 400 is a pass, its own 503 a to-do, a gateway's 404 a failure", () => {
+    const probed = (answer: { status: number; ourError: boolean }) => interpretChecks({ ...allSet, functions: { ...allSet.functions, "peo-request": answer } }, { localMigrations: 16 });
+    expect(probed({ status: 400, ourError: true }).find((c) => c.name === "Function peo-request")).toMatchObject({ ok: true, required: true });
+    const off = probed({ status: 503, ourError: true });
+    expect(off.find((c) => c.name === "Function peo-request")).toMatchObject({ ok: false, required: false });
+    expect(setupComplete(off)).toBe(true);
+    expect(probed({ status: 401, ourError: true }).find((c) => c.name === "Function peo-request")).toMatchObject({ ok: false, required: true });
+    expect(probed({ status: 404, ourError: false }).find((c) => c.name === "Function peo-request")).toMatchObject({ ok: false, required: true });
   });
 
   it("passes a finished project, leaving emails and advisors as to-dos", () => {
