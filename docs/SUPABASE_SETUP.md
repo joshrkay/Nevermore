@@ -197,7 +197,9 @@ Sign-in emails matter for submissions, not just convenience: a guest certifies o
 an email with a 6-digit code, a returning prospect on another browser signs back in with one (the
 magic-link template), and Supabase's built-in mailer only delivers to your own team's
 addresses. With `RESEND_API_KEY` and `EMAIL_FROM` set, the script routes those emails through
-Resend (`smtp.resend.com`). It leaves SMTP alone if another provider is already configured.
+Resend (`smtp.resend.com`), from `EMAIL_FROM`'s address and always under the name **Nevermore** (`AUTH_SENDER_NAME`), never the
+operator's. The app's own emails (advisor alerts, confirmations, invitations) take their name from `EMAIL_FROM` itself, so its display
+name should be `Nevermore` too. It leaves SMTP alone if another provider is already configured.
 
 ### The "contact me" form's captcha (Cloudflare Turnstile)
 

@@ -225,7 +225,7 @@ export function resendKeyVerdict({ status, name }) {
   return { ok: null, detail: status ? `Resend answered ${status}${code}, so the key wasn't verified` : "Resend couldn't be reached, so the key wasn't verified" };
 }
 
-/** `Edgar Allan Advisory <intake@mail.example.com>` or a bare address, as the sender name and address. */
+/** `Nevermore <intake@mail.example.com>` or a bare address, as the sender name and address. */
 export function parseSender(from) {
   const v = (from ?? "").trim();
   const named = v.match(/^([^<>\r\n]{1,100})<([^<>\s]+@[^<>\s]+)>$/);
@@ -234,6 +234,13 @@ export function parseSender(from) {
 }
 
 const RESEND_SMTP_HOST = "smtp.resend.com";
+
+/**
+ * The name Supabase Auth's emails (sign-up, sign-in code, certify code, password reset) come from. It is the brand, never the operator
+ * (GLOSSARY.md: Nevermore, not Edgar Allan Advisory, in emails), so it is fixed here and not read from EMAIL_FROM: a secrets file whose
+ * EMAIL_FROM still names the operator would otherwise put that name back on every run. The address is still EMAIL_FROM's.
+ */
+export const AUTH_SENDER_NAME = "Nevermore";
 
 /**
  * The least the project's hourly cap on auth emails (`rate_limit_email_sent`) should be. Every prospect
@@ -377,7 +384,7 @@ export function authConfigPatch(current, env) {
       smtp_user: "resend",
       smtp_pass: resendKey,
       smtp_admin_email: sender.email,
-      smtp_sender_name: sender.name || sender.email,
+      smtp_sender_name: AUTH_SENDER_NAME,
     });
   }
 
