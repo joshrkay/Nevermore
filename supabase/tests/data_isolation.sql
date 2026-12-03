@@ -285,6 +285,7 @@
 \i supabase/migrations/20261208090000_email_settings.sql
 \i supabase/migrations/20261209090000_new_quote_entries.sql
 \i supabase/migrations/20261210090000_peo_requests.sql
+\i supabase/migrations/20261210100000_firm_signup_source.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1426,6 +1427,7 @@ INSERT INTO callable VALUES
   ('firm_takes_intakes(p_address text)',     'anyone',  NULL,'whether the link at a firm address takes intakes now (P-2.1, D-1741): a yes or no for a signed-out visitor, nothing else about the firm; no name, no reason'),
   ('is_member_of_firm_address(p_address text)', 'own',   NULL, 'whether the caller is a current member of the firm at an address; about the caller only; signed-out callers can''t call it'),
   ('sign_up_firm(p_name text, p_address text)', 'own',     NULL, 'a signed-in person with a verified email makes a firm of their own and becomes its owner; refuses guests and unverified accounts; acts only for the caller'),
+  ('record_firm_source(p_firm_id uuid, p_referral_code text, p_utm_source text, p_utm_medium text, p_utm_campaign text)', 'own', NULL, 'the person who signed a firm up keeps the codes of the link they came by on it, once, within an hour; refuses anyone else (W-7)'),
   ('invite_member(p_firm_id uuid, p_email text, p_role text, p_team_id uuid, p_token_hash text)', 'own', NULL, 'a current owner of the firm invites an email with a role; refused for every other caller, another firm''s owner and a platform admin included (supabase/tests/firm_invitations.sql)'),
   ('leave_firm(p_firm_id uuid)', 'own', NULL, 'a current member of the firm ends their own membership now; acts only on the caller''s own membership, so it refuses everyone who is not a member of that firm (supabase/tests/leave_a_firm.sql)'),
   ('remove_member(p_firm_id uuid, p_user_id uuid)', 'own', NULL, 'a current owner of the firm ends a member''s membership now (or closes a suspended person''s); refused for every other caller, another firm''s owner, a platform admin who is no member, a former member and a suspended one included (supabase/tests/firm_members.sql)'),
@@ -1617,6 +1619,7 @@ INSERT INTO callable VALUES
   ('admin_held_mail()',                      'admin',   'SELECT count(*) FROM public.admin_held_mail()', 'the holding list for a platform admin: File ID and PEO only (D-16)'),
   ('admin_assignable_quote_requests()',      'admin',   'SELECT count(*) FROM public.admin_assignable_quote_requests()', 'the quote requests held mail may be assigned to: File ID and PEO only (D-16)'),
   ('admin_ops_summary(p_hours integer)',       'admin',   'SELECT count(*) FROM public.admin_ops_summary(24)', 'monitoring counts'),
+  ('admin_signup_sources()',                  'admin',   'SELECT jsonb_array_length(public.admin_signup_sources())', 'how many firms signed up and PEOs asked, by the link codes they carried, counts only (W-7)'),
   ('peo_requests_list(p_limit integer)',       'admin',   'SELECT jsonb_array_length(public.peo_requests_list(5))', 'what people at PEOs wrote on the public /peos page: a platform admin reads them, no firm member does (W-6)'),
   ('peo_catalog()',                            'signed_in', NULL, 'the PEOs and each one''s published profile; never a contact or an admin''s id, and for anyone but an advisor no person''s name'),
   ('admin_add_peo(p_name text, p_line text)',  'admin',   'SELECT public.admin_add_peo(''Probe PEO'')', 'adding a market: a PEO, or a carrier for workers'' comp (ADR 0029)'),
@@ -4971,6 +4974,8 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('ask_to_join_firm', 'own', 'a signed-in person at a firm''s address who is from an organisation the firm lists asks to join it; reads only the caller''s own sign-in claims and answers asked or none, the same none for everyone else; acts only for the caller (supabase/tests/join_by_organisation.sql)'),
   ('accept_invitation', 'own', 'the invited person, signed in with the invited email verified, becomes a member of the inviting firm at that firm''s own address; acts only for the caller and the one invitation its token opens'),
   ('sign_up_firm', 'own', 'a signed-in person with a verified email makes a firm of their own and becomes its owner; acts only for the caller'),
+  ('record_firm_source', 'own', 'the person who signed a firm up keeps the codes of the link they came by on it, once, within an hour; acts only on a firm the caller signed up (supabase/tests/firm_signup_source.sql)'),
+  ('admin_signup_sources', 'platform_wide', 'counts of firm sign-ups and PEO requests by the link codes they carried, for platform admins; no name, email or firm (supabase/tests/firm_signup_source.sql)'),
   ('admin_ops_summary', 'platform_wide', 'counts of the platform''s own monitoring events by kind, source and code, for platform admins; no firm''s row and no id'),
   ('report_client_event', 'platform_wide', 'a browser failure report from anyone, kept in the platform''s monitoring; keeps only an intake the caller owns or is a firm member of (4h)'),
   ('request_peo_listing', 'platform_wide', 'a person at a PEO asks, on the public /peos page, to say how they want submissions sent: callable only by the peo-request edge function as the service role, after Turnstile has checked the visitor; writes one note for a platform admin and belongs to no firm (supabase/tests/peo_requests.sql)'),

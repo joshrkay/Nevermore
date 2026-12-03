@@ -26,9 +26,12 @@ export async function setUpSecondFactor(page: Page) {
   await page.getByRole("button", { name: "Turn on and continue" }).click();
 }
 
-/** From nothing: the sign-up page sends a visitor to create an account, brings them back, and makes the firm. */
+/** From nothing: the sign-up page offers Google, Microsoft or an email (W-3); the email route creates an account, brings them back, and makes the firm. */
 export async function signUpFirmFromNothing(page: Page, email: string, firm: string, address: string) {
   await page.goto(`${APP_URL}/firms/new`);
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with Microsoft" })).toBeVisible();
+  await page.getByRole("link", { name: "Use an email instead" }).click();
   await expect(page.getByRole("heading", { name: "Sign up your firm" })).toBeVisible();
   await expect(page.getByText("Create an account, then set up your firm.")).toBeVisible();
   await page.getByLabel("Email").fill(email);

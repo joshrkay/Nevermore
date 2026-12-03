@@ -9,6 +9,7 @@ const PUBLIC_COPY_FILES = [
   "src/pages/LandingPage.tsx",
   // The PEO door: what a PEO receives, and the request form that makes no account (W-5, W-6).
   "src/pages/PeosPage.tsx",
+  "src/pages/BrokersPage.tsx",
   "src/components/PeoRequestForm.tsx",
   "src/data/peoPoints.ts",
   "src/pages/ChamberPage.tsx",

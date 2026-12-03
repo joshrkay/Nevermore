@@ -47,6 +47,14 @@ export const PUBLIC_PAGES: PageMeta[] = [
     index: true,
   },
   {
+    path: "/brokers",
+    title: titled("For brokers and advisors: one intake, many PEOs"),
+    description:
+      "How a broker or advisor uses Nevermore: one intake, one certified packet, sent to the PEOs you choose, with replies and quotes compared in one place.",
+    // Its wording is draft until counsel has read it (docs/LEGAL_REVIEW.md), as the legal pages' is.
+    index: LEGAL_COPY_APPROVED,
+  },
+  {
     path: "/peos",
     title: titled("For PEOs: the packet your underwriters receive"),
     description:

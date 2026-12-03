@@ -9,6 +9,7 @@ import { firmHostname, firmUrlFrom } from "@/lib/firmHost";
 import { endSupportSession, endTime, fetchSupportSessions, startSupportSession, SUPPORT_REASON_MAX, type SupportSession } from "@/lib/supportApi";
 import { LoadFailed } from "@/components/workspace/states";
 import { AdminFirmLicences } from "@/components/advisor/FirmLicences";
+import SignupSources from "@/components/advisor/SignupSources";
 import { failureWords, DID_NOT_GO_THROUGH } from "@/components/workspace/form";
 
 type Load =
@@ -323,6 +324,8 @@ const AdvisorFirmsPage = () => {
                 </ul>
               )}
             </section>
+            {/* Where sign-ups came from (W-7): counts by link, for an admin only. It loads on its own, so a failure there leaves the decisions above alone. */}
+            <SignupSources />
           </>
         )}
       </main>

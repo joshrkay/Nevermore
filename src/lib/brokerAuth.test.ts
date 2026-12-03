@@ -61,6 +61,14 @@ describe("where a broker goes after signing in", () => {
     for (const bad of ["/quotes", "/quotes/", "/quotes/7/8", "/quotes/..", "/quotesx/7", "/quotes/7?x=//evil.example"]) expect(brokerNext(bad), bad).toBe("/home");
   });
 
+  // Catches: a broker who signs in with Google or Microsoft from the firm form (docs/SIGNUP_FLOWS_SPEC.md, W-3) lands on Home and has to find the form again.
+  it("keeps the firm sign-up form, and nothing under or beside it", () => {
+    expect(brokerNext("/firms/new")).toBe("/firms/new");
+    for (const bad of ["/firms", "/firms/", "/firms/new/", "/firms/new/x", "/firms/newer", "/firms/new?x=1", "/firms/new//evil.example", "/firms/../advisor", "//firms/new", "/firm/new"]) {
+      expect(brokerNext(bad), bad).toBe("/home");
+    }
+  });
+
   // Catches: a broker who connects their mailbox from the inbox's banner (CRM-E1.4) landing on the queue instead of back in the inbox, with its view.
   it("keeps the inbox, with its query", () => {
     for (const kept of ["/inbox", "/inbox?view=new", "/inbox?view=sent&q=reyes"]) expect(brokerNext(kept), kept).toBe(kept);

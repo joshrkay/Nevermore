@@ -28,6 +28,7 @@ import NotFound from "./pages/NotFound";
 const ManuscriptPage = lazy(() => import("./pages/ManuscriptPage"));
 // The firm's console is only for its members; keep it out of the prospect's bundle.
 const PeosPage = lazy(() => import("./pages/PeosPage"));
+const BrokersPage = lazy(() => import("./pages/BrokersPage"));
 const BrokerSignInPage = lazy(() => import("./pages/BrokerSignInPage"));
 const BrokerCallbackPage = lazy(() => import("./pages/BrokerCallbackPage"));
 const BundleLinkPage = lazy(() => import("./pages/BundleLinkPage"));
@@ -95,6 +96,7 @@ const AppRoutes = () => (
                 <Route path="/start" element={<RequireAuth><IntakeConsentGate><ChamberPage /></IntakeConsentGate></RequireAuth>} />
                 <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
                 {/* The PEO door (W-5, W-6): what a PEO receives and a request that makes no account. Its form posts to the peo-request function. */}
+                <Route path="/brokers" element={<><Navbar /><BrokersPage /></>} />
                 <Route path="/peos" element={<><Navbar /><PeosPage /></>} />
                 <Route path="/privacy" element={<PrivacyPage />} />
                 <Route path="/terms" element={<TermsPage />} />

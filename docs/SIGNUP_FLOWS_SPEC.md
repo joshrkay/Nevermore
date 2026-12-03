@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Date** | 2026-12-02 |
-| **Status** | Draft for the founder to challenge. Nothing here is built or decided |
+| **Status** | W-1 to W-7 are built on branch `claude/keen-lovelace-gn5j9a` (draft PR), each test-first. Decisions W-D1 to W-D5 were taken as recommended, without the founder's word, except W-D2 (answered: live now as a request). W-D6 is open and gates merge. See section 10 |
 | **What it covers** | How a visitor to the bare domain (nevermorepeo.com) chooses who they are and gets started, for the three audiences the product serves |
 | **Depends on** | `docs/QUOTING_PLATFORM_STORIES.md` (QP-D3, QP-D8, Epic P, Epic R), `docs/GO_TO_MARKET.md` (sections 1.3, 6, 7.1), `GLOSSARY.md`, `docs/ROUTE_ACCESS.md`, `docs/adr/0015`, `0016`, `0005` |
 | **Prompted by** | `docs/PEOLENS_GAP_ANALYSIS.md`: PEOLens gives each audience its own call to action; we give one |
@@ -229,3 +229,20 @@ intake itself. A firm's own public link page. Anything about the CRM after sign-
 - **Counsel says no to a public PEO page.** Then W-5 and W-6 wait, and W-1 drops the PEO door.
 - **PEOs mostly arrive through the bundle link.** Then the PEO door should be the bundle page's footer ("Receive submissions
   this way"), not a nav item, and W-5 moves there.
+
+---
+
+## 10. What was built, and where it differs from this spec
+
+Written after the build, so it says what the code does, not what section 3 planned.
+
+| Story | Built | Differs from the spec |
+|---|---|---|
+| W-1 | Nav is How It Works, For brokers, For PEOs, Sample packet, Sign in. The hero gains "I'm a broker or advisor" and "I'm a PEO" under the facts line. The PEO section is a teaser linking to `/peos`; its anchor `#peo-partners` is kept so old links work. The footer lists the same doors. All of it is bare-domain only except "For PEOs" | "Sign up your firm" is gone from the nav: "For brokers" appears under the same rule (bare domain, no firm owned yet) and the button is on `/brokers`. The footer keeps "Sign up your firm" beside "For brokers", because decision D-1848 gives a brokerage a way in from the page itself. "Invited by your broker?" is plain text, not a link: `/intake-invite` only works with the token in the email and only at the broker's address, so a link would lead to an error |
+| W-2 | `/brokers`: four steps, a sample link, one button, "My firm is already here" to `/join`. No price, no PEO named | Says nothing of price (W-D3 is open) |
+| W-3 | `/firms/new` signed out shows the account step itself: Continue with Google, Continue with Microsoft, Use an email instead. `brokerNext` accepts `/firms/new`, without a query | The Google or Microsoft route does not connect a mailbox at this point: the refresh token is only kept for a member of a firm (`finishBrokerSignIn`), and the broker has no firm yet. The next-steps list therefore always says to connect the mailbox after signing in at the firm's address. Not fixed here |
+| W-4 | The done page: a numbered list (sign in at the firm's address with a button, connect the mailbox, invite a colleague, first quote, import), and an "About approval" box with no promised time | Home already showed "waiting for approval" and "refused" (`sendBlockWords`), so Home needed no change. The page says the person is emailed on the decision, which relies on the firm-decision email (D-1861) being switched on |
+| W-5, W-6 | `/peos`, the request form, `peo-request`, `peo_requests`, `/advisor/peo-requests` | Nobody is emailed when a request arrives (a platform admin must open the page); there is no retention window for requests; a request has no state (read, answered) |
+| W-7 | `record_firm_source` (one call after `sign_up_firm`, once, within an hour, for the signer), `admin_signup_sources` (counts of firms and PEO requests, last 90 days), shown on the Firms page. PEO requests already kept the codes | The codes are not on `sign_up_firm` itself, which has been restated four times; a separate call can fail without costing the firm, and then that firm has no source |
+
+Before publishing: counsel reads `/brokers` and `/peos` (W-D6); both are `noindex` until `LEGAL_COPY_APPROVED` is set. `TURNSTILE_SECRET_KEY` (a function secret) and `VITE_TURNSTILE_SITE_KEY` (the build) must be set or the PEO form refuses everyone. The new migrations `20261210090000` and `20261210100000` must be applied before the build is deployed.

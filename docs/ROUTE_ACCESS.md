@@ -70,6 +70,7 @@ information is used, so the table describes it with the page.
 | `/broker/sign-in` | Advisors signing in with Google or Microsoft. A signed-in account is sent on, by default to `/home`. | None | Supabase Auth OAuth, with PKCE. |
 | `/broker/callback` | Where Google or Microsoft returns. | None | Redeems `?code=` once with Supabase Auth. For a member, it may connect the mailbox through the `mailbox` edge function, which refuses anyone with no membership (`my_firms()`). |
 | `/advisor/second-factor` | A password sign-in that a firm or platform role makes owe a second factor. Anyone else is sent on, or to `/login`. | None | `advisor_needs_second_factor()`, then Supabase Auth's second factor. The database enforces the rule itself, through `second_factor_rule_met()` inside `firm_role()` and `has_role()`. |
+| `/brokers` | Anyone. | None | What a broker or advisor does here, a sample packet, and one way in: `/firms/new`. Nothing is asked or kept. A partner's `?ref=` is kept in the browser like any other source code. |
 | `/peos` | Anyone. | None | What a PEO receives, and a request form. The form posts to the `peo-request` edge function, which checks a Cloudflare Turnstile token and then asks the database as the service role (`request_peo_listing`); nothing is read from the database. It makes no account and no firm's lead. |
 | `/privacy` | Anyone. | None | A static page. |
 | `/terms` | Anyone. | None | A static page. |
@@ -79,7 +80,7 @@ information is used, so the table describes it with the page.
 
 | Route | Who can open it | Guard | What else decides |
 |---|---|---|---|
-| `/firms/new` | A signed-in account with a confirmed email. Signed-out visitors and guests are sent to `/login`. | None | `sign_up_firm()` refuses guests and unconfirmed emails, and allows one waiting firm per person. |
+| `/firms/new` | A signed-in account with a confirmed email. Signed-out visitors and guests see the account step on the page itself: Google or Microsoft (which return here, `brokerNext` keeps this path) or an email, which goes to `/login` and back. | None | `sign_up_firm()` refuses guests and unconfirmed emails, and allows one waiting firm per person. `record_firm_source()` then keeps the link's codes on the firm once, for its signer alone, within an hour. |
 | `/join` | A person invited to a firm, at that firm's address. Accepting needs a signed-in account. | None | The token after `#`. `accept_invitation()` checks the token, the address, the firm's state, the invitation's expiry, and that the invited email is the caller's. |
 | `/choose-firm` | A signed-in member of several firms, on the bare domain (`RequireFirm` sends them here). | None | The page wraps itself in `RequireAccess`. `my_firms()` returns the person's own current memberships of firms that aren't suspended. With one firm, it goes straight to that firm's address. |
 

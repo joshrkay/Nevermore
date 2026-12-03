@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -21,6 +21,10 @@ vi.mock("@/lib/firmApi", () => firms);
 const support = { fetchSupportSessions: vi.fn(), startSupportSession: vi.fn(), endSupportSession: vi.fn(), endTime: (iso: string) => `at ${iso.slice(11, 16)}`, SUPPORT_REASON_MAX: 500 };
 vi.mock("@/lib/supportApi", () => support);
 
+// The sign-up counts load by themselves (W-7); their own tests are beside them, so here they read nothing.
+const signupSources = { fetchSignupSources: vi.fn() };
+vi.mock("@/lib/signupSourceApi", () => signupSources);
+
 const { default: AdvisorFirmsPage } = await import("./AdvisorFirmsPage");
 
 const renderPage = () => render(<MemoryRouter><AdvisorFirmsPage /></MemoryRouter>);
@@ -36,6 +40,7 @@ const firm = (over: Record<string, unknown> = {}) => ({
 describe("AdvisorFirmsPage", () => {
   beforeEach(() => {
     advisor.fetchIsAdmin.mockReset().mockResolvedValue(true);
+    signupSources.fetchSignupSources.mockReset().mockResolvedValue([]);
     firms.fetchWaitingFirms.mockReset().mockResolvedValue([firm(), firm({ id: "f2", name: "Capital Brokers", address: "capital-brokers", signedUpByEmail: null })]);
     firms.decideFirm.mockReset().mockResolvedValue(undefined);
     firms.fetchFirmStates.mockReset().mockResolvedValue([state()]);
@@ -78,6 +83,19 @@ describe("AdvisorFirmsPage", () => {
     fireEvent.click(yes);
     await waitFor(() => expect(firms.stopFirmClosure).toHaveBeenCalledWith("c1", "Under investigation"));
     expect(toast.success).toHaveBeenCalledWith("The closing of Closing Co is stopped.");
+  });
+
+  // Catches: the counts of where sign-ups came from are loaded for someone who is not an admin, or an admin has no way to see them (W-7).
+  it("shows an admin where sign-ups came from, and reads that for nobody else", async () => {
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Where sign-ups came from" })).toBeInTheDocument();
+    expect(signupSources.fetchSignupSources).toHaveBeenCalled();
+    cleanup();
+    signupSources.fetchSignupSources.mockClear();
+    advisor.fetchIsAdmin.mockResolvedValue(false);
+    renderPage();
+    await screen.findByText("Only an admin can approve or suspend firms.");
+    expect(signupSources.fetchSignupSources).not.toHaveBeenCalled();
   });
 
   it("is for admins, and loads nothing for anyone else", async () => {
