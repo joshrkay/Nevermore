@@ -41,6 +41,7 @@ export const OUTBOX_KIND_LABELS: Record<string, string> = {
   export_alert: "A large or repeated export",
   lead_from_link: "A visitor asked the firm to contact them",
   firm_waiting: "A new firm is waiting for approval",
+  peo_request: "A PEO asked to be listed",
   firm_decision: "A firm's approval or refusal",
   market_request: "A firm asked for a PEO or carrier",
   market_answer: "The answer to a request for a PEO or carrier",
