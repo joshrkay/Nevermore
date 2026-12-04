@@ -956,8 +956,8 @@ describe("log routing", () => {
 
 describe("sendableKinds", () => {
   it("lists the kinds whose configuration is complete", () => {
-    expect(sendableKinds(config)).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "member_left", "firm_closing", "export_alert", "prospect_confirmation", "information_request", "draft_expiry_reminder", "firm_decision", "market_answer", "daily_summary", "mailbox_reminder"]);
-    expect(sendableKinds(readDispatchConfig((n) => ({ ...env, SUPPORT_EMAIL: "" })[n]))).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "member_left", "firm_closing", "export_alert"]);
+    expect(sendableKinds(config)).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "peo_request", "member_left", "firm_closing", "export_alert", "prospect_confirmation", "information_request", "draft_expiry_reminder", "firm_decision", "market_answer", "daily_summary", "mailbox_reminder"]);
+    expect(sendableKinds(readDispatchConfig((n) => ({ ...env, SUPPORT_EMAIL: "" })[n]))).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "peo_request", "member_left", "firm_closing", "export_alert"]);
     // The emails that link to the intake need the app's address; the confirmation and the firm's own notices (no link) don't.
     expect(sendableKinds(readDispatchConfig((n) => ({ ...env, APP_BASE_URL: "" })[n]))).toEqual(["member_left", "firm_closing", "export_alert", "prospect_confirmation"]);
     expect(sendableKinds(readDispatchConfig(() => undefined))).toEqual([]);
@@ -1189,6 +1189,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       ["lead_from_link", "EMAIL_FROM is not set to a valid sender address"],
       ["firm_waiting", "EMAIL_FROM is not set to a valid sender address"],
       ["market_request", "EMAIL_FROM is not set to a valid sender address"],
+      ["peo_request", "EMAIL_FROM is not set to a valid sender address"],
       ["member_left", "EMAIL_FROM is not set to a valid sender address"],
       ["firm_closing", "EMAIL_FROM is not set to a valid sender address"],
       ["export_alert", "EMAIL_FROM is not set to a valid sender address"],
@@ -1212,6 +1213,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       { kind: "lead_from_link", problem: "APP_BASE_URL is not set to an https URL" },
       { kind: "firm_waiting", problem: "APP_BASE_URL is not set to an https URL" },
       { kind: "market_request", problem: "APP_BASE_URL is not set to an https URL" },
+      { kind: "peo_request", problem: "APP_BASE_URL is not set to an https URL" },
       { kind: "prospect_confirmation", problem: "SUPPORT_EMAIL is not set to a valid address" },
       { kind: "information_request", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
       { kind: "draft_expiry_reminder", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
@@ -1229,6 +1231,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       { kind: "lead_from_link", problem: "RESEND_API_KEY is not set" },
       { kind: "firm_waiting", problem: "RESEND_API_KEY is not set" },
       { kind: "market_request", problem: "RESEND_API_KEY is not set" },
+      { kind: "peo_request", problem: "RESEND_API_KEY is not set" },
       { kind: "member_left", problem: "RESEND_API_KEY is not set" },
       { kind: "firm_closing", problem: "RESEND_API_KEY is not set" },
       { kind: "export_alert", problem: "RESEND_API_KEY is not set" },
@@ -1240,7 +1243,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       { kind: "daily_summary", problem: "RESEND_API_KEY is not set" },
       { kind: "mailbox_reminder", problem: "RESEND_API_KEY is not set" },
     ]);
-    expect(blockedKinds(configFrom({ ...env, SUPPORT_EMAIL: "" }), "RESEND_API_KEY is not set")[8].problem)
+    expect(blockedKinds(configFrom({ ...env, SUPPORT_EMAIL: "" }), "RESEND_API_KEY is not set")[9].problem)
       .toBe("RESEND_API_KEY is not set; SUPPORT_EMAIL is not set to a valid address");
   });
 
@@ -1256,7 +1259,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       if (kind === "advisor_notification") throw { code: "PGRST202", message: "function not found, row jo@acme.example" };
     });
     await noteBlockedKinds(blockedKinds(config, "RESEND_API_KEY is not set"), note, (l) => logs.push(l));
-    expect(note).toHaveBeenCalledTimes(15);
+    expect(note).toHaveBeenCalledTimes(16);
     expect(note).toHaveBeenCalledWith("prospect_confirmation", "RESEND_API_KEY is not set");
     expect(note).toHaveBeenCalledWith("information_request", "RESEND_API_KEY is not set");
     expect(logs).toEqual(["OUTBOX_NOTE_ERROR: kind=advisor_notification PGRST202"]);
@@ -2169,6 +2172,57 @@ describe("dispatching the email about a firm's request for a PEO or carrier", ()
     await dispatchEvents([marketRequestRow()], none.deps);
     expect(none.sent).toHaveLength(0);
     expect(none.deps.fail).toHaveBeenCalledWith("evt-market-request", "no_recipients", expect.anything(), 1, false);
+  });
+});
+
+// The email to the platform admins when a PEO asks to be listed (20261210110000_peo_request_alert.sql).
+const peoRequestRow = (over: Partial<OutboxRow> = {}): OutboxRow => ({
+  id: "evt-peo-request", kind: "peo_request", session_id: null, firm_id: null, attempts: 1, pending_send: null,
+  payload: { request_id: 7, name: "Dana Cole", email: "dana@peo.example", peo_name: "Example PEO", role: "Underwriting lead", message: "Email packets to uw@peo.example" },
+  ...over,
+});
+
+describe("dispatching the email about a PEO's request to be listed", () => {
+  // Catches: the request reaches a firm's people or nobody, a reply goes to the sender address instead of the PEO, or the link does not open the admin list.
+  it("tells every platform admin who asked, replies to the PEO and links to the list of requests", async () => {
+    const adminRecipients = vi.fn(async () => ["admin@platform.example"]);
+    const { deps, sent } = harness({ adminRecipients });
+    const summary = await dispatchEvents([peoRequestRow()], deps);
+    expect(summary.sent).toBe(1);
+    expect(adminRecipients).toHaveBeenCalledTimes(1);
+    expect(deps.ownerRecipients).not.toHaveBeenCalled();
+    expect(deps.advisorRecipients).not.toHaveBeenCalled();
+    const { message } = sent[0];
+    expect(message.to).toEqual(["admin@platform.example"]);
+    expect(message.replyTo).toBe("dana@peo.example");
+    expect(message.subject).toBe("Example PEO asked to be listed");
+    expect(message.text).toContain("Dana Cole from Example PEO asked to be listed.");
+    expect(message.text).toContain("Message: Email packets to uw@peo.example");
+    expect(message.text).toContain("https://app.example.com/advisor/peo-requests");
+  });
+
+  // Catches: markup a stranger typed into the form arrives in an admin's inbox as live HTML, or a line break in the name splits the subject.
+  it("escapes what the PEO wrote and keeps it on one line", async () => {
+    const { deps, sent } = harness({ adminRecipients: vi.fn(async () => ["admin@platform.example"]) });
+    await dispatchEvents([peoRequestRow({ payload: { request_id: 8, name: "Eve\nBcc: x@y.example", email: "eve@peo.example", peo_name: "<b>Evil</b> PEO", role: null, message: "<script>alert(1)</script>\r\nline two" } })], deps);
+    const { message } = sent[0];
+    expect(message.subject).not.toMatch(/[\r\n]/);
+    expect(message.html).not.toContain("<script>");
+    expect(message.html).not.toContain("<b>Evil</b>");
+    expect(message.html).toContain("&lt;b&gt;Evil&lt;/b&gt; PEO");
+    expect(message.text).not.toContain("Role:");
+  });
+
+  // Catches: a request with no name or no address to answer is sent half-empty, or one with no admin to tell is thrown away instead of waiting.
+  it("is dead at once when it cannot be read, and waits when there is no admin to tell", async () => {
+    const bad = harness({ adminRecipients: vi.fn(async () => ["admin@platform.example"]) });
+    await dispatchEvents([peoRequestRow({ payload: { name: "Dana Cole", peo_name: "Example PEO" } })], bad.deps);
+    expect(bad.sent).toHaveLength(0);
+    expect(bad.deps.fail).toHaveBeenCalledWith("evt-peo-request", "invalid_payload", null, 1, false);
+    const none = harness({ adminRecipients: vi.fn(async () => []) });
+    await dispatchEvents([peoRequestRow()], none.deps);
+    expect(none.sent).toHaveLength(0);
+    expect(none.deps.fail).toHaveBeenCalledWith("evt-peo-request", "no_recipients", expect.anything(), 1, false);
   });
 });
 

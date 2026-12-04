@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { quoteKindLabel } from "@/data/quoteRequests";
 import { formatDay, quoteStatusLabel, today } from "@/data/accountPage";
 import { lineOf, MARKET_WORDS, QUOTE_LINE_AREAS, type QuoteLine } from "@/data/lines";
+import { annualTotal, currentCosts, type AnnualTotal } from "@/lib/annualTotal";
 import { type ComparisonArea, ComparisonColumn, ComparisonNote, NewComparisonNote, QuoteComparison as Comparison } from "@/lib/quoteComparisonApi";
 
 // The broker's comparison of an opportunity's quotes (N-3.1, slice 7.7): one column for each PEO (each carrier, on a workers' comp search), one row for each cost
@@ -71,6 +72,45 @@ const AREA_CELLS: Record<ComparisonArea, (c: ComparisonColumn) => React.ReactNod
 /** The rows of a comparison: where each column stands, then one row for each cost area of the line, in the line's order. */
 const rowsOf = (line: QuoteLine): Row[] => [...STANDING_ROWS, ...QUOTE_LINE_AREAS[line].map((area) => ({ label: AREA_LABELS[area], cell: AREA_CELLS[area] }))];
 
+/** Which of the current costs a row shows, by the area's label: the workers' comp premium sits on a PEO search's Workers' comp row and a carrier search's Annual premium row. */
+const CURRENT_PART: Record<string, string> = { "Workers' comp": "Workers' comp", "Annual premium": "Workers' comp", Medical: "Medical" };
+
+const NOT_WORKED_OUT = <span className="text-muted-foreground">Not worked out</span>;
+
+/** The current column's cell for one row: what the intake gives for that area, why it can't be worked out, or a dash when the intake holds no current cost of that kind. */
+function currentCell(current: AnnualTotal, areaLabel: string) {
+  const label = CURRENT_PART[areaLabel];
+  const part = label ? current.counted.find((p) => p.label === label) : undefined;
+  if (part) return `${dollars(part.amount)} a year`;
+  const why = label ? current.uncounted.find((p) => p.label === label) : undefined;
+  return why ? <span className="text-muted-foreground">Not worked out: {why.why}</span> : <span className="text-muted-foreground" aria-label="Not given">—</span>;
+}
+
+/** What an annual total counts and does not, in the total's own cell, so a total is never read as more than it is. */
+function TotalCell({ result }: { result: AnnualTotal }) {
+  return (
+    <div>
+      <p className="font-medium">{result.total === null ? NOT_WORKED_OUT : dollars(result.total)}</p>
+      {result.counted.length > 0 && <p className="text-xs text-muted-foreground">Counts: {result.counted.map((p) => p.label).join(", ")}</p>}
+      {result.uncounted.length > 0 && <p className="text-xs text-muted-foreground">Not counted: {result.uncounted.map((p) => p.label).join(", ")}</p>}
+    </div>
+  );
+}
+
+/** The arithmetic behind a total, one line for each area counted and one for each not counted with its reason. */
+function Arithmetic({ result }: { result: AnnualTotal }) {
+  if (result.counted.length === 0 && result.uncounted.length === 0) return <span className="text-muted-foreground">Nothing to work out</span>;
+  return (
+    <details>
+      <summary className="cursor-pointer text-muted-foreground">Show the arithmetic</summary>
+      <ul className="mt-1 space-y-1">
+        {result.counted.map((p) => <li key={p.label}><span className="font-medium">{p.label}:</span> {p.working}</li>)}
+        {result.uncounted.map((p) => <li key={p.label} className="text-muted-foreground"><span className="font-medium">{p.label}</span> is not counted: {p.why}.</li>)}
+      </ul>
+    </details>
+  );
+}
+
 /** The form for a note (N-3.2). Internal unless the broker marks it for the client. */
 function NoteForm({ line, columns, onAddNote }: { line: QuoteLine; columns: ComparisonColumn[]; onAddNote: (note: NewComparisonNote) => Promise<void> }) {
   const [body, setBody] = useState("");
@@ -128,6 +168,10 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause }: {
 }) {
   // A comparison that names no line is a PEO search's (lineOf), so a read that lacks it draws as every comparison did before lines.
   const line = lineOf(comparison.line);
+  // The annual total and the current costs come from the intake's certification in force; before it there is nothing to work them out from.
+  const basis = comparison.basis;
+  const current = basis ? currentCosts(basis) : null;
+  const totalOf = (c: ComparisonColumn) => (c.quote && basis ? annualTotal(c.quote, line, basis) : null);
   return (
     <ListPanel id="quote-comparison" heading="Compare quotes">
       {comparison.columns.length === 0 ? (
@@ -142,6 +186,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause }: {
           <thead>
             <tr>
               <th scope="col" className="py-2 pr-4 text-left text-xs font-normal text-muted-foreground">Cost area</th>
+              {current && <th scope="col" className="py-2 pr-4 text-left font-medium">Current costs<span className="block text-xs font-normal text-muted-foreground">From the certified intake</span></th>}
               {comparison.columns.map((c) => <th key={c.quoteRequestId} scope="col" className="py-2 pr-4 text-left font-medium">{c.peoName}</th>)}
             </tr>
           </thead>
@@ -149,9 +194,30 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause }: {
             {rowsOf(line).map((row) => (
               <tr key={row.label} className="border-t border-border/60 align-top">
                 <th scope="row" className="py-2 pr-4 text-left font-normal text-muted-foreground">{row.label}</th>
+                {current && <td className="py-2 pr-4">{currentCell(current, row.label)}</td>}
                 {comparison.columns.map((c) => <td key={c.quoteRequestId} className="py-2 pr-4">{row.cell(c)}</td>)}
               </tr>
             ))}
+            <tr className="border-t-2 border-border align-top">
+              <th scope="row" className="py-2 pr-4 text-left font-medium">Annual total</th>
+              {current && <td className="py-2 pr-4"><TotalCell result={current} /></td>}
+              {comparison.columns.map((c) => {
+                const result = totalOf(c);
+                return (
+                  <td key={c.quoteRequestId} className="py-2 pr-4">
+                    {result ? <TotalCell result={result} /> : <span className="text-muted-foreground">{c.quote ? "Waiting for the intake to be certified" : "No quote yet"}</span>}
+                  </td>
+                );
+              })}
+            </tr>
+            <tr className="align-top">
+              <th scope="row" className="py-2 pr-4 text-left font-normal text-muted-foreground">How it is worked out</th>
+              {current && <td className="py-2 pr-4"><Arithmetic result={current} /></td>}
+              {comparison.columns.map((c) => {
+                const result = totalOf(c);
+                return <td key={c.quoteRequestId} className="py-2 pr-4">{result ? <Arithmetic result={result} /> : null}</td>;
+              })}
+            </tr>
           </tbody>
         </table>
       </div>

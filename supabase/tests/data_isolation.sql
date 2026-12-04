@@ -286,6 +286,8 @@
 \i supabase/migrations/20261209090000_new_quote_entries.sql
 \i supabase/migrations/20261210090000_peo_requests.sql
 \i supabase/migrations/20261210100000_firm_signup_source.sql
+\i supabase/migrations/20261210110000_peo_request_alert.sql
+\i supabase/migrations/20261210120000_comparison_basis.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1632,6 +1634,7 @@ INSERT INTO callable VALUES
                                                                      'SELECT public.admin_register_census_template(0, ''x.xlsx'', 1, NULL)', 'recording an upload of a PEO template workbook, before its scan'),
   ('is_clean_census_template_file(p_name text)', 'signed_in', NULL, 'the storage policy on peo-templates: whether a file is a clean template''s; names no one'),
   ('clean_template_workbook_path(p_peo_id bigint, p_template_id bigint)', 'signed_in', NULL, 'where a clean PEO template workbook''s file is, to read it; a PEO''s blank form, names no one');
+-- N-3.1 (20261210120000_comparison_basis.sql): quote_comparison_basis is executable by no API role (supabase/tests/comparison_basis.sql), so it is not privileged and has no entry.
 -- CRM-S3.3b (20261117100000_queue_query.sql): the queue's query.
 INSERT INTO callable VALUES
   ('queue_list_submissions(p_filters jsonb, p_sort text, p_direction text, p_page integer, p_search text, p_time_zone text)', 'advisor',
@@ -5149,7 +5152,7 @@ INSERT INTO fn_class (fn, class, why)
 SELECT unnest(ARRAY[
   'certify_extra_answers', 'documents_limit_unstored', 'documents_refuse_deleting_intake', 'drop_mailbox_without_role',
   'record_membership_change', 'record_send_activity', 'keep_suspension', 'drop_mailbox_when_membership_ends',
-  'refuse_note_on_closing_firm', 'end_alert_of_closed_firm', 'enqueue_submission_notifications', 'queue_firm_signup_emails', 'queue_firm_decision_email', 'handle_new_user', 'keep_deletion_firm', 'keep_firm_owner', 'log_quote_request_change',
+  'refuse_note_on_closing_firm', 'end_alert_of_closed_firm', 'enqueue_submission_notifications', 'queue_firm_signup_emails', 'queue_firm_decision_email', 'queue_peo_request_email', 'handle_new_user', 'keep_deletion_firm', 'keep_firm_owner', 'log_quote_request_change',
   'log_quote_request_note_change', 'note_held_mail', 'peo_profile_template_check', 'queue_peo_mail_alert', 'record_certification',
   'record_certified_extra_answers', 'record_document_event', 'refuse_peo_firm_address', 'reset_reviews_on_answer_change',
   'snapshot_certified_evidence', 'stamp_message_firm', 'sync_submission_workflow', 'track_certification_milestone', 'track_email_verified',

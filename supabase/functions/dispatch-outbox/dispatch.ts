@@ -15,6 +15,7 @@ import {
   parseExportAlert,
   parseLeadFromLink,
   parseFirmWaiting,
+  parsePeoRequest,
   parseFirmDecision,
   parseMarketRequest,
   parseMarketAnswer,
@@ -30,6 +31,7 @@ import {
   renderExportAlert,
   renderLeadFromLink,
   renderFirmWaiting,
+  renderPeoRequest,
   renderFirmDecision,
   renderMarketRequest,
   renderMarketAnswer,
@@ -193,6 +195,13 @@ function buildMessage(row: OutboxRow, config: DispatchConfig, advisorTo: string[
     if (!n) return { ok: false, reason: "invalid_payload", final: true };
     return { ok: true, message: { from: config.advisor.from, to: advisorTo, ...renderFirmWaiting(n, { firmsUrl: `${config.advisor.appBaseUrl}/advisor/firms` }) } };
   }
+  if (row.kind === "peo_request") {
+    // Links to the admin list of requests, so it needs the app's address as well as the sender. A reply goes to the PEO who asked.
+    if (!config.advisor.ok) return { ok: false, reason: "not_configured", final: false };
+    const n = parsePeoRequest(row.payload);
+    if (!n) return { ok: false, reason: "invalid_payload", final: true };
+    return { ok: true, message: { from: config.advisor.from, to: advisorTo, replyTo: n.email, ...renderPeoRequest(n, { requestsUrl: `${config.advisor.appBaseUrl}/advisor/peo-requests` }) } };
+  }
   if (row.kind === "firm_decision") {
     // Links to the firm's own address on the app's domain and names the support address, so it needs the sender, the support address and the app's address.
     if (!config.prospectLink.ok) return { ok: false, reason: "not_configured", final: false };
@@ -317,7 +326,7 @@ function firstRecipients(value: unknown): string[] | null {
 }
 
 /** The kinds sent to people of a firm, whose recipients are looked up at each send and fixed at the first preparation (D-35, D-102). */
-const isAdvisorKind = (kind: string) => kind === "advisor_notification" || kind === "peo_mail_arrived" || kind === "member_left" || kind === "firm_closing" || kind === "export_alert" || kind === "lead_from_link" || kind === "firm_waiting" || kind === "market_request";
+const isAdvisorKind = (kind: string) => kind === "advisor_notification" || kind === "peo_mail_arrived" || kind === "member_left" || kind === "firm_closing" || kind === "export_alert" || kind === "lead_from_link" || kind === "firm_waiting" || kind === "market_request" || kind === "peo_request";
 
 /** Whether a frozen message may still go as stored: an advisor alert only while everyone it names is still a current member (D-35: new joiners do not matter here). */
 function namesOnly(pending: PendingSend, current: string[], kind: string): boolean {
@@ -342,7 +351,7 @@ async function prepare(row: OutboxRow, deps: DispatchDeps): Promise<Prepared> {
   if (isAdvisorKind(row.kind)) {
     try {
       // A firm's own email (a member left, a request to close, a large export, a visitor asking to be contacted) goes to the firm's owners; an intake's alert, to the members of the intake's firm.
-      if (row.kind === "firm_waiting" || row.kind === "market_request") {
+      if (row.kind === "firm_waiting" || row.kind === "market_request" || row.kind === "peo_request") {
         // The platform admins, whoever they are now; the event names a firm only for its own sake.
         advisorTo = await deps.adminRecipients();
       } else if (row.kind === "member_left" || row.kind === "firm_closing" || row.kind === "export_alert" || row.kind === "lead_from_link") {
@@ -475,7 +484,7 @@ export async function dispatchEvents(rows: OutboxRow[], deps: DispatchDeps): Pro
 /** The kinds this configuration can send, for `claim_outbox_events`. */
 export function sendableKinds(config: DispatchConfig): OutboxKind[] {
   const kinds: OutboxKind[] = [];
-  if (config.advisor.ok) kinds.push("advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request");
+  if (config.advisor.ok) kinds.push("advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "peo_request");
   if (config.firmNotice.ok) kinds.push("member_left", "firm_closing", "export_alert");
   if (config.prospect.ok) kinds.push("prospect_confirmation");
   if (config.prospectLink.ok) kinds.push("information_request", "draft_expiry_reminder", "firm_decision", "market_answer", "daily_summary", "mailbox_reminder");

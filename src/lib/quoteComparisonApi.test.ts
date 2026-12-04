@@ -78,6 +78,7 @@ describe("getQuoteComparison (one read: opportunity_quote_comparison)", () => {
     expect(await getQuoteComparison("f1", "o1")).toEqual({
       line: "peo",
       canAdd: true,
+      basis: null,
       columns: [
         {
           quoteRequestId: 1, peoName: "Insperity", status: "quoted",
@@ -133,5 +134,37 @@ describe("getQuoteComparison (one read: opportunity_quote_comparison)", () => {
     const e = await caught(() => getQuoteComparison("f1", "o1"));
     expect(e).toBeInstanceOf(OpportunityError);
     expect((e as InstanceType<typeof OpportunityError>).kind).toBe("failed");
+  });
+});
+
+describe("getQuoteComparison: the basis of the annual total", () => {
+  const rawBasis = {
+    certified_at: "2026-11-20T10:00:00Z", employees: 5, contractors: 1, payroll: 240000, without_salary: 1,
+    by_class: [{ state: "OR", class_code: "8810", employees: 3, payroll: 120000 }],
+    tiers: { EE: 1, "EE+SP": 1, "EE+CH": 0, FAM: 1, WAIVE: 1, unknown: 1 },
+    current: { carrier: "BlueCross", wc_carrier: "Hartford", wc_annual_premium: 61000, medical_plans: [{ name: "PPO", carrier: null, rate_ee: 500, rate_ee_sp: null, rate_ee_ch: null, rate_fam: 1500 }] },
+  };
+
+  // Catches: the sums read under the wrong names, so a total is worked out from nothing.
+  it("reads the sums and the current costs in the screen's words", async () => {
+    rpc.mockResolvedValue({ data: { ...answer, basis: rawBasis }, error: null });
+    expect((await getQuoteComparison("f1", "o1")).basis).toEqual({
+      certifiedAt: "2026-11-20T10:00:00Z", employees: 5, contractors: 1, payroll: 240000, withoutSalary: 1,
+      byClass: [{ state: "OR", classCode: "8810", employees: 3, payroll: 120000 }],
+      tiers: { EE: 1, "EE+SP": 1, "EE+CH": 0, FAM: 1, WAIVE: 1, unknown: 1 },
+      current: { carrier: "BlueCross", wcCarrier: "Hartford", wcAnnualPremium: 61000, medicalPlans: [{ name: "PPO", carrier: null, rateEe: 500, rateEeSp: null, rateEeCh: null, rateFam: 1500 }] },
+    });
+  });
+
+  // Catches: a database that does not give a basis (not yet migrated), or one this build cannot read, taking the whole comparison down with it.
+  it("is null when the database gives none or one that cannot be read, and the comparison still loads", async () => {
+    rpc.mockResolvedValue({ data: { ...answer, basis: null }, error: null });
+    expect((await getQuoteComparison("f1", "o1")).basis).toBeNull();
+    rpc.mockResolvedValue({ data: answer, error: null });
+    expect((await getQuoteComparison("f1", "o1")).basis).toBeNull();
+    rpc.mockResolvedValue({ data: { ...answer, basis: { ...rawBasis, employees: "five" } }, error: null });
+    const c = await getQuoteComparison("f1", "o1");
+    expect(c.basis).toBeNull();
+    expect(c.columns.length).toBeGreaterThan(0);
   });
 });

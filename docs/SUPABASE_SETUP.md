@@ -305,7 +305,7 @@ only rejects a localhost or non-https Site URL.
    **The first platform admin.** Someone has to approve the firms that sign up at `/firms/new`. Sign up at `/login` with that
    person's email and confirm it, then run the `--grant-admin` command above and have them sign in again: they see
    the firms waiting at `/advisor/firms`. From then on every platform admin gets an email when a firm signs up (kind `firm_waiting`,
-   with a link to that page), and the person who signed a firm up gets one when it is approved or refused (kind `firm_decision`, with
+   with a link to that page), and when a PEO asks to be listed on `/peos` (kind `peo_request`, with a link to `/advisor/peo-requests`; a reply goes to the PEO), and the person who signed a firm up gets one when it is approved or refused (kind `firm_decision`, with
    a link to their firm's address on the app's domain and the support address). Both need `EMAIL_FROM`, the admins' also `APP_BASE_URL`, the founder's also
    `APP_BASE_URL` and `SUPPORT_EMAIL`; with a setting missing they wait on the Outbox page and go out once it is set. With no platform
    admin the admins' email has nobody to go to and is retried, then marked dead: grant the first admin before the first firm signs up.

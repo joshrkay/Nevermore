@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
+import type { ComparisonBasis } from "@/lib/annualTotal";
 import type { ComparedQuote, ComparisonNote, NewComparisonNote, QuoteComparison as Comparison } from "@/lib/quoteComparisonApi";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -17,6 +18,7 @@ const quote = (over: Partial<ComparedQuote> = {}): ComparedQuote => ({
 const comparison = (over: Partial<Comparison> = {}): Comparison => ({
   line: "peo",
   canAdd: true,
+  basis: null,
   columns: [
     { quoteRequestId: 1, peoName: "Insperity", status: "quoted", quote: quote() },
     { quoteRequestId: 2, peoName: "TriNet", status: "sent", quote: null },
@@ -255,7 +257,7 @@ describe("the comparison's frame", () => {
     const table = screen.getByRole("table", { name: "Quotes side by side" });
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Cost area", "Insperity", "TriNet"]);
     expect(within(table).getAllByRole("rowheader").map((h) => h.textContent)).toEqual([
-      "Status", "Expires", "Administrative fee", "One-off fees", "Workers' comp", "Unemployment tax", "Medical",
+      "Status", "Expires", "Administrative fee", "One-off fees", "Workers' comp", "Unemployment tax", "Medical", "Annual total", "How it is worked out",
     ]);
   });
 });
@@ -276,7 +278,7 @@ describe("a workers' comp search's comparison (ADR 0029)", () => {
   // Catches: carriers compared on a PEO's rows (an administrative fee, unemployment and medical nobody quoted, all "Not quoted") with the premium shown nowhere.
   it("has the rows of a workers' comp quote, in its own order, and none a PEO alone quotes", () => {
     draw(carriers());
-    expect(rowHeaders()).toEqual(["Status", "Expires", "Annual premium", "Workers' comp", "Experience modification", "Minimum premium", "One-off fees"]);
+    expect(rowHeaders()).toEqual(["Status", "Expires", "Annual premium", "Workers' comp", "Experience modification", "Minimum premium", "One-off fees", "Annual total", "How it is worked out"]);
   });
 
   // Catches: a premium drawn without dollars, a 0 minimum premium drawn as Not quoted (D-721), or a carrier that has not quoted drawn blank.
@@ -305,5 +307,70 @@ describe("a workers' comp search's comparison (ADR 0029)", () => {
   it("says quotes appear once the opportunity is sent to a carrier", () => {
     draw(comparison({ line: "workers_comp", columns: [] }));
     expect(screen.getByText("No quotes to compare yet. Quotes appear here once the opportunity is sent to a carrier.")).toBeInTheDocument();
+  });
+});
+
+// The annual total and the current costs (N-3.1's second and third criteria, D-778 built). The arithmetic is annualTotal.test.ts's; this holds how it is drawn.
+const basis = (over: Partial<ComparisonBasis> = {}): ComparisonBasis => ({
+  certifiedAt: "2026-11-20T10:00:00Z", employees: 40, contractors: 0, payroll: 2_000_000, withoutSalary: 0,
+  byClass: [{ state: "OR", classCode: "8810", employees: 40, payroll: 2_000_000 }],
+  tiers: { EE: 20, "EE+SP": 5, "EE+CH": 5, FAM: 2, WAIVE: 8, unknown: 0 },
+  current: { carrier: null, medicalPlans: [], wcCarrier: "Hartford", wcAnnualPremium: 61_000 },
+  ...over,
+});
+
+const NO_CURRENT = { carrier: null, medicalPlans: [], wcCarrier: null, wcAnnualPremium: null };
+
+describe("the annual total", () => {
+  // Catches: a total drawn as $0 for a quote with nothing to work out, or no row for it at all.
+  it("is a row of its own: each quote's total, Not worked out when nothing can be, and No quote yet for a PEO that has not quoted", () => {
+    draw(comparison({ basis: basis({ current: NO_CURRENT }), columns: [
+      { quoteRequestId: 1, peoName: "Insperity", status: "quoted", quote: quote({ adminFee: 85, adminFeeBasis: "per_employee_per_month" }) },
+      { quoteRequestId: 2, peoName: "Justworks", status: "quoted", quote: quote({ adminFee: null, adminFeeBasis: null }) },
+      { quoteRequestId: 3, peoName: "TriNet", status: "sent", quote: null },
+    ] }));
+    const row = cells("Annual total").map((c) => c.textContent);
+    expect(row[0]).toBe("$40,800.00Counts: Administrative fee");
+    expect(row[1]).toBe("Not worked out");
+    expect(row[2]).toBe("No quote yet");
+  });
+
+  // Catches: a total read as complete when an area the quote gives could not be counted.
+  it("says in its own cell what it counts and what it does not", () => {
+    draw(comparison({ basis: basis({ current: NO_CURRENT }), columns: [{ quoteRequestId: 1, peoName: "Insperity", status: "quoted",
+      quote: quote({ adminFee: 85, adminFeeBasis: "per_employee_per_month", unemployment: [{ state: "OR", charge: "peo_rate", rate: 2.4 }] }) }] }));
+    const cell = cells("Annual total")[0];
+    expect(cell.textContent).toContain("Counts: Administrative fee");
+    expect(cell.textContent).toContain("Not counted: Unemployment tax");
+  });
+
+  // Catches: a total worked out from answers the prospect has not certified.
+  it("waits for the intake to be certified", () => {
+    draw(comparison({ basis: null }));
+    expect(cells("Annual total").map((c) => c.textContent)).toEqual(["Waiting for the intake to be certified", "No quote yet"]);
+  });
+
+  // Catches: a total with no way to check it.
+  it("shows the arithmetic behind each figure", async () => {
+    draw(comparison({ basis: basis({ current: NO_CURRENT }), columns: [{ quoteRequestId: 1, peoName: "Insperity", status: "quoted", quote: quote({ adminFee: 85, adminFeeBasis: "per_employee_per_month" }) }] }));
+    await userEvent.click(within(cells("How it is worked out")[0]).getByText("Show the arithmetic"));
+    expect(screen.getByText(/\$85.00 × 40 employees × 12 months = \$40,800.00/)).toBeInTheDocument();
+  });
+});
+
+describe("the current costs column", () => {
+  // Catches: a current column that is first in name only, or shown when the intake gives no current cost.
+  it("is the first column, with the premium the intake gives and a dash where it gives nothing", () => {
+    draw(comparison({ basis: basis() }));
+    const table = screen.getByRole("table", { name: "Quotes side by side" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Cost area", "Current costsFrom the certified intake", "Insperity", "TriNet"]);
+    expect(cells("Workers' comp").map((c) => c.textContent)).toEqual(["$61,000.00 a year", "Not quoted", "Not quoted"]);
+    expect(cells("Administrative fee")[0].textContent).toBe("—");
+    expect(cells("Annual total")[0].textContent).toContain("$61,000.00");
+  });
+
+  it("is not there when the intake holds no current cost, or before it is certified", () => {
+    draw(comparison({ basis: basis({ current: { carrier: null, medicalPlans: [], wcCarrier: null, wcAnnualPremium: null } }) }));
+    expect(within(screen.getByRole("table", { name: "Quotes side by side" })).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Cost area", "Insperity", "TriNet"]);
   });
 });

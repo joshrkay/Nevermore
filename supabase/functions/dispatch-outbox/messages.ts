@@ -8,7 +8,7 @@
 // flattened to one line (a request's message keeps its line breaks), capped, and HTML-escaped before it
 // reaches a message.
 
-export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert" | "lead_from_link" | "firm_waiting" | "firm_decision" | "market_request" | "market_answer" | "daily_summary" | "mailbox_reminder";
+export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert" | "lead_from_link" | "firm_waiting" | "firm_decision" | "market_request" | "market_answer" | "daily_summary" | "mailbox_reminder" | "peo_request";
 
 /** The kinds sent to the prospect's own address; the database's public.outbox_kind_reaches_prospect agrees. */
 export const PROSPECT_KINDS: readonly OutboxKind[] = ["prospect_confirmation", "information_request", "draft_expiry_reminder"];
@@ -97,6 +97,17 @@ export interface FirmWaiting {
   /** The address the firm asked for, as the database holds it (lower case). */
   address: string;
   signedUpByEmail: string;
+}
+
+/** A PEO asked to be listed on the public /peos page (public.queue_peo_request_email). It names no firm and no recipient: the platform admins are looked up when it is sent. */
+export interface PeoRequestNotice {
+  name: string;
+  /** Where the person is reached, as the form took it. An admin's reply goes here. */
+  email: string;
+  peoName: string;
+  role: string | null;
+  /** What they wrote, on one line and at most 500 characters. */
+  message: string | null;
 }
 
 /** The notice to the person who signed a firm up that an admin approved or refused it (public.queue_firm_decision_email). */
@@ -296,6 +307,15 @@ export function parseFirmWaiting(raw: unknown): FirmWaiting | null {
   const address = p && oneLine(p.address, 100);
   const signedUpByEmail = p && asEmail(p.signed_up_by_email);
   return firmName && address && signedUpByEmail ? { firmName, address, signedUpByEmail } : null;
+}
+
+/** The PEO request's fields, or null without a name, an address to answer and the PEO's name. Only these are ever read. */
+export function parsePeoRequest(raw: unknown): PeoRequestNotice | null {
+  const p = asObject(raw);
+  const name = p && oneLine(p.name, 120);
+  const email = p && asEmail(p.email);
+  const peoName = p && oneLine(p.peo_name, 120);
+  return name && email && peoName ? { name, email, peoName, role: oneLine(p.role, 120), message: oneLine(p.message, 500) } : null;
 }
 
 /** The decision notice's fields, or null without the address to send to, the firm's name and address, and which way it went. Only these are ever read. */
@@ -806,6 +826,26 @@ export function renderMarketRequest(n: MarketRequestNotice, ctx: { peosUrl: stri
     `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
 <table style="border-collapse:collapse;margin:0 0 20px;">${details.map(([l, v]) => row(l, v)).join("")}</table>
 ${button(ctx.peosUrl, "Open the PEOs page")}
+${small(footnote)}`,
+  );
+  return { subject, text, html };
+}
+
+/** The email to every platform admin when a PEO asks to be listed: who, from which PEO, what they wrote, and a link to the list of requests. Replying goes to the PEO. */
+export function renderPeoRequest(n: PeoRequestNotice, ctx: { requestsUrl: string }): RenderedEmail {
+  const headline = `${n.name} from ${n.peoName} asked to be listed.`;
+  const subject = `${n.peoName} asked to be listed`;
+  const details: [string, string][] = [["Name", n.name], ["PEO", n.peoName], ["Email", n.email]];
+  if (n.role) details.push(["Role", n.role]);
+  if (n.message) details.push(["Message", n.message]);
+  const footnote = "Reply to this email to write to them. Opening the page needs your admin sign-in.";
+  const text = [headline, "", ...details.map(([label, value]) => `${label}: ${value}`), "", "All requests:", ctx.requestsUrl, "", footnote, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+<table style="border-collapse:collapse;margin:0 0 20px;">${details.map(([l, v]) => row(l, v)).join("")}</table>
+${button(ctx.requestsUrl, "Open the PEO requests")}
 ${small(footnote)}`,
   );
   return { subject, text, html };
