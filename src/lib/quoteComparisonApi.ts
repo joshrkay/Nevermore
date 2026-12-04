@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { lineOf, QUOTE_LINE_AREAS, type QuoteArea, type QuoteLine } from "@/data/lines";
 import type { QuoteAdminFeeBasis, QuoteKind } from "@/data/quoteRequests";
 import { OpportunityError } from "@/lib/opportunityPageApi";
+import type { ComparisonBasis } from "@/lib/annualTotal";
 
 // The comparison of an opportunity's quotes and the notes on it (N-3.1, N-3.2, slice 7.7; 20261125110000_quote_comparison.sql). One read, `opportunity_quote_comparison`,
 // answers one column for each PEO (or, on a workers' comp search, each carrier: ADR 0029) with its current quote; a cost area a quote leaves out is null, never an
@@ -54,6 +55,8 @@ export interface QuoteComparison {
   /** What the opportunity is a search for: a PEO search when the answer names no line (a database that has no lines yet). */
   line: QuoteLine;
   canAdd: boolean;
+  /** What the annual total is worked out from: the intake's certification in force, summed. null before the intake is certified, and from a database that does not give it. */
+  basis: ComparisonBasis | null;
   columns: ComparisonColumn[];
   notes: ComparisonNote[];
 }
@@ -71,7 +74,36 @@ const quoteShape = z.object({
   // Missing in an answer from a database that has no lines yet: read as left out.
   annual_premium: z.number().nullish(), experience_mod: z.number().nullish(), minimum_premium: z.number().nullish(),
 });
+const count = z.number().int().nonnegative();
+const rate = z.number().nullable();
+const basisShape = z.object({
+  certified_at: z.string(), employees: count, contractors: count, payroll: z.number(), without_salary: count,
+  by_class: z.array(z.object({ state: z.string(), class_code: z.string(), employees: count, payroll: z.number() })),
+  tiers: z.object({ EE: count, "EE+SP": count, "EE+CH": count, FAM: count, WAIVE: count, unknown: count }),
+  current: z.object({
+    carrier: text, wc_carrier: text, wc_annual_premium: z.number().nullable(),
+    medical_plans: z.array(z.object({ name: z.string(), carrier: text, rate_ee: rate, rate_ee_sp: rate, rate_ee_ch: rate, rate_fam: rate })),
+  }),
+});
+
+/** The basis as the screen holds it, or null when the database gave none or gave one this build cannot read: a comparison without a total is still a comparison. */
+function readBasis(raw: unknown): ComparisonBasis | null {
+  const parsed = basisShape.safeParse(raw);
+  if (!parsed.success) return null;
+  const b = parsed.data;
+  return {
+    certifiedAt: b.certified_at, employees: b.employees, contractors: b.contractors, payroll: b.payroll, withoutSalary: b.without_salary,
+    byClass: b.by_class.map((c) => ({ state: c.state as string, classCode: c.class_code as string, employees: c.employees as number, payroll: c.payroll as number })),
+    tiers: b.tiers as ComparisonBasis["tiers"],
+    current: {
+      carrier: b.current.carrier, wcCarrier: b.current.wc_carrier, wcAnnualPremium: b.current.wc_annual_premium,
+      medicalPlans: b.current.medical_plans.map((m) => ({ name: m.name as string, carrier: m.carrier, rateEe: m.rate_ee, rateEeSp: m.rate_ee_sp, rateEeCh: m.rate_ee_ch, rateFam: m.rate_fam })),
+    },
+  };
+}
+
 const answerShape = z.object({
+  basis: z.unknown().optional(),
   line: z.string().nullish(),
   can_add: z.boolean(),
   columns: z.array(z.object({ quote_request_id: z.number().int(), peo_name: z.string(), status: z.string(), quote: quoteShape.nullable() })),
@@ -110,6 +142,7 @@ export async function getQuoteComparison(firmId: string, opportunityId: string):
   return {
     line: lineOf(a.line),
     canAdd: a.can_add,
+    basis: readBasis(a.basis),
     columns: a.columns.map((c) => ({
       quoteRequestId: c.quote_request_id, peoName: c.peo_name, status: c.status,
       quote: c.quote && {

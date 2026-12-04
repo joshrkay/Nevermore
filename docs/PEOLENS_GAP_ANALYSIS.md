@@ -16,7 +16,7 @@
 - An earlier informal comparison in this session said Nevermore had no extraction of returned PEO proposals. That was
   wrong: N-2.3 is built (`supabase/functions/read-quote-document`, slice 7.6, wired into Record a quote in slice 7.9).
   This document replaces that comparison.
-- A second error was found while drafting N-3.6 and is fixed here: the comparison does **not** yet compute an annual
+- A second error was found while drafting N-3.6 and is fixed here (the total is built since: D-2450 to D-2458): the comparison did **not** yet compute an annual
   total or show current costs. N-3.1's second and third criteria were deferred (D-778 in `docs/BROKER_CRM_BUILD.md`);
   the built comparison shows each quote's figures by cost area only.
 
@@ -52,7 +52,7 @@ Status values: **Built** (the log says so and the code exists), **Specced** (a s
 | Statuses, with declines and their reasons | Acknowledged, question open, quoted, declined; a decline keeps a reason from a list | N-1.2, N-1.4 | Built |
 | Reads replies | A reply is read and a meaning suggested; a question becomes an information request | N-1.1, N-1.3 | Built |
 | Extracts documents: censuses, invoices, loss runs | Census, loss runs and invoices or renewal letters are read into proposals the prospect confirms; a returned quote document is read too | K-2.x, K-3.3, K-4.1, N-2.3 | Built (K-4.1 is read from the intake's Benefits tab and its tests; I did not open the extraction itself) |
-| Normalized comparison | One column per PEO, rows per cost area, "Not quoted" never zero, estimate and firm offer kept apart. **No annual total and no current-cost column yet** (D-778: they need the intake's payroll and current costs read into a column) | N-2.1, N-3.1 | Partly built: the per-area rows are; the total and the current-cost column are not |
+| Normalized comparison | One column per PEO, rows per cost area, "Not quoted" never zero, estimate and firm offer kept apart. An annual total with its arithmetic, and a current-cost column when the intake holds one (D-2450 to D-2458; unemployment tax at the PEO's own rate is named as not counted) | N-2.1, N-3.1 | Built |
 | Notes on the comparison | Internal or for-the-client notes on a figure or a PEO | N-3.2 | Built |
 | **Multi-year projections** | Not even a one-year total yet (see the row above) | none | **Not in the backlog** |
 | **Client-ready comparison PDF** | The comparison is on screen for the broker only. N-3.3 specifies a PDF for the prospect | N-3.3 | Specced |
@@ -165,7 +165,7 @@ no work, only keeping.
 |---|---|---|
 | Split N-3.3 into a broker-only comparison PDF and the employer's view; build the PDF with P-3.1 first | Slice 5 or 6 | no new size |
 | Move P-3.1 from slice 7 to just after the comparison PDF | Slice 6 | none |
-| Build the rest of N-3.1 first: the annual total and the current-cost column (D-778, K-4.1) | Before N-3.6 | M |
+| Build the rest of N-3.1 first: the annual total and the current-cost column (D-778, K-4.1) | Done (D-2450 to D-2458); N-3.6 is next | M |
 | Add N-3.6, projections (gated on QP-D10; draft in `docs/N-3.6_PROJECTIONS_DRAFT.md`) | After N-3.1's total | M |
 | Add N-2.5, compare quotes I already hold (gated on the broker interviews) | After N-3.1 | M |
 | Add "board summary" to the comparison PDF's scope, if brokers ask for it | N-3.3 | S |

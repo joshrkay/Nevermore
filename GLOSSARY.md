@@ -298,6 +298,12 @@ _Avoid_: quote comparison table, bid sheet, side-by-side
 A broker's note on a **Comparison**, kept with the opportunity: about the whole comparison, one PEO's column, or one cost area of it, marked **internal** or **for the client**. Written through one function, by anyone who may see the account, never on an archived account or in a closing firm's read-only days; never edited or deleted. Showing a note marked for the client to the prospect is N-3.3, not built.
 _Avoid_: quote note (a **Quote request note** is the record of a call or an email with a PEO), comment
 
+**Annual total** (code: `annualTotal`, `QuoteComparison`; N-3.1, D-2450 to D-2458):
+What a quote costs the employer in a year, worked out from the intake's **certification** in force and the quote, with the arithmetic in words. It counts only the cost areas that can be worked out, says which it counts and which it does not, and is never 0 for a quote that gives nothing to work out. Not a price the PEO has committed to.
+
+**Current costs** (code: `currentCosts`; N-3.1, K-4.1, D-2457):
+What the employer pays now, as the certified intake gives it: the workers' comp annual premium and the medical plan's current rates for the census's coverage tiers. The first column of the **Comparison**, shown only when the intake holds one.
+
 **Needs advisor action**:
 A submission an advisor has marked because someone on the team has to act on it, with an optional note saying what. It shows on the queue, which can list only these, until an advisor clears it, and stays through pipeline stage changes. It belongs to the whole submission, where an advisor follow-up belongs to one field, and the prospect never sees it.
 _Avoid_: flag, flagged, follow-up flag

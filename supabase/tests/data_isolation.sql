@@ -287,6 +287,7 @@
 \i supabase/migrations/20261210090000_peo_requests.sql
 \i supabase/migrations/20261210100000_firm_signup_source.sql
 \i supabase/migrations/20261210110000_peo_request_alert.sql
+\i supabase/migrations/20261210120000_comparison_basis.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1633,6 +1634,7 @@ INSERT INTO callable VALUES
                                                                      'SELECT public.admin_register_census_template(0, ''x.xlsx'', 1, NULL)', 'recording an upload of a PEO template workbook, before its scan'),
   ('is_clean_census_template_file(p_name text)', 'signed_in', NULL, 'the storage policy on peo-templates: whether a file is a clean template''s; names no one'),
   ('clean_template_workbook_path(p_peo_id bigint, p_template_id bigint)', 'signed_in', NULL, 'where a clean PEO template workbook''s file is, to read it; a PEO''s blank form, names no one');
+-- N-3.1 (20261210120000_comparison_basis.sql): quote_comparison_basis is executable by no API role (supabase/tests/comparison_basis.sql), so it is not privileged and has no entry.
 -- CRM-S3.3b (20261117100000_queue_query.sql): the queue's query.
 INSERT INTO callable VALUES
   ('queue_list_submissions(p_filters jsonb, p_sort text, p_direction text, p_page integer, p_search text, p_time_zone text)', 'advisor',

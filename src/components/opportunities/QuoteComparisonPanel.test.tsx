@@ -23,6 +23,7 @@ const { OpportunityError } = await import("@/lib/opportunityPageApi");
 const loaded: Comparison = {
   line: "peo",
   canAdd: true,
+  basis: null,
   columns: [{ quoteRequestId: 1, peoName: "Insperity", status: "sent", quote: null }],
   notes: [],
 };
