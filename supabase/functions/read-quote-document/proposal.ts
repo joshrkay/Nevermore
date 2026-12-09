@@ -127,3 +127,14 @@ export function shapeQuoteProposal(args: unknown, sections: readonly string[]): 
   });
   return { draft, sources };
 }
+
+/** What the model says a document is (ADR 0030): whether it holds a quote, and the PEO it names. Null for what it did not say. */
+export interface DocumentAbout {
+  isQuote: boolean | null;
+  peoName: string | null;
+}
+
+export function shapeAbout(args: unknown): DocumentAbout {
+  const value = isObject(args) && isObject(args.about) && isObject(args.about.value) ? args.about.value : {};
+  return { isQuote: typeof value.is_quote === "boolean" ? value.is_quote : null, peoName: text(value.peo_name, 200) };
+}

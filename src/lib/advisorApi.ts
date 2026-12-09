@@ -15,6 +15,7 @@ import { parsePeoCatalog } from "@/data/peoProfiles";
 import type { ProfilePart, ProfileSource } from "@/data/peoProfiles";
 import { parseCertifiedExtraAnswers, parseExtraAnswers, type ExtraAnswers, type ExtraQuestionRef } from "@/data/extraAnswers";
 import type { QuoteAdminFeeBasis, QuoteKind, QuoteNoteKind, QuoteTier } from "@/data/quoteRequests";
+import type { QuoteConflict } from "@/data/quoteConflicts";
 import {
   isPipelineStatus,
   manuscriptStoragePath,
@@ -739,6 +740,48 @@ export async function readQuoteDocument(quoteId: number): Promise<QuoteDocumentR
   }
   const d = data as { status: QuoteDocumentReading["status"]; message?: string; proposal: { draft: Partial<QuoteOffer>; sources: QuoteDocumentReading["sources"] } };
   return { status: d.status, message: d.message ?? null, draft: d.proposal.draft, sources: d.proposal.sources };
+}
+
+/**
+ * How reading one of several files went: `extracted` when it was read into the quote, else why not (as QuoteDocumentReading's statuses), or what the file is instead:
+ * `not_a_quote` (a form, a letter, a census), `another_peo` (a quote that names another PEO, `peoNamed`). Neither is put in the quote (ADR 0030).
+ */
+export interface QuoteFileOutcome {
+  attachmentId: number;
+  fileName: string;
+  status: "extracted" | "too_large" | "encrypted" | "unreadable" | "unsupported" | "failed" | "no_data" | "not_a_quote" | "another_peo";
+  peoNamed?: string;
+}
+
+/** What reading several files of one quote request together came to (ADR 0030): one draft, where the files disagree (left out of the draft), and how each file went. */
+export interface QuoteDocumentsReading extends QuoteDocumentReading {
+  conflicts: QuoteConflict[];
+  files: QuoteFileOutcome[];
+}
+
+/** The most files read together: each is one call of the day's AI budget. read-quote-document's MAX_FILES. */
+export const MAX_QUOTE_FILES_READ = 5;
+
+/**
+ * Asks read-quote-document to read several stored files of one quote request's own emails as one quote (ADR 0030): a PEO that sends its proposal, rate sheet and workers'
+ * comp schedule as separate files. Each file spends one call of the day's AI budget. Nothing is saved; a figure two files give differently is left out of the draft and said
+ * in `conflicts`, so the broker chooses.
+ */
+export async function readQuoteDocuments(quoteRequestId: number, attachmentIds: readonly number[]): Promise<QuoteDocumentsReading> {
+  const { data, error } = await supabase.functions.invoke("read-quote-document", { body: { quote_request_id: quoteRequestId, attachment_ids: attachmentIds } });
+  if (error) {
+    const { reason } = await functionErrorReply(error as { context?: unknown });
+    throw new AdvisorApiError(reason ?? "Couldn't read the files. Try again.");
+  }
+  const d = data as {
+    status: QuoteDocumentReading["status"]; message?: string;
+    proposal: { draft: Partial<QuoteOffer>; sources: QuoteDocumentReading["sources"]; conflicts?: QuoteConflict[] };
+    files?: { attachment_id: number; file_name: string; status: QuoteFileOutcome["status"]; peo_named?: string }[];
+  };
+  return {
+    status: d.status, message: d.message ?? null, draft: d.proposal.draft, sources: d.proposal.sources, conflicts: d.proposal.conflicts ?? [],
+    files: (d.files ?? []).map((f) => ({ attachmentId: f.attachment_id, fileName: f.file_name, status: f.status, ...(f.peo_named ? { peoNamed: f.peo_named } : {}) })),
+  };
 }
 
 /** The statuses an agent records on a PEO that has the packet and has not quoted or declined (N-1.2, CRM-Q3.1). */

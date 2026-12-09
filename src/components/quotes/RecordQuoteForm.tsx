@@ -5,7 +5,8 @@ import { QuoteLinesField, type LineColumn } from "@/components/quotes/QuoteLines
 import { DID_NOT_GO_THROUGH, failureWords, SaveFailed, useOfflineSave, useSaveFailure } from "@/components/workspace/form";
 import { QUOTE_EXPERIENCE_MOD_MAX, QUOTE_LINE_AREAS, QUOTE_PREMIUM_MAX, type QuoteArea, type QuoteLine } from "@/data/lines";
 import { QUOTE_ADMIN_FEE_BASES, QUOTE_KINDS, QUOTE_KIND_LABELS, QUOTE_NOTE_MAX, QUOTE_TIERS, type QuoteTier, type QuoteAdminFeeBasis, type QuoteKind } from "@/data/quoteRequests";
-import { attachQuoteDocument, recordQuote, uploadQuoteDocument, type QuoteFigure, type QuoteOffer, type QuoteRequestRow } from "@/lib/advisorApi";
+import { describeQuoteConflict, notReadWords, type QuoteConflict } from "@/data/quoteConflicts";
+import { attachQuoteDocument, recordQuote, uploadQuoteDocument, type QuoteFigure, type QuoteFileOutcome, type QuoteOffer, type QuoteRequestRow } from "@/lib/advisorApi";
 
 const inputClass = "w-full bg-muted border border-border rounded-md px-3 py-2 text-sm";
 const FEE_BASIS_LABELS: Record<QuoteAdminFeeBasis, string> = { per_employee_per_month: "Per employee per month ($)", percent_of_payroll: "Percent of payroll (%)" };
@@ -35,7 +36,7 @@ const asLines = (lines: readonly object[] | null | undefined): Lines => (lines ?
  * The form that records what a PEO or a carrier quoted (CRM-Q3.3, screen 12). Nothing is saved until the agent saves. It asks for what a quote of the
  * opportunity's line holds and nothing else (ADR 0029, QUOTE_LINE_AREAS): the database refuses a quote that holds another line's areas.
  */
-export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sources, onRecorded, onCancel }: {
+export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sources, conflicts = [], notRead = [], initialMailFile, onRecorded, onCancel }: {
   request: QuoteRequestRow;
   /** What the opportunity is a search for: a PEO search unless said. */
   line?: QuoteLine;
@@ -45,6 +46,12 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
   initial?: Partial<QuoteOffer>;
   /** Where each figure of `initial` was read, as the reader says it ("Page 2"): a figure in `initial` is marked Suggested, with this beside it (D-790). */
   sources?: Partial<Record<QuoteFigure, string>>;
+  /** Where the files read together disagree (ADR 0030): each figure is left empty and both values are said, so the broker types the right one. */
+  conflicts?: readonly QuoteConflict[];
+  /** The files of a reading that could not be read, and why. */
+  notRead?: readonly QuoteFileOutcome[];
+  /** The file from the emails to name as the quote's document, chosen at the start: the first file a reading read. */
+  initialMailFile?: number;
   onRecorded: () => void;
   onCancel: () => void;
 }) {
@@ -80,7 +87,7 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
   const figure = (typed: string) => (typed.trim() !== "" ? Number(typed) : null);
   const [note, setNote] = useState(initial?.note ?? "");
   const [file, setFile] = useState<File | null>(null);
-  const [mailFile, setMailFile] = useState("");
+  const [mailFile, setMailFile] = useState(initialMailFile !== undefined && mailFiles.some((f) => f.id === initialMailFile) ? String(initialMailFile) : "");
   const [missing, setMissing] = useState(false);
   const [saving, setSaving] = useState(false);
   const failure = useSaveFailure("The quote wasn't recorded. Check your connection and try again. What you typed is still here.");
@@ -142,6 +149,19 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
         void offlineSave.guard(save)();
       }}
     >
+      {conflicts.length > 0 && (
+        <section aria-labelledby={`${id}-conflicts`} className="rounded-md border border-border bg-muted/50 p-2 space-y-1">
+          <h3 id={`${id}-conflicts`} className="text-xs font-semibold">The files disagree</h3>
+          <p className="text-xs text-muted-foreground">Nothing is filled in for these. Check the files and type the right figure.</p>
+          <ul className="list-disc pl-4 text-xs">{conflicts.map((c, i) => <li key={i}>{describeQuoteConflict(c)}</li>)}</ul>
+        </section>
+      )}
+      {notRead.length > 0 && (
+        <section aria-labelledby={`${id}-not-read`} className="rounded-md border border-border p-2 space-y-1">
+          <h3 id={`${id}-not-read`} className="text-xs font-semibold">Files not read</h3>
+          <ul className="list-disc pl-4 text-xs">{notRead.map((f) => <li key={f.attachmentId}>{notReadWords(f)}</li>)}</ul>
+        </section>
+      )}
       <label htmlFor={`${id}-kind`} className="block text-xs text-muted-foreground">Estimate or firm offer</label>
       <select id={`${id}-kind`} value={kind} onChange={(e) => setKind(e.target.value as QuoteKind | "")} aria-describedby={kindMark.describedBy} className={inputClass}>
         <option value="">Choose one</option>

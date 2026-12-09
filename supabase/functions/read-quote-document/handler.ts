@@ -1,7 +1,8 @@
 // The request handler for read-quote-document (story N-2.3), with everything it touches passed in. index.ts wires in Deno, the real Supabase client and the file reader
 // (document-extract/read.ts, which needs Deno-only imports); the tests wire in fakes. No remote imports, so it runs under Deno and Vitest alike.
 //
-// Reads the document a quote names (the mail attachment of quotes.document_attachment_id, D-730) and proposes its figures in the shape record_quote takes. It is only a
+// Reads the document a quote names (the mail attachment of quotes.document_attachment_id, D-730), or several files of one quote request's mail read together as one quote
+// (ADR 0030), and proposes its figures in the shape record_quote takes. It is only a
 // proposal: nothing is stored here, and nothing becomes the quote until the broker confirms through record_quote. Everything runs as the calling agent, so row security
 // decides whether they may see the quote and the stored file.
 
@@ -14,7 +15,9 @@ import { aiError, type AiErrorReply } from "../_shared/ai/errors.ts";
 import { callModel, failureLogLine, failureResponse, unexpectedErrorLine, type ModelDeps, type ModelFailureKind } from "../_shared/ai/model.ts";
 import { selectAdapter } from "../_shared/ai/providers.ts";
 import { PROPOSE_TOOL, SYSTEM_PROMPT } from "./prompt.ts";
-import { shapeQuoteProposal, type QuoteProposal } from "./proposal.ts";
+import { mergeQuoteProposals, type FileReading } from "./merge.ts";
+import { namesSamePeo } from "./peoName.ts";
+import { shapeAbout, shapeQuoteProposal, type DocumentAbout, type QuoteProposal } from "./proposal.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -90,54 +93,143 @@ async function handle(req: Request, deps: QuoteReadDeps, requestId: string): Pro
       ? aiError("bad_request", { status: 413, message: `The request body must be at most ${MAX_REQUEST_BYTES} bytes.` })
       : aiError("bad_request", { message: "The request body must be JSON." }));
   }
-  const quoteId = isObject(body.value) ? body.value.quote_id : undefined;
-  if (typeof quoteId !== "number" || !Number.isSafeInteger(quoteId) || quoteId < 1) return refuse(aiError("bad_request", { message: "quote_id is required" }));
+  // Which files: the one document a quote names (`quote_id`), or up to five files of one quote request's own mail read together as one quote (`quote_request_id` and
+  // `attachment_ids`, ADR 0030).
+  const which = await chooseFiles(body.value, supabase);
+  if (!which.ok) return reply(which.body, which.status);
+  const files = which.files;
 
-  const { data: quote } = await supabase.from("quotes").select("id, document_attachment_id").eq("id", quoteId).maybeSingle();
-  if (!quote) return refuse(aiError("not_found"));
-  if (quote.document_attachment_id === null) return reply({ error: "This quote has no document to read.", code: "no_document" }, 422);
-  const { data: file } = await supabase.from("quote_request_message_attachments").select("id, file_name, status, storage_bucket, storage_path, size_bytes").eq("id", Number(quote?.document_attachment_id)).maybeSingle();
-  if (!file || file.status !== "stored" || typeof file.storage_bucket !== "string" || typeof file.storage_path !== "string") {
-    return reply({ error: "The quote's document can't be read: it was not kept, or is still being checked.", code: "not_readable" }, 409);
-  }
-  if (Number(file.size_bytes ?? 0) > MAX_EXTRACT_BYTES) return reply({ status: "too_large", proposal: { draft: {}, sources: {} } }, 200);
-  // With no model set up nothing is proposed, and nothing else changes: the file is not even fetched.
+  // With no model set up nothing is proposed, and nothing else changes: no file is even fetched.
   const chosen = selectAdapter(deps.env, PROPOSE_TOOL, { maxTokens: 4096 });
-  let proposal: QuoteProposal = { draft: {}, sources: {} };
   if (!chosen.ok) {
     deps.logError(`AI_CONFIG_MISSING: ${chosen.problem}`);
-    return reply({ status: "unavailable", proposal }, 200);
+    return reply({ status: "unavailable", proposal: emptyProposal(which.several), ...(which.several ? { files: [] } : {}) }, 200);
   }
-  const { data: blob } = await supabase.storage.from(file.storage_bucket).download(file.storage_path);
-  const bytes = new Uint8Array(await blob!.arrayBuffer());
-  let failed: ModelFailureKind | null = null;
-  const ask: AskModel = async (sections: TextSection[]) => {
-    // The one budget every AI call shares: the caller's quota, their address's, and the daily ceiling for everyone.
-    const budget = await checkAiBudget({ headers: req.headers, env: deps.env, user: supabase, createAdmin: (key) => deps.createClient(supabaseUrl, key), log: deps.logError });
-    if (!budget.allowed) throw refusalError(budget);
-    const result = await callModel(chosen.adapter, { system: SYSTEM_PROMPT, user: `<quote_document>\n${buildPromptText(sections.map((x) => ({ ...x, text: x.text.replace(FENCE_TAG, "[tag removed]") })))}\n</quote_document>` }, { fetch: deps.fetch, sleep: deps.sleep, now: deps.now, timeoutMs: 30_000 });
-    if (result.ok) {
-      proposal = shapeQuoteProposal(result.args, sections.map((s) => s.label));
-    } else {
-      // Fixed fields only: a provider's response can echo the document's text.
-      deps.logError(failureLogLine({ requestId, provider: chosen.adapter.name, result }));
-      failed = result.kind;
+
+  const readings: FileReading[] = [];
+  const outcomes: { attachment_id: number; file_name: string; status: string; message?: string; peo_named?: string }[] = [];
+  for (const file of files) {
+    const name = String(file.file_name);
+    if (Number(file.size_bytes ?? 0) > MAX_EXTRACT_BYTES) {
+      outcomes.push({ attachment_id: Number(file.id), file_name: name, status: "too_large" });
+      continue;
     }
-    return [];
+    const { data: blob } = await supabase.storage.from(String(file.storage_bucket)).download(String(file.storage_path));
+    const bytes = new Uint8Array(await blob!.arrayBuffer());
+    let proposal: QuoteProposal = { draft: {}, sources: {} };
+    let about: DocumentAbout = { isQuote: null, peoName: null };
+    let failed: ModelFailureKind | null = null;
+    const ask: AskModel = async (sections: TextSection[]) => {
+      // The one budget every AI call shares: the caller's quota, their address's, and the daily ceiling for everyone. Each file read is one call.
+      const budget = await checkAiBudget({ headers: req.headers, env: deps.env, user: supabase, createAdmin: (key) => deps.createClient(supabaseUrl, key), log: deps.logError });
+      if (!budget.allowed) throw refusalError(budget);
+      const result = await callModel(chosen.adapter, { system: SYSTEM_PROMPT, user: `<quote_document>\n${buildPromptText(sections.map((x) => ({ ...x, text: x.text.replace(FENCE_TAG, "[tag removed]") })))}\n</quote_document>` }, { fetch: deps.fetch, sleep: deps.sleep, now: deps.now, timeoutMs: 30_000 });
+      if (result.ok) {
+        proposal = shapeQuoteProposal(result.args, sections.map((s) => s.label));
+        about = shapeAbout(result.args);
+      } else {
+        // Fixed fields only: a provider's response can echo the document's text.
+        deps.logError(failureLogLine({ requestId, provider: chosen.adapter.name, result }));
+        failed = result.kind;
+      }
+      return [];
+    };
+    let outcome: Outcome;
+    try {
+      outcome = await deps.readDocument(bytes, name, ask);
+    } catch (e) {
+      // A budget refusal is not the document's fault: say when to come back.
+      const later = retryLater(e);
+      if (later) return refuse(aiError(later.code, { status: later.status, message: later.message }));
+      throw e;
+    }
+    if (failed) {
+      const f = failureResponse(failed);
+      return refuse(aiError(f.code, { status: f.status, message: f.message }));
+    }
+    // Of several files, one that is not a quote, or is another PEO's, is said and kept out of this quote: its figures are not this PEO's (ADR 0030).
+    if (which.several && outcome.status === "extracted" && about.isQuote === false) {
+      outcomes.push({ attachment_id: Number(file.id), file_name: name, status: "not_a_quote" });
+      continue;
+    }
+    if (which.several && outcome.status === "extracted" && about.peoName !== null && !namesSamePeo(about.peoName, which.peoName)) {
+      outcomes.push({ attachment_id: Number(file.id), file_name: name, status: "another_peo", peo_named: about.peoName });
+      continue;
+    }
+    outcomes.push({ attachment_id: Number(file.id), file_name: name, status: outcome.status, ...(outcome.message ? { message: outcome.message } : {}) });
+    if (outcome.status === "extracted") readings.push({ file: name, proposal });
+  }
+
+  const merged = mergeQuoteProposals(readings, { nameFiles: which.several });
+  const found = Object.keys(merged.draft).length > 0 || merged.conflicts.length > 0;
+  if (!which.several) {
+    // One document, answered as it always was: its proposal, or why it could not be read.
+    const only = outcomes[0];
+    const proposal = { draft: merged.draft, sources: merged.sources };
+    if (only.status === "extracted") return reply({ status: found ? "proposed" : "nothing_found", proposal }, 200);
+    return reply({ status: only.status, ...(only.message ? { message: only.message } : {}), proposal }, 200);
+  }
+  return reply({ status: found ? "proposed" : "nothing_found", proposal: merged, files: outcomes }, 200);
+}
+
+const emptyProposal = (several: boolean) => (several ? { draft: {}, sources: {}, conflicts: [] } : { draft: {}, sources: {} });
+
+/** At most this many files are read together: each is one call of the AI budget and up to 30 seconds of the model's time. */
+export const MAX_FILES = 5;
+
+const FILE_COLUMNS = "id, message_id, file_name, status, storage_bucket, storage_path, size_bytes";
+
+const positiveId = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+
+type Chosen = { ok: true; files: Row[]; several: boolean; peoName: string } | { ok: false; status: number; body: Record<string, unknown> };
+
+/**
+ * The files to read, every one checked before any is downloaded: shown to the caller (row security), on the named quote request's own mail (never another PEO's or held
+ * mail), and stored, which is scanned clean.
+ */
+async function chooseFiles(body: unknown, supabase: QuoteReadClient): Promise<Chosen> {
+  const bad = (message: string): Chosen => {
+    const e = aiError("bad_request", { message });
+    return { ok: false, status: e.status, body: { error: e.message, code: e.code } };
   };
-  let outcome: Outcome;
-  try {
-    outcome = await deps.readDocument(bytes, String(file.file_name), ask);
-  } catch (e) {
-    // A budget refusal is not the document's fault: say when to come back.
-    const later = retryLater(e);
-    if (later) return refuse(aiError(later.code, { status: later.status, message: later.message }));
-    throw e;
+  const notReadable: Chosen = { ok: false, status: 409, body: { error: "A file can't be read: it was not kept, or is still being checked.", code: "not_readable" } };
+  const isReadable = (file: Row | null) => !!file && file.status === "stored" && typeof file.storage_bucket === "string" && typeof file.storage_path === "string";
+  if (!isObject(body)) return bad("quote_id is required");
+
+  if (body.quote_request_id !== undefined || body.attachment_ids !== undefined) {
+    const quoteRequestId = body.quote_request_id;
+    const ids = body.attachment_ids;
+    if (!positiveId(quoteRequestId)) return bad("quote_request_id must be a positive whole number");
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_FILES || !ids.every(positiveId) || new Set(ids).size !== ids.length) {
+      return bad(`attachment_ids must name between 1 and ${MAX_FILES} different files`);
+    }
+    const { data: request } = await supabase.from("quote_requests").select("id, peo_name").eq("id", quoteRequestId).maybeSingle();
+    if (!request) {
+      const e = aiError("not_found");
+      return { ok: false, status: e.status, body: { error: e.message, code: e.code } };
+    }
+    const files: Row[] = [];
+    for (const id of ids) {
+      const { data: file } = await supabase.from("quote_request_message_attachments").select(FILE_COLUMNS).eq("id", id).maybeSingle();
+      const { data: message } = file ? await supabase.from("quote_request_messages").select("id, quote_request_id").eq("id", Number(file.message_id)).maybeSingle() : { data: null };
+      if (!file || !message || Number(message.quote_request_id) !== quoteRequestId) {
+        return { ok: false, status: 422, body: { error: "A file isn't on this quote request's own emails.", code: "not_on_this_quote_request" } };
+      }
+      files.push(file);
+    }
+    if (!files.every(isReadable)) return notReadable;
+    return { ok: true, files, several: true, peoName: String(request.peo_name ?? "") };
   }
-  if (failed) {
-    const f = failureResponse(failed);
-    return refuse(aiError(f.code, { status: f.status, message: f.message }));
+
+  const quoteId = body.quote_id;
+  if (!positiveId(quoteId)) return bad("quote_id is required");
+  const { data: quote } = await supabase.from("quotes").select("id, document_attachment_id").eq("id", quoteId).maybeSingle();
+  if (!quote) {
+    const e = aiError("not_found");
+    return { ok: false, status: e.status, body: { error: e.message, code: e.code } };
   }
-  if (outcome.status === "extracted") return reply({ status: Object.keys(proposal.draft).length > 0 ? "proposed" : "nothing_found", proposal }, 200);
-  return reply({ status: outcome.status, ...(outcome.message ? { message: outcome.message } : {}), proposal }, 200);
+  if (quote.document_attachment_id === null) return { ok: false, status: 422, body: { error: "This quote has no document to read.", code: "no_document" } };
+  const { data: file } = await supabase.from("quote_request_message_attachments").select(FILE_COLUMNS).eq("id", Number(quote.document_attachment_id)).maybeSingle();
+  if (!isReadable(file)) return { ok: false, status: 409, body: { error: "The quote's document can't be read: it was not kept, or is still being checked.", code: "not_readable" } };
+  return { ok: true, files: [file!], several: false, peoName: "" };
 }

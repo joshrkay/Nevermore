@@ -14,6 +14,7 @@ import { OpportunityDetailsPanel } from "@/components/opportunities/OpportunityD
 import { IntakePanel } from "@/components/opportunities/IntakePanel";
 import { QuotesPanel } from "@/components/opportunities/QuotesPanel";
 import { QuoteComparisonPanel } from "@/components/opportunities/QuoteComparisonPanel";
+import { ReadQuoteFiles } from "@/components/opportunities/ReadQuoteFiles";
 import { AccountEmails } from "@/components/conversations/AccountEmails";
 import EmailAContact from "@/components/conversations/EmailAContact";
 import { emailChoices } from "@/components/conversations/emailChoices";
@@ -165,6 +166,8 @@ const OpportunityPage = () => {
               <div className="flex flex-wrap items-start gap-2">
                 <ChoosePeos line={lineOf(opportunity.line)} alreadySent={sentToPeos(page.quotes)} needs={needs} onChoose={() => setChoosingPeos(true)} returnTo={`/opportunities/${opportunity.id}`} onSent={closed} />
                 {!isClosed && page.quotes.some((q) => q.sentOn !== null) && <SendToAnotherPeo opportunityId={opportunity.id} line={lineOf(opportunity.line)} />}
+                {/* Every open PEO's quote read from the files on its emails (ADR 0030): a PEO search only, as Read the document is (the reader fills a PEO's quote). Recording one refreshes the comparison. */}
+                {!isClosed && lineOf(opportunity.line) === "peo" && needs.detail && <ReadQuoteFiles detail={needs.detail} onRecorded={closed} />}
               </div>
             ) : undefined} closeReasons={Object.fromEntries(Object.entries(outcome.data?.quotes ?? {}).map(([k, v]) => [k, v.closeReason]))} />}
           {firmId && page.quotes.length > 0 && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined} />}
