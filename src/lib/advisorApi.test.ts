@@ -109,6 +109,7 @@ const {
   loadQuotes,
   uploadQuoteDocument,
   readQuoteDocument,
+  readQuoteDocuments,
   recordActivity,
   fetchOwnedFirms,
   listMyFirms,
@@ -719,6 +720,27 @@ describe("quote requests", () => {
     expect(invoke).toHaveBeenLastCalledWith("read-quote-document", { body: { quote_id: 3 } });
     invoke.mockResolvedValueOnce({ data: null, error: { context: new Response(JSON.stringify({ error: "This quote has no document to read.", code: "no_document" }), { status: 422 }) } });
     await expect(readQuoteDocument(3)).rejects.toThrow("This quote has no document to read.");
+  });
+
+  // ADR 0030. Break caught: several files asked of the wrong quote request, the files or the disagreements dropped, or a refusal shown as a generic failure.
+  it("asks read-quote-document to read several files of one quote request together and returns one draft, where the files disagree, and how each file went", async () => {
+    const conflicts = [{ figure: "startOn", line: null, values: [{ value: { startOn: "2027-01-01" }, source: "a.pdf, Page 1" }, { value: { startOn: "2027-02-01" }, source: "b.pdf, Page 1" }] }];
+    const files = [{ attachment_id: 61, file_name: "a.pdf", status: "extracted" }, { attachment_id: 62, file_name: "b.pdf", status: "encrypted" }, { attachment_id: 63, file_name: "c.pdf", status: "another_peo", peo_named: "Insperity" }];
+    invoke.mockResolvedValueOnce({
+      data: { status: "proposed", proposal: { draft: { adminFee: 85, adminFeeBasis: "per_employee_per_month" }, sources: { adminFee: "a.pdf, Page 1" }, conflicts }, files, request_id: "r1" },
+      error: null,
+    });
+    await expect(readQuoteDocuments(7, [61, 62])).resolves.toEqual({
+      status: "proposed",
+      message: null,
+      draft: { adminFee: 85, adminFeeBasis: "per_employee_per_month" },
+      sources: { adminFee: "a.pdf, Page 1" },
+      conflicts,
+      files: [{ attachmentId: 61, fileName: "a.pdf", status: "extracted" }, { attachmentId: 62, fileName: "b.pdf", status: "encrypted" }, { attachmentId: 63, fileName: "c.pdf", status: "another_peo", peoNamed: "Insperity" }],
+    });
+    expect(invoke).toHaveBeenLastCalledWith("read-quote-document", { body: { quote_request_id: 7, attachment_ids: [61, 62] } });
+    invoke.mockResolvedValueOnce({ data: null, error: { context: new Response(JSON.stringify({ error: "A file isn't on this quote request's own emails.", code: "not_on_this_quote_request" }), { status: 422 }) } });
+    await expect(readQuoteDocuments(7, [61])).rejects.toThrow("A file isn't on this quote request's own emails.");
   });
 
   // N-2.3. Break caught: a draft whose keys or line shapes recordQuote does not take, so confirming a proposal loses or renames a figure.

@@ -2447,3 +2447,31 @@ describe("OpportunityPage: Send to another PEO (CRM-Q3.4)", () => {
     expect(screen.queryByRole("link", { name: "Send to another PEO" })).toBeNull();
   });
 });
+
+describe("OpportunityPage: Read quote files (ADR 0030)", () => {
+  const withFiles = () => certified({
+    quoteRequests: [{ id: 1, peo_name: "TriNet", status: "sent", session_id: "i1" }],
+    quoteRequestMessages: [{ id: 11, quote_request_id: 1 }],
+    quoteRequestMailAttachments: [{ id: 61, message_id: 11, file_name: "trinet proposal.pdf", status: "stored" }],
+  });
+
+  // Catches: no way from the opportunity to read its PEOs' quote files, so each PEO's quote must be opened and read one by one.
+  it("offers Read quote files on the quotes panel when a PEO's emails hold a stored file", async () => {
+    advisor.loadSubmission.mockResolvedValue(withFiles());
+    client.getOpportunityPage.mockResolvedValue(page({ quotes: [quote(1)] }));
+    renderPage();
+    const panel = await screen.findByRole("region", { name: /^Quotes/ });
+    expect(await within(panel).findByRole("button", { name: "Read quote files" })).toBeInTheDocument();
+  });
+
+  // Catches: the reader offered where it fills the wrong form (a carrier's quote, ADR 0029) or where no quote can be recorded (a won or lost opportunity closes its quote requests).
+  it.each([[{ line: "workers_comp" }], [{ stage: "won" }]])("is not offered on %j", async (o) => {
+    advisor.loadSubmission.mockResolvedValue(withFiles());
+    client.getOpportunityPage.mockResolvedValue(page({ quotes: [quote(1)] }, o as never));
+    renderPage();
+    const panel = await screen.findByRole("region", { name: /^Quotes/ });
+    await waitFor(() => expect(advisor.loadSubmission).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(panel).queryByRole("button", { name: "Read quote files" })).toBeNull();
+  });
+});

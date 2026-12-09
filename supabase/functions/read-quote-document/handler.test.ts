@@ -34,6 +34,10 @@ interface Setup {
   budget?: Record<string, boolean>;
   quote?: Record<string, unknown> | null;
   file?: Record<string, unknown> | null;
+  /** For a read of several files: the attachments by id, the messages they sit on by id, and whether the quote request is shown (row security). */
+  files?: Record<number, Record<string, unknown>>;
+  messages?: Record<number, Record<string, unknown>>;
+  quoteRequest?: Record<string, unknown> | null;
 }
 
 const setup = (opts: Setup = {}) => {
@@ -56,11 +60,17 @@ const setup = (opts: Setup = {}) => {
     },
     from: (table) => ({
       select: () => ({
-        eq: () => ({
+        eq: (_column: string, value: number) => ({
           maybeSingle: async () => ({
             data: table === "quotes"
               ? (opts.quote === undefined ? { id: 7, document_attachment_id: 51 } : opts.quote)
-              : (opts.file === undefined ? { id: 51, file_name: "quote.pdf", status: "stored", storage_bucket: "peo-mail", storage_path: "intake/9/51-quote.pdf", size_bytes: 1000 } : opts.file),
+              : table === "quote_requests"
+              ? (opts.quoteRequest === undefined ? { id: value, peo_name: "TriNet" } : opts.quoteRequest)
+              : table === "quote_request_messages"
+              ? (opts.messages?.[value] ?? null)
+              : opts.files
+              ? (opts.files[value] ?? null)
+              : (opts.file === undefined ? { id: 51, message_id: 90, file_name: "quote.pdf", status: "stored", storage_bucket: "peo-mail", storage_path: "intake/9/51-quote.pdf", size_bytes: 1000 } : opts.file),
             error: null,
           }),
         }),
@@ -301,5 +311,187 @@ describe("read-quote-document: only a proposal", () => {
     await handleReadQuoteDocument(post({ quote_id: 7 }), t.deps);
     expect(t.steps.filter((s) => /^(anon|service)-key:/.test(s)).map((s) => s.split(":")[1])).toEqual(["consume_ai_quota", "consume_ip_quota", "consume_global_ai_budget"]);
     expect(t.logs.join("\n")).not.toContain("Pinnacle");
+  });
+});
+
+// ---------- One quote from several files (ADR 0030) ----------
+
+const QUOTE_REQUEST = 12;
+const stored = (id: number, name: string, extra: Record<string, unknown> = {}) =>
+  ({ id, message_id: 90 + id, file_name: name, status: "stored", storage_bucket: "peo-mail", storage_path: `intake/9/${id}-${name}`, size_bytes: 1000, ...extra });
+const onThread = (ids: number[], quoteRequestId = QUOTE_REQUEST) => Object.fromEntries(ids.map((id) => [90 + id, { id: 90 + id, quote_request_id: quoteRequestId }]));
+// Each file is read as one page whose words name the file, so a test can see which reading came from which file.
+const readsOnePage: Reader = async (_bytes, name, ask) => {
+  await ask([{ label: "Page 1", text: `${SECRET} (${name})` }]);
+  return { status: "extracted", candidates: [] };
+};
+const several = (ids: number[]) => post({ quote_request_id: QUOTE_REQUEST, attachment_ids: ids });
+
+describe("read-quote-document: several files of one PEO's quote", () => {
+  it("reads each file on its own and answers one proposal, each figure naming the file and page it came from, with each file's outcome", async () => {
+    const t = setup({
+      files: { 61: stored(61, "proposal.pdf"), 62: stored(62, "medical rates.pdf") },
+      messages: onThread([61, 62]),
+      reader: readsOnePage,
+      responses: [
+        anthropicReply({ admin_fee: { value: { amount: 85, basis: "per_employee_per_month" }, source: 1 } }),
+        anthropicReply({ medical: { value: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }], source: 1 } }),
+      ],
+    });
+    const { status, body } = await read(await handleReadQuoteDocument(several([61, 62]), t.deps));
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      status: "proposed",
+      proposal: {
+        draft: { adminFee: 85, adminFeeBasis: "per_employee_per_month", medical: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }] },
+        sources: { adminFee: "proposal.pdf, Page 1", medical: "medical rates.pdf, Page 1" },
+        conflicts: [],
+      },
+      files: [
+        { attachment_id: 61, file_name: "proposal.pdf", status: "extracted" },
+        { attachment_id: 62, file_name: "medical rates.pdf", status: "extracted" },
+      ],
+    });
+    expect(t.steps).toContain("download:peo-mail/intake/9/61-proposal.pdf");
+    expect(t.steps).toContain("download:peo-mail/intake/9/62-medical rates.pdf");
+  });
+
+  it("spends one call of the budget for each file read, each before its own model call", async () => {
+    const t = setup({
+      files: { 61: stored(61, "a.pdf"), 62: stored(62, "b.pdf") },
+      messages: onThread([61, 62]),
+      reader: readsOnePage,
+      responses: [anthropicReply({}), anthropicReply({})],
+    });
+    await handleReadQuoteDocument(several([61, 62]), t.deps);
+    const budget = ["anon-key:consume_ai_quota", "service-key:consume_ip_quota", "service-key:consume_global_ai_budget", "model"];
+    expect(t.steps.filter((s) => s.includes("consume_") || s === "model")).toEqual([...budget, ...budget]);
+  });
+
+  it("says where files disagree and proposes neither value", async () => {
+    const t = setup({
+      files: { 61: stored(61, "a.pdf"), 62: stored(62, "b.pdf") },
+      messages: onThread([61, 62]),
+      reader: readsOnePage,
+      responses: [anthropicReply({ start_on: { value: "2027-01-01", source: 1 } }), anthropicReply({ start_on: { value: "2027-02-01", source: 1 } })],
+    });
+    const { body } = await read(await handleReadQuoteDocument(several([61, 62]), t.deps));
+    expect(body.status).toBe("proposed");
+    expect(body.proposal.draft).toEqual({});
+    expect(body.proposal.conflicts).toEqual([
+      { figure: "startOn", line: null, values: [{ value: { startOn: "2027-01-01" }, source: "a.pdf, Page 1" }, { value: { startOn: "2027-02-01" }, source: "b.pdf, Page 1" }] },
+    ]);
+  });
+
+  it("proposes from the files it could read and says which it could not, never downloading one that is too large", async () => {
+    const t = setup({
+      files: { 61: stored(61, "a.pdf"), 62: stored(62, "locked.pdf"), 63: stored(63, "huge.pdf", { size_bytes: 10 * 1024 * 1024 + 1 }) },
+      messages: onThread([61, 62, 63]),
+      reader: async (bytes, name, ask) => (name === "locked.pdf" ? { status: "encrypted" } : readsOnePage(bytes, name, ask)),
+      responses: [anthropicReply({ start_on: { value: "2027-01-01", source: 1 } })],
+    });
+    const { body } = await read(await handleReadQuoteDocument(several([61, 62, 63]), t.deps));
+    expect(body.status).toBe("proposed");
+    expect(body.proposal.draft).toEqual({ startOn: "2027-01-01" });
+    expect(body.proposal.sources).toEqual({ startOn: "a.pdf, Page 1" });
+    expect(body.files).toEqual([
+      { attachment_id: 61, file_name: "a.pdf", status: "extracted" },
+      { attachment_id: 62, file_name: "locked.pdf", status: "encrypted" },
+      { attachment_id: 63, file_name: "huge.pdf", status: "too_large" },
+    ]);
+    expect(t.steps.some((s) => s.includes("huge.pdf"))).toBe(false);
+  });
+
+  it("says nothing_found when no file gave a figure", async () => {
+    const t = setup({
+      files: { 61: stored(61, "a.pdf"), 62: stored(62, "b.pdf") },
+      messages: onThread([61, 62]),
+      reader: async () => ({ status: "encrypted" }),
+    });
+    const { body } = await read(await handleReadQuoteDocument(several([61, 62]), t.deps));
+    expect(body).toMatchObject({ status: "nothing_found", proposal: { draft: {}, sources: {}, conflicts: [] } });
+    expect(t.fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("refuses (400) a request that names no file, more than five, the same file twice or ids that are not positive whole numbers, reading nothing", async () => {
+    const t = setup();
+    for (const bad of [
+      { quote_request_id: QUOTE_REQUEST },
+      { quote_request_id: QUOTE_REQUEST, attachment_ids: [] },
+      { quote_request_id: QUOTE_REQUEST, attachment_ids: [1, 2, 3, 4, 5, 6] },
+      { quote_request_id: QUOTE_REQUEST, attachment_ids: [61, 61] },
+      { quote_request_id: QUOTE_REQUEST, attachment_ids: [61, "62"] },
+      { quote_request_id: QUOTE_REQUEST, attachment_ids: [0] },
+      { quote_request_id: "12", attachment_ids: [61] },
+      { quote_request_id: QUOTE_REQUEST, attachment_ids: 61 },
+    ]) {
+      const r = await read(await handleReadQuoteDocument(post(bad), t.deps));
+      expect(r.status, JSON.stringify(bad)).toBe(400);
+      expect(r.body.code).toBe("bad_request");
+    }
+    expect(t.readDocument).not.toHaveBeenCalled();
+  });
+
+  it("answers not found for a quote request row security does not show, reading nothing", async () => {
+    const t = setup({ quoteRequest: null, files: { 61: stored(61, "a.pdf") }, messages: onThread([61]) });
+    const { status, body } = await read(await handleReadQuoteDocument(several([61]), t.deps));
+    expect(status).toBe(404);
+    expect(body.code).toBe("not_found");
+    expect(t.steps).toEqual([]);
+  });
+
+  it("refuses (422) a file that is not on this quote request's own mail (another PEO's, or none at all), before anything is downloaded", async () => {
+    for (const files of [
+      { files: { 61: stored(61, "a.pdf"), 62: stored(62, "other peo.pdf") }, messages: { ...onThread([61]), ...onThread([62], 99) } },
+      { files: { 61: stored(61, "a.pdf") }, messages: onThread([61]) },
+    ]) {
+      const t = setup({ ...files, reader: readsOnePage });
+      const { status, body } = await read(await handleReadQuoteDocument(several([61, 62]), t.deps));
+      expect(status).toBe(422);
+      expect(body.code).toBe("not_on_this_quote_request");
+      expect(t.steps).toEqual([]);
+      expect(t.readDocument).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses (409) when any named file is not stored (pending, blocked, not kept), before anything is downloaded", async () => {
+    const t = setup({ files: { 61: stored(61, "a.pdf"), 62: stored(62, "b.pdf", { status: "pending" }) }, messages: onThread([61, 62]) });
+    const { status, body } = await read(await handleReadQuoteDocument(several([61, 62]), t.deps));
+    expect(status).toBe(409);
+    expect(body.code).toBe("not_readable");
+    expect(t.steps).toEqual([]);
+  });
+});
+
+describe("read-quote-document: what each of several files is", () => {
+  it("leaves out of the quote a file the model says is not a quote, and one that names another PEO, saying which and why", async () => {
+    const t = setup({
+      files: { 61: stored(61, "proposal.pdf"), 62: stored(62, "w9.pdf"), 63: stored(63, "insperity.pdf"), 64: stored(64, "rates.pdf") },
+      messages: onThread([61, 62, 63, 64]),
+      reader: readsOnePage,
+      responses: [
+        anthropicReply({ about: { value: { is_quote: true, peo_name: "TriNet HR III, Inc." }, source: 1 }, admin_fee: { value: { amount: 85, basis: "per_employee_per_month" }, source: 1 } }),
+        anthropicReply({ about: { value: { is_quote: false, peo_name: null }, source: 1 }, start_on: { value: "2030-01-01", source: 1 } }),
+        anthropicReply({ about: { value: { is_quote: true, peo_name: "Insperity" }, source: 1 }, admin_fee: { value: { amount: 120, basis: "per_employee_per_month" }, source: 1 } }),
+        anthropicReply({ medical: { value: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }], source: 1 } }),
+      ],
+    });
+    const { body } = await read(await handleReadQuoteDocument(several([61, 62, 63, 64]), t.deps));
+    expect(body.proposal.draft).toEqual({ adminFee: 85, adminFeeBasis: "per_employee_per_month", medical: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }] });
+    expect(body.proposal.conflicts).toEqual([]);
+    expect(body.files).toEqual([
+      { attachment_id: 61, file_name: "proposal.pdf", status: "extracted" },
+      { attachment_id: 62, file_name: "w9.pdf", status: "not_a_quote" },
+      { attachment_id: 63, file_name: "insperity.pdf", status: "another_peo", peo_named: "Insperity" },
+      { attachment_id: 64, file_name: "rates.pdf", status: "extracted" },
+    ]);
+  });
+
+  it("asks the model what the document is: whether it is a quote and the PEO it names", async () => {
+    const t = setup({ files: { 61: stored(61, "a.pdf") }, messages: onThread([61]), reader: readsOnePage, responses: [anthropicReply({})] });
+    await handleReadQuoteDocument(several([61]), t.deps);
+    const sent = JSON.parse(String(t.fetchFn.mock.calls[0][1]?.body));
+    expect(Object.keys(sent.tools[0].input_schema.properties)).toContain("about");
+    expect(sent.system).toContain("is_quote");
   });
 });

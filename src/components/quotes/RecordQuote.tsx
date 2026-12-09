@@ -2,13 +2,54 @@ import { useState } from "react";
 import { RecordQuoteForm } from "@/components/quotes/RecordQuoteForm";
 import { failureWords } from "@/components/workspace/form";
 import type { QuoteLine } from "@/data/lines";
-import { readQuoteDocument, type QuoteDocumentReading, type QuoteRequestRow } from "@/lib/advisorApi";
+import { MAX_QUOTE_FILES_READ, readQuoteDocument, readQuoteDocuments, type QuoteDocumentReading, type QuoteDocumentsReading, type QuoteRequestRow } from "@/lib/advisorApi";
 
 /** What is said when the reading proposed nothing: the form stays as it was and the broker can still record the quote by hand (D-791). */
 const NOT_PROPOSED: Record<string, string> = {
   nothing_found: "Nothing could be read from this document, so nothing is suggested. You can still record the quote by hand.",
   unavailable: "Reading documents is not set up, so nothing is suggested. You can still record the quote by hand.",
 };
+
+const NOT_PROPOSED_SEVERAL: Record<string, string> = {
+  nothing_found: "Nothing could be read from these files, so nothing is suggested. You can still record the quote by hand.",
+  unavailable: "Reading documents is not set up, so nothing is suggested. You can still record the quote by hand.",
+};
+
+/**
+ * Which of this quote request's stored files to read as one quote (ADR 0030): a PEO can send its proposal, rate sheet and workers' comp schedule separately. Every file is
+ * ticked when there are no more than may be read together; otherwise the broker ticks up to that many. Each file read is one call of the day's AI budget.
+ */
+function ChooseFiles({ mailFiles, onRead, onCancel }: {
+  mailFiles: readonly { id: number; file_name: string }[];
+  onRead: (ids: number[]) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [ticked, setTicked] = useState<number[]>(mailFiles.length <= MAX_QUOTE_FILES_READ ? mailFiles.map((f) => f.id) : []);
+  const [busy, setBusy] = useState(false);
+  const full = ticked.length >= MAX_QUOTE_FILES_READ;
+  return (
+    <fieldset aria-label="Files to read as one quote" className="basis-full w-full max-w-xl space-y-2 border border-border rounded-md p-3 text-sm">
+      <legend className="text-xs text-muted-foreground px-1">Files to read as one quote</legend>
+      <p className="text-xs text-muted-foreground">Tick the files that make up this quote, up to {MAX_QUOTE_FILES_READ}. Each file read uses one of today's document readings.</p>
+      {mailFiles.map((f) => {
+        const on = ticked.includes(f.id);
+        return (
+          <label key={f.id} className="flex items-center gap-2 min-h-11">
+            <input type="checkbox" checked={on} disabled={busy || (!on && full)}
+              onChange={() => setTicked((t) => (on ? t.filter((x) => x !== f.id) : [...t, f.id]))} />
+            <span className="break-words">{f.file_name}</span>
+          </label>
+        );
+      })}
+      <div className="flex gap-2">
+        <button type="button" disabled={busy || ticked.length === 0}
+          onClick={async () => { setBusy(true); try { await onRead(mailFiles.map((f) => f.id).filter((id) => ticked.includes(id))); } finally { setBusy(false); } }}
+          className="min-h-11 px-4 rounded-md bg-primary text-primary-foreground font-medium disabled:opacity-50">Read these files</button>
+        <button type="button" disabled={busy} onClick={onCancel} className="min-h-11 px-4 rounded-md border border-border">Cancel</button>
+      </div>
+    </fieldset>
+  );
+}
 
 /**
  * Record the quote (CRM-Q3.3): the button, and the form that records what a PEO quoted. Where the current quote names a document (`documentOf` is that quote's id), "Read the
@@ -23,11 +64,43 @@ export function RecordQuote({ request, line = "peo", mailFiles, documentOf, onRe
   onRecorded: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [reading, setReading] = useState<QuoteDocumentReading | null>(null);
+  const [reading, setReading] = useState<QuoteDocumentReading | QuoteDocumentsReading | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [words, setWords] = useState<string | null>(null);
   const close = () => { setOpen(false); setReading(null); };
-  if (open) return <RecordQuoteForm request={request} line={line} mailFiles={mailFiles} initial={reading?.draft} sources={reading?.sources} onRecorded={() => { close(); onRecorded(); }} onCancel={close} />;
+  if (open) {
+    const several = reading && "files" in reading ? reading : null;
+    return (
+      <RecordQuoteForm request={request} line={line} mailFiles={mailFiles} initial={reading?.draft} sources={reading?.sources}
+        conflicts={several?.conflicts} notRead={several?.files.filter((f) => f.status !== "extracted")}
+        initialMailFile={several?.files.find((f) => f.status === "extracted")?.attachmentId}
+        onRecorded={() => { close(); onRecorded(); }} onCancel={close} />
+    );
+  }
+  if (choosing) {
+    return (
+      <ChooseFiles mailFiles={mailFiles} onCancel={() => setChoosing(false)}
+        onRead={async (ids) => {
+          setWords(null);
+          let result: QuoteDocumentsReading;
+          try {
+            result = await readQuoteDocuments(request.id, ids);
+          } catch (err) {
+            setWords(failureWords(err, "The files could not be read. Try again."));
+            setChoosing(false);
+            return;
+          }
+          setChoosing(false);
+          if (result.status !== "proposed") {
+            setWords(NOT_PROPOSED_SEVERAL[result.status] ?? result.message ?? "The files could not be read.");
+            return;
+          }
+          setReading(result);
+          setOpen(true);
+        }} />
+    );
+  }
   const read = async () => {
     setWords(null);
     setBusy(true);
@@ -52,6 +125,7 @@ export function RecordQuote({ request, line = "peo", mailFiles, documentOf, onRe
       <button type="button" onClick={() => setOpen(true)} className="min-h-11 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium">Record the quote</button>
       {/* The reader proposes a PEO's figures and knows no other line's (N-2.3): it is offered on a PEO's quote only, never as a button that fills the wrong form. */}
       {documentOf !== undefined && line === "peo" && <button type="button" disabled={busy} onClick={() => void read()} className="min-h-11 px-4 rounded-md border border-border text-sm font-medium">Read the document</button>}
+      {line === "peo" && mailFiles.length > 0 && <button type="button" onClick={() => { setWords(null); setChoosing(true); }} className="min-h-11 px-4 rounded-md border border-border text-sm font-medium">Read files from the emails</button>}
       {words && <p role="status" className="basis-full text-sm text-muted-foreground">{words}</p>}
     </>
   );

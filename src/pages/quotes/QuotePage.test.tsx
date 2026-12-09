@@ -25,7 +25,7 @@ const peoRegistrations = { loadRegisteredElsewhere: vi.fn() };
 vi.mock("@/lib/peoRegistrationsApi", async () => ({ ...(await vi.importActual<object>("@/lib/peoRegistrationsApi")), ...peoRegistrations }));
 const outcomes = { getOpportunityOutcome: vi.fn() };
 vi.mock("@/lib/opportunityPageApi", async () => ({ ...(await vi.importActual<object>("@/lib/opportunityPageApi")), ...outcomes }));
-const advisor = { openQuoteRequestThread: vi.fn(), mailAttachmentUrl: vi.fn(), moveMessageOffThread: vi.fn(), recordActivity: vi.fn(), loadSubmission: vi.fn(), updateQuoteRequest: vi.fn(), setQuoteRequestStatus: vi.fn(), decideReplySuggestion: vi.fn(), fetchMyMailbox: vi.fn(), loadQuotes: vi.fn(), attachQuoteDocument: vi.fn(), uploadQuoteDocument: vi.fn(), askAboutQuestion: vi.fn(), recordQuote: vi.fn(), readQuoteDocument: vi.fn() };
+const advisor = { openQuoteRequestThread: vi.fn(), mailAttachmentUrl: vi.fn(), moveMessageOffThread: vi.fn(), recordActivity: vi.fn(), loadSubmission: vi.fn(), updateQuoteRequest: vi.fn(), setQuoteRequestStatus: vi.fn(), decideReplySuggestion: vi.fn(), fetchMyMailbox: vi.fn(), loadQuotes: vi.fn(), attachQuoteDocument: vi.fn(), uploadQuoteDocument: vi.fn(), askAboutQuestion: vi.fn(), recordQuote: vi.fn(), readQuoteDocument: vi.fn(), readQuoteDocuments: vi.fn() };
 vi.mock("@/lib/advisorApi", async () => ({ ...(await vi.importActual<object>("@/lib/advisorApi")), ...advisor }));
 // What "Still needs" reads, as the submission's and the opportunity's pages read it: the submission (its last certified version) and the PEOs' requirement profiles.
 let peoCatalogRows: unknown = [];
@@ -1234,5 +1234,94 @@ describe("QuotePage: Read the document, then save (slice 7.9, D-794)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Record the quote" }));
     expect(screen.getByLabelText("Admin fee")).toHaveValue(null);
     expect(screen.queryByText(/Suggested/)).not.toBeInTheDocument();
+  });
+});
+
+describe("QuotePage: reading several files as one quote (ADR 0030)", () => {
+  const file = (id: number, name: string, over: Record<string, unknown> = {}) =>
+    ({ id, message_id: 1, file_name: name, size_bytes: 1000, status: "stored", not_kept_reason: null, scan_signature: null, storage_path: `s1/1/${id}-${name}`, ...over });
+  const withFiles = (files: Record<string, unknown>[], status = "sent") => {
+    quotes.getQuotePage.mockResolvedValue(quotePage({
+      request: { status },
+      detail: threadOf({ quoteRequestMessages: [message({ id: 1 }), message({ id: 2, quote_request_id: 8 })], quoteRequestMailAttachments: files }),
+    }));
+    advisor.loadQuotes.mockResolvedValue([]);
+    renderPage();
+  };
+  const reading = (over: Record<string, unknown> = {}) => ({
+    status: "proposed", message: null,
+    draft: { adminFee: 85, adminFeeBasis: "per_employee_per_month", medical: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }] },
+    sources: { adminFee: "proposal.pdf, Page 1", medical: "rates.pdf, Page 3" },
+    conflicts: [{ figure: "startOn", line: null, values: [{ value: { startOn: "2027-01-01" }, source: "proposal.pdf, Page 1" }, { value: { startOn: "2027-02-01" }, source: "rates.pdf, Page 1" }] }],
+    files: [
+      { attachmentId: 61, fileName: "proposal.pdf", status: "extracted" },
+      { attachmentId: 62, fileName: "rates.pdf", status: "extracted" },
+      { attachmentId: 64, fileName: "locked.pdf", status: "encrypted" },
+    ],
+    ...over,
+  });
+
+  // Catches: offering a blocked file or another PEO's file to read, or reading on page load (each file spends AI budget).
+  it("offers this quote request's own stored files, all ticked, and reads nothing until asked", async () => {
+    withFiles([file(61, "proposal.pdf"), file(62, "rates.pdf"), file(63, "infected.pdf", { status: "blocked", storage_path: null }), file(65, "other peo.pdf", { message_id: 2 })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Read files from the emails" }));
+    const chooser = screen.getByRole("group", { name: "Files to read as one quote" });
+    const boxes = within(chooser).getAllByRole("checkbox");
+    expect(boxes.map((b) => b.getAttribute("aria-label") ?? (b.closest("label")?.textContent ?? ""))).toEqual(["proposal.pdf", "rates.pdf"]);
+    for (const b of boxes) expect(b).toBeChecked();
+    expect(advisor.readQuoteDocuments).not.toHaveBeenCalled();
+  });
+
+  // Catches: the ticked files not the ones read, or a reading that does not open the form with each figure marked with its file and page, the disagreements said, and the files that could not be read named.
+  it("reads the ticked files together and opens the form filled, naming the file of each figure, what the files disagree on, and what could not be read", async () => {
+    withFiles([file(61, "proposal.pdf"), file(62, "rates.pdf"), file(64, "locked.pdf")]);
+    advisor.readQuoteDocuments.mockResolvedValue(reading());
+    await userEvent.click(await screen.findByRole("button", { name: "Read files from the emails" }));
+    await userEvent.click(screen.getByRole("button", { name: "Read these files" }));
+    expect(advisor.readQuoteDocuments).toHaveBeenCalledExactlyOnceWith(7, [61, 62, 64]);
+    const form = await screen.findByRole("form", { name: "Record the quote from TriNet" });
+    expect(within(form).getByLabelText("Admin fee")).toHaveValue(85);
+    expect(within(form).getByLabelText("Admin fee")).toHaveAccessibleDescription("Suggested, from proposal.pdf, Page 1");
+    expect(within(form).getByLabelText("Proposed start")).toHaveValue("");
+    const disagree = within(form).getByRole("region", { name: "The files disagree" });
+    expect(disagree).toHaveTextContent("Proposed start: Jan 1, 2027 (proposal.pdf, Page 1) or Feb 1, 2027 (rates.pdf, Page 1)");
+    expect(within(form).getByRole("region", { name: "Files not read" })).toHaveTextContent("locked.pdf: it is password protected");
+    expect(within(form).getByLabelText("Use a file from the emails")).toHaveValue("61");
+    expect(advisor.recordQuote).not.toHaveBeenCalled();
+  });
+
+  // Catches: a file left unticked still read (spending budget), or a sixth file read where the function takes five.
+  it("reads only the ticked files, at most five, and holds the button while none is ticked", async () => {
+    withFiles([1, 2, 3, 4, 5, 6].map((n) => file(60 + n, `part ${n}.pdf`)));
+    await userEvent.click(await screen.findByRole("button", { name: "Read files from the emails" }));
+    const chooser = screen.getByRole("group", { name: "Files to read as one quote" });
+    const boxes = within(chooser).getAllByRole("checkbox");
+    // More files than may be read together: none is ticked for the broker, and a sixth can't be ticked once five are.
+    for (const b of boxes) expect(b).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Read these files" })).toBeDisabled();
+    for (const b of boxes.slice(0, 5)) await userEvent.click(b);
+    expect(boxes[5]).toBeDisabled();
+    await userEvent.click(boxes[0]);
+    expect(boxes[5]).toBeEnabled();
+    advisor.readQuoteDocuments.mockResolvedValue(reading({ status: "nothing_found", draft: {}, sources: {}, conflicts: [], files: [] }));
+    await userEvent.click(screen.getByRole("button", { name: "Read these files" }));
+    expect(advisor.readQuoteDocuments).toHaveBeenCalledExactlyOnceWith(7, [62, 63, 64, 65]);
+  });
+
+  // Catches: a reading that found nothing failing silently or opening an empty form as if it had proposed something.
+  it("says in words when nothing could be read and leaves the form shut", async () => {
+    withFiles([file(61, "proposal.pdf")]);
+    advisor.readQuoteDocuments.mockResolvedValue(reading({ status: "nothing_found", draft: {}, sources: {}, conflicts: [], files: [{ attachmentId: 61, fileName: "proposal.pdf", status: "extracted" }] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Read files from the emails" }));
+    await userEvent.click(screen.getByRole("button", { name: "Read these files" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Nothing could be read from these files, so nothing is suggested. You can still record the quote by hand.");
+    expect(screen.queryByRole("form", { name: "Record the quote from TriNet" })).not.toBeInTheDocument();
+  });
+
+  // Catches: offering to read files where there are none, or on a carrier's quote, whose form the reader cannot fill (ADR 0029).
+  it("is not offered without a stored file on this quote request's emails", async () => {
+    withFiles([file(63, "infected.pdf", { status: "blocked", storage_path: null })]);
+    await screen.findByRole("button", { name: "Record the quote" });
+    expect(screen.queryByRole("button", { name: "Read files from the emails" })).toBeNull();
   });
 });
