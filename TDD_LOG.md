@@ -1240,3 +1240,11 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 4. `peoName.test.ts` (3) and two handler cases for `about` (not a quote, another PEO; the tool and prompt ask for it): handler cases red, green after `shapeAbout` and the two exclusions.
 5. `quoteConflicts.test.ts` (6), `advisorApi.test.ts` (one case), `QuotePage.test.tsx` (five cases, four red on the missing button), `ReadQuoteFiles.test.tsx` (6, red on the missing module) and two `OpportunityPage.test.tsx` cases. Eleven existing OpportunityPage cases went red when the panel read the submission's mail lists from fixtures that leave them out; the panel takes each list as possibly absent.
 6. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (400 files, 7,819 tests), `npm run build`. Not run: `supabase/tests/run.sh` (no migration) and `npx playwright test` (needs a local stack and a model).
+
+## A PEO search compared, in the browser: peo-quote-comparison.spec.ts
+
+1. `e2e/peo-quote-comparison.spec.ts`, one journey: two PEOs listed, a PEO search, its intake certified with a census of three W-2 employees and a contractor and a current plan (placed, as in `workers-comp-search.spec.ts`), both PEOs authorized and sent to over the API, each quote recorded through the Record the quote form, the comparison, a note, a revision, and an outsider.
+2. Red three times on the test's own words: the row is "Administrative fee", a one-off fee reads "Setup: $500.00", and a cost area a quote leaves out is Not quoted and in neither of the total's lists (D-2452), so Birch's total says "Counts: Administrative fee, One-off fees" and no "Not counted". The totals were right the first time: $39,540 and $5,150, as worked by hand from the census.
+3. Red once on the outsider step: `quote_comparison_notes` is closed to the API (403), not filtered to nothing. The step now holds that, and that the outsider's call to `opportunity_quote_comparison` is refused while the agent's same call answers with the note.
+4. Mutation: the comparison's percent-of-payroll wording changed in the app, the spec red; put back.
+5. `npx playwright test`: 39 passed.
