@@ -61,6 +61,17 @@ An event is `pending` (waiting to be sent, or waiting out a retry delay), `claim
   the intake. Keep Supabase Auth's "Confirm email" enabled in production. Accounts with no email
   (none can certify today) get the advisor alert only.
 
+### Adding a kind of email
+
+A kind is named in four places. Tests fail when they disagree.
+
+1. **The database.** Add the name to the kind check on `outbox_events`, between the `sync:begin outbox_kinds` and `sync:end outbox_kinds` markers. An event that is not about an intake also needs its shape in `outbox_events_one_target`. Queue the event from a trigger or a function.
+2. **`supabase/functions/dispatch-outbox/messages.ts`.** Add the name to `OutboxKind`, with a parser for the payload and a renderer for the email.
+3. **`supabase/functions/dispatch-outbox/kinds.ts`.** Add one entry to the table of kinds. It says which settings the kind needs, who it goes to (`admins`, `owners`, `members`, `prospect` or `person`) and how the parsed payload becomes the email. Which kinds are claimed, which are reported as blocked, whose addresses are looked up and how the message is built all read this entry.
+4. **`src/data/outbox.ts`.** Add the label the Outbox page shows.
+
+`src/data/schemaSync.test.ts` fails when the database's list, the labels and the table of kinds differ. The type check fails when `OutboxKind` has a name with no entry in the table. A kind sent by another function (the `send-mail` function sends `conversation_message` and `peo_message` through its own queues) has no entry, and is named in that test instead.
+
 ## Consent and preferences (US-5.2)
 
 The confirmation is a transactional receipt for a certification the prospect has just made, not
