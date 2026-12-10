@@ -1886,6 +1886,8 @@ N-3.1's second and third criteria, left out by D-778: an annual total for each q
 | D-2456 | **The total says what it counts,** in its own cell ("Counts: Administrative fee, Medical" and "Not counted: ..."), so a total is never read as more than it is; two columns' totals are comparable only for the areas both count. Nothing ranks the columns. |
 | D-2457 | **The current column is first, and only when the intake gives a current cost** (the workers' comp annual premium, or a medical plan). It shows what the intake gives for each area and a dash where it gives nothing. Renewal rates are never read as current. |
 | D-2458 | **Not built.** A client-facing copy of the total (N-3.3 waits on counsel, QP-D2), a PDF, a broker-typed wage base, and a choice of plan on a quote that lists several. |
+| D-2459 | **A part of a total is named by its cost area, never by its words** (`CountedPart.area`, `UncountedPart.area`). The screen finds a part by area and labels it from `AREA_LABELS` (`src/data/lines.ts`), the one place a cost area's name is written; the tiers' words and the census's code for each tier are in `src/data/quoteRequests.ts` (`QUOTE_TIER_WORDS`, `CENSUS_TIER`). Before, the screen matched the calculation's label text, so rewording a label would have emptied the current column with no error. |
+| D-2460 | **`currentCosts` takes the line.** On a workers' comp search the current column is the premium alone, on the Annual premium row beside the carriers' premiums; the employer's medical plan is not counted there, because no carrier quotes medical. This changes D-2457 for a workers' comp search: before, its current total included medical. |
 
 
 ## Several files, one quote

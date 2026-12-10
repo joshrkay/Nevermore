@@ -79,6 +79,10 @@ export type QuoteAdminFeeBasis = (typeof QUOTE_ADMIN_FEE_BASES)[number];
 /** The coverage tiers a medical rate is quoted at (N-2.1): employee only, with spouse, with children, family. The same list is in `quote_medical_valid`. */
 export const QUOTE_TIERS = ["employee_only", "employee_spouse", "employee_children", "family"] as const;
 export type QuoteTier = (typeof QUOTE_TIERS)[number];
+/** Each tier in words, as it reads inside a sentence. */
+export const QUOTE_TIER_WORDS: Record<QuoteTier, string> = { employee_only: "employee only", employee_spouse: "employee and spouse", employee_children: "employee and children", family: "family" };
+/** The census's code for each tier (`coverage_tier`, docs/intake-schema.md): how a quote's rate for a tier meets the people on it. A person who waived is on none. */
+export const CENSUS_TIER: Record<QuoteTier, "EE" | "EE+SP" | "EE+CH" | "FAM"> = { employee_only: "EE", employee_spouse: "EE+SP", employee_children: "EE+CH", family: "FAM" };
 
 export const QUOTE_KIND_LABELS: Record<QuoteKind, string> = { estimate: "Estimate", firm_offer: "Firm offer" };
 
