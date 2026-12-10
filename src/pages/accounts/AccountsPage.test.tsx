@@ -8,6 +8,7 @@ import { WorkspaceContext, type Workspace } from "@/components/workspace/workspa
 import { blobBytes, blobText } from "@/test/blob";
 import { allStatuses, expectStatusesOutsideBusy } from "@/test/loading";
 import { formatDay } from "@/data/accountPage";
+import { Refusal } from "@/lib/refusal";
 
 // The Accounts page on the workspace's table frame (story CRM-A1.1a, screen 16). The database cuts the pages and runs the filters
 // (supabase/tests/accounts_query.sql); these tests are what a person sees and does through the page: the columns, the views and their counts, the
@@ -752,8 +753,8 @@ describe("the Accounts page: New account", () => {
 
   // Catches: a refusal swallowed, the form closed and what was typed lost, or the database's words changed.
   it("says what the database refused beside Save and keeps what was typed", async () => {
-    const { AccountError } = await import("@/lib/accountPageApi");
-    createAccount.mockRejectedValue(new AccountError("readOnly", "Acme Benefits is closing. It can be read but not changed.", "PT423"));
+    
+    createAccount.mockRejectedValue(new Refusal("readOnly", "Acme Benefits is closing. It can be read but not changed.", "PT423"));
     const { user, dialog } = await open();
     await user.type(text(dialog, "Account name"), "Harborview Dental East");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));
@@ -765,8 +766,8 @@ describe("the Accounts page: New account", () => {
   // Catches: a refusal for who may make the account (a lead for someone outside their teams cannot happen now that no owner is chosen, but the database's level rule is still its
   // to say) swallowed or shown as a connection failure.
   it("shows a refusal of who may make the account in the database's words, not as a failure to connect", async () => {
-    const { AccountError } = await import("@/lib/accountPageApi");
-    createAccount.mockRejectedValue(new AccountError("notAllowed", "You can make an account only for yourself and, as a lead, for people on your teams.", "42501"));
+    
+    createAccount.mockRejectedValue(new Refusal("notAllowed", "You can make an account only for yourself and, as a lead, for people on your teams.", "42501"));
     const { user, dialog } = await open(workspace({ role: "Lead" }));
     await user.type(text(dialog, "Account name"), "Harborview Dental East");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));

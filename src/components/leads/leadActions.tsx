@@ -4,8 +4,9 @@ import { toast } from "sonner";
 import { AddToNoteDialog } from "@/components/accounts/AddToNoteDialog";
 import { LogActivityDialog } from "@/components/accounts/LogActivityDialog";
 import { AccountActionsContext, type AccountActions } from "@/components/accounts/useAccountActions";
-import { ActivityError, setTaskDone, type ActivityItem, type ActivityType, type Logged } from "@/lib/activityApi";
+import { setTaskDone, type ActivityItem, type ActivityType, type Logged } from "@/lib/activityApi";
 import { leadKey } from "./useLeadQueries";
+import { refusedWords } from "@/lib/refusal";
 
 // What a person can do to a lead's calls, notes and tasks (story CRM-L2.1; D-807), offered through the account's own actions context so the rows, columns and
 // buttons that draw an account's calls, notes and tasks draw a lead's unchanged: log one, change it, add to a note, mark a task done. A lead has no contacts to
@@ -43,7 +44,7 @@ export function LeadActionsProvider({ firmId, leadId, leadName, userId, canAdd, 
         await setTaskDone(firmId, task.id, done);
         refresh();
       } catch (err) {
-        toast.error(err instanceof ActivityError ? err.message : "Couldn't update the task. Check your connection and try again.");
+        toast.error(refusedWords(err, true) ?? "Couldn't update the task. Check your connection and try again.");
       }
     },
   }), [firmId, refresh, canAdd]);

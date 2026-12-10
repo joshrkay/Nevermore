@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { AccountError, fieldsOf, fieldsSchema, refusal, SAVE_FALLBACK, type AccountFields } from "@/lib/accountPageApi";
+import { fieldsOf, fieldsSchema, refusal, SAVE_FALLBACK, type AccountFields } from "@/lib/accountPageApi";
+import { Refusal } from "@/lib/refusal";
 
 // What the New account form asks the database (story CRM-A1.2; 20261119150000_create_account.sql): one call, which makes the account. The database decides every
 // rule: who may make one and for whom (the level rule, D-209), a closing firm and Nevermore support, and each field (D-29). This only puts its answer and its
@@ -27,7 +28,7 @@ export interface NewAccount {
 }
 
 /**
- * Makes the account in the firm and answers it as saved: its id, its first version, its source (Added by hand, or New quote when step 1 of New quote says so, D-211). A refusal is an `AccountError`:
+ * Makes the account in the firm and answers it as saved: its id, its first version, its source (Added by hand, or New quote when step 1 of New quote says so, D-211). A refusal is an `Refusal`:
  * `invalid` (the database says what is wrong, in words), `notAllowed` (the owner chosen is not one the person may choose), `readOnly` (a closing firm, Nevermore
  * support) or `failed`.
  */
@@ -51,7 +52,7 @@ export async function createAccount(firmId: string, account: NewAccount): Promis
   });
   if (error) throw refusal(error, SAVE_FALLBACK);
   const parsed = fieldsSchema.safeParse(data);
-  if (!parsed.success) throw new AccountError("failed", SAVE_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", SAVE_FALLBACK);
   return fieldsOf(parsed.data);
 }
 
@@ -64,8 +65,8 @@ const OWNERS_FAILED = "Couldn't load the firm's people.";
  */
 export async function listAccountOwners(firmId: string): Promise<{ value: string; label: string }[]> {
   const { data, error } = await supabase.rpc("account_owner_choices", { p_firm_id: firmId });
-  if (error) throw new AccountError("failed", OWNERS_FAILED);
+  if (error) throw new Refusal("failed", OWNERS_FAILED);
   const answer = ownersSchema.safeParse(data);
-  if (!answer.success) throw new AccountError("failed", OWNERS_FAILED);
+  if (!answer.success) throw new Refusal("failed", OWNERS_FAILED);
   return answer.data.map((m) => ({ value: m.user_id, label: m.name }));
 }

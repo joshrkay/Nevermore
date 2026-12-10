@@ -7,11 +7,9 @@ import { Field, FormActions, SaveRefused, SelectInput, useWorkspaceForm, Workspa
 import { US_STATE_CODES } from "@/data/chamberValidation";
 import { accountFieldsSchema } from "@/data/accountFields";
 import { listFirmMembers } from "@/lib/accountsApi";
-import {
-  applyBulkChange, BULK_FIELDS, BulkChangeError, firmLabels, previewBulkChange,
-  type BulkAction, type BulkField, type BulkOutcome, type BulkSelection,
-} from "@/lib/bulkChangeApi";
+import { applyBulkChange, BULK_FIELDS, firmLabels, previewBulkChange, type BulkAction, type BulkField, type BulkOutcome, type BulkSelection } from "@/lib/bulkChangeApi";
 import { accountsWords, changeWords, spelled, FIELD_WORDS, plural, skippedLine, unavailableWords, unchangedWords, valueSent } from "./bulkWords";
+import { Refusal } from "@/lib/refusal";
 
 // The dialog that says exactly what a bulk change will do, from the database's own preview, before anything changes (story CRM-S3.7a, screen 36). The four
 // bar actions open it: Change owner, Set a field, Label (add or remove) and Archive. It asks the preview whenever what is chosen is complete, shows the
@@ -119,7 +117,7 @@ export function BulkChangeDialog({ firmId, kind, selection, count, onClose, onMa
         const outcome = await applyBulkChange(firmId, sent, selection);
         return { action: sent, outcome, withOpportunities: sent.action === "owner" && v.withOpen, previewed: shown } satisfies BulkMade;
       } catch (e) {
-        if (e instanceof BulkChangeError) throw new SaveRefused(e.message);
+        if (e instanceof Refusal && e.kind !== "ended") throw new SaveRefused(e.message);
         throw e;
       }
     },

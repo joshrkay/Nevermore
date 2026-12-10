@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import type { AccountConflict, AccountPage as Page } from "@/lib/accountPageApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
 import { allStatuses, expectStatusesOutsideBusy, spoken } from "@/test/loading";
+import { Refusal } from "@/lib/refusal";
 
 // An account's page through a faked client (story CRM-A2.1b): what a person sees and does. The database's own rules (who may see an account, who may change
 // it, what the files are) are tested in supabase/tests/account_page.sql; here the client answers and the page draws it.
@@ -34,7 +35,7 @@ const search = { noteRecentRecord: vi.fn() };
 vi.mock("@/lib/searchApi", async () => ({ ...(await vi.importActual<object>("@/lib/searchApi")), ...search }));
 
 const { default: AccountPage } = await import("./AccountPage");
-const { AccountError } = await import("@/lib/accountPageApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -60,7 +61,7 @@ const tabOf = <R,>(rows: R[], count = rows.length) => ({ count, rows });
 const pageOf = <R,>(all: R[], o: { limit?: number; offset?: number } = {}) => {
   const limit = o.limit ?? 50;
   const offset = o.offset ?? 0;
-  if (limit > 100 || limit < 0 || offset < 0) throw new AccountError("invalid", "A page is 0 to 100 rows, from a place that is not before the first", "22023");
+  if (limit > 100 || limit < 0 || offset < 0) throw new Refusal("invalid", "A page is 0 to 100 rows, from a place that is not before the first", "22023");
   return tabOf(all.slice(offset, offset + limit), all.length);
 };
 /** A fake of `listAccountTab` and `listAccountFiles` over a list of rows, with the database's page rule. */
@@ -371,7 +372,7 @@ describe("AccountPage: a contact named in the address, when a page fails", () =>
   it("asks for the failed page once, and says so", async () => {
     const all = Array.from({ length: 130 }, (_, i) => contact(i + 1000));
     client.listAccountTab.mockImplementation(async (_f: string, _a: string, _t: string, o?: { limit?: number; offset?: number }) => {
-      if (o?.offset === 50) throw new AccountError("failed", "Couldn't load the list. Try again.");
+      if (o?.offset === 50) throw new Refusal("failed", "Couldn't load the list. Try again.");
       return pageOf(all, o);
     });
     renderPage("/accounts/a1?tab=contacts&contact=c2");
@@ -522,7 +523,7 @@ describe("AccountPage: the tabs' own lists", () => {
     const user = userEvent.setup();
     const all = Array.from({ length: 80 }, (_, i) => quote(i + 1));
     client.listAccountTab.mockImplementation(async (_f: string, _a: string, _t: string, o?: { limit?: number; offset?: number }) => {
-      if (o?.offset === 50) throw new AccountError("failed", "Couldn't load the list. Try again.");
+      if (o?.offset === 50) throw new Refusal("failed", "Couldn't load the list. Try again.");
       return pageOf(all, o);
     });
     renderPage("/accounts/a1?tab=quotes");
@@ -632,9 +633,9 @@ describe("AccountPage: where focus goes", () => {
 
   // Catches: the database's answer to a number out of range shown as the generic failure, not under Employees.
   it("puts the database's answer to a number out of range under Employees", async () => {
-    const { AccountError } = await import("@/lib/accountPageApi");
+    
     const user = userEvent.setup();
-    client.updateAccount.mockRejectedValue(new AccountError("invalid", "Enter a number up to 2,147,483,647.", "22003"));
+    client.updateAccount.mockRejectedValue(new Refusal("invalid", "Enter a number up to 2,147,483,647.", "22003"));
     renderPage();
     await user.click(await screen.findByRole("button", { name: /^Edit/ }));
     await user.type(screen.getByLabelText("Industry"), "s");
@@ -736,7 +737,7 @@ describe("AccountPage: the states", () => {
   // Catches: a failed list that takes the page with it, shows the failure's own text, or has no way to try again.
   it("says a list failed on its own, with Try again, and the rest of the page stays", async () => {
     const user = userEvent.setup();
-    client.listAccountTab.mockRejectedValueOnce(new AccountError("failed", "Couldn't load the list. Try again.")).mockResolvedValue(tabOf([contact(1)], 1));
+    client.listAccountTab.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the list. Try again.")).mockResolvedValue(tabOf([contact(1)], 1));
     renderPage("/accounts/a1?tab=contacts");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("We couldn't load the contacts.");
@@ -749,7 +750,7 @@ describe("AccountPage: the states", () => {
 
   it("says the whole page failed, with Try again, when the account could not be read at all", async () => {
     const user = userEvent.setup();
-    client.getAccountPage.mockRejectedValueOnce(new AccountError("failed", "Couldn't load the account. Try again.")).mockResolvedValue(page());
+    client.getAccountPage.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the account. Try again.")).mockResolvedValue(page());
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't load this account.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -790,7 +791,7 @@ describe("AccountPage: the states", () => {
   });
 
   it("says an address that is no account at all isn't available", async () => {
-    client.getAccountPage.mockRejectedValue(new AccountError("failed", "Couldn't load the account. Try again.", "22P02"));
+    client.getAccountPage.mockRejectedValue(new Refusal("failed", "Couldn't load the account. Try again.", "22P02"));
     renderPage("/accounts/not-an-id");
     expect(await screen.findByRole("heading", { name: "This account isn't available." })).toBeInTheDocument();
   });
@@ -914,7 +915,7 @@ describe("AccountPage: edit in place", () => {
 
   // Catches: a refusal shown in our words and not the database's, a form that closes over a refusal, a lost edit.
   it("shows a refusal in the database's words and keeps what was typed", async () => {
-    client.updateAccount.mockRejectedValue(new AccountError("notAllowed", "Only the account's owner, a lead of the owner's team or an owner of the firm can change it", "42501"));
+    client.updateAccount.mockRejectedValue(new Refusal("notAllowed", "Only the account's owner, a lead of the owner's team or an owner of the firm can change it", "42501"));
     renderPage();
     const user = await open();
     await user.type(screen.getByLabelText("Industry"), " group");
@@ -924,7 +925,7 @@ describe("AccountPage: edit in place", () => {
   });
 
   it("says what the database says of a closing firm", async () => {
-    client.updateAccount.mockRejectedValue(new AccountError("readOnly", "This firm is closing, so nothing can be changed.", "PT423"));
+    client.updateAccount.mockRejectedValue(new Refusal("readOnly", "This firm is closing, so nothing can be changed.", "PT423"));
     renderPage();
     const user = await open();
     await user.click(screen.getByRole("button", { name: "Save" }));

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import type { AccountPage as Page } from "@/lib/accountPageApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // Merging from an account's page (story CRM-S4.3a, screen 37): the possible-duplicate banner with Merge and Keep separate, merging two contacts of the account, and an
 // old address that leads to the record it became. The database decides who may merge and what moves (supabase/tests/merge_records.sql); these are what a person sees.
@@ -20,7 +21,7 @@ vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn(), useToast: () => ({ toasts:
 vi.mock("@/lib/searchApi", async () => ({ ...(await vi.importActual<object>("@/lib/searchApi")), noteRecentRecord: vi.fn().mockResolvedValue(true) }));
 
 const { default: AccountPage } = await import("./AccountPage");
-const { MergeError } = await import("@/lib/mergeApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -102,7 +103,7 @@ describe("the possible-duplicate banner", () => {
   // Catches: a refusal swallowed, so the banner looks as if the mark was cleared.
   it("says the database's words when Keep separate is refused, and keeps the banner", async () => {
     const user = userEvent.setup();
-    merge.keepAccountSeparate.mockRejectedValue(new MergeError("notAllowed", "Only the account's owner or a lead can change it.", "42501"));
+    merge.keepAccountSeparate.mockRejectedValue(new Refusal("notAllowed", "Only the account's owner or a lead can change it.", "42501"));
     renderPage();
     const b = await banner();
     await user.click(within(b).getByRole("button", { name: "Keep separate" }));
@@ -185,7 +186,7 @@ describe("an old address", () => {
   // Catches: a failing lookup leaving the page loading for ever.
   it("says the account isn't available when the lookup fails", async () => {
     client.getAccountPage.mockResolvedValue(null);
-    merge.resolveMergedRecord.mockRejectedValue(new MergeError("failed", "Couldn't look that record up. Try again."));
+    merge.resolveMergedRecord.mockRejectedValue(new Refusal("failed", "Couldn't look that record up. Try again."));
     renderPage();
     expect(await screen.findByText("This account isn't available.")).toBeInTheDocument();
   });

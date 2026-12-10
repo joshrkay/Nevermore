@@ -14,9 +14,8 @@ import { changedLine, commissionProblems, lostReasons, peosToTell, renewalAfter,
 import { closingWithdrawalNote, peoNames } from "@/data/peoFollowUp";
 import { isOpenQuoteRequest } from "@/data/quoteRequests";
 import { CommissionFields } from "./CommissionFields";
-import {
-  markOpportunityLost, markOpportunityWon, OpportunityError, type OpportunityCloseConflict, type OpportunityClosed, type OpportunityQuote, type PlacementCommission,
-} from "@/lib/opportunityPageApi";
+import { markOpportunityLost, markOpportunityWon, type OpportunityCloseConflict, type OpportunityClosed, type OpportunityQuote, type PlacementCommission } from "@/lib/opportunityPageApi";
+import { isRefused } from "@/lib/refusal";
 
 // Mark won or lost (story CRM-O1.3b, screen 26; D-461 to D-468). One dialog, opened from the opportunity's header and from the console's stage control (D-470). It
 // offers only the quotes the employer could have taken (D-463), lists what a win will do before it is done (D-464), defaults the dates, broker and commission as
@@ -116,7 +115,7 @@ export function CloseOpportunityDialog({ firmId, target, line = "peo", accountNa
         };
         return await markOpportunityWon(firmId, target.id, { quoteRequestId: Number(v.quote), startDate: v.start_date, renewalDate: v.renewal_date, brokerOfRecord: v.broker, commission }, started.version, toldFor(v.outcome, v.quote).length > 0 && tell ? withdrawalFor(toldFor(v.outcome, v.quote)) : undefined);
       } catch (e) {
-        if (e instanceof OpportunityError && e.kind !== "failed") throw new SaveRefused(e.message);
+        if (isRefused(e)) throw new SaveRefused(e.message);
         throw e;
       }
     },

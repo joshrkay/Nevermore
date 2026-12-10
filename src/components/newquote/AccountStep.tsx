@@ -9,11 +9,11 @@ import { NewAccountFields, type NewAccountValues } from "./NewAccountFields";
 import { ExistingAccount, type ExistingChoice } from "./ExistingAccount";
 import { newAccountProblems, splitName } from "@/data/newQuote";
 import { createAccount } from "@/lib/accountCreateApi";
-import { AccountError } from "@/lib/accountPageApi";
-import { addContact, ContactError } from "@/lib/contactApi";
+import { addContact } from "@/lib/contactApi";
 import { startBrokerIntake } from "@/lib/brokerIntake";
-import { createOpportunity, OpportunityError } from "@/lib/opportunityCreateApi";
+import { createOpportunity } from "@/lib/opportunityCreateApi";
 import { searchRecords } from "@/lib/searchApi";
+import { refusedWords } from "@/lib/refusal";
 
 // Step 1 of New quote, the account (CRM-Q2.1, screen 4): the agent types the business's name and sees the accounts that could be it, or keeps "New account".
 // "Start the quote" saves it and goes straight on to step 2 in the same dialog (the founder's direction: fewer steps); for an account made here it also starts the intake, since
@@ -99,7 +99,7 @@ export function AccountStep({ firmId, onSaved, onContinue }: {
       });
       await done(opportunity.id, false);
     } catch (e) {
-      setFailure(e instanceof AccountError || e instanceof ContactError || e instanceof OpportunityError ? e.message : "Couldn't save. Check your connection and try again.");
+      setFailure(refusedWords(e, true) ?? "Couldn't save. Check your connection and try again.");
     } finally {
       setSaving(false);
     }

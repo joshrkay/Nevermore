@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import type { AccountPage as Page } from "@/lib/accountPageApi";
 import type { AccountRenewals, Renewal } from "@/lib/renewalsApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // An account's Renewals tab through a faked client (story CRM-A2.4b, screen 17; D-446 to D-455): what a person sees and does. The database's own rules (who may add and
 // change, what is done, what each refusal says, that Start the renewal links) are tested in supabase/tests/placements_renewals.sql and start_the_renewal.sql; here the
@@ -181,7 +182,7 @@ describe("Start the renewal after someone else started it first (D-449)", () => 
   // Catches: the renewal still showing "Start the renewal" after the database says an open opportunity already works it, so the person tries again and again.
   it("reads the renewals again, so the renewal now shows the other opportunity", async () => {
     const user = userEvent.setup();
-    opportunities.createOpportunity.mockRejectedValue(new (await import("@/lib/opportunityCreateApi")).OpportunityError("renewalTaken", "Its renewal is being worked by January 2027 renewal", "PT409"));
+    opportunities.createOpportunity.mockRejectedValue(new (await import("@/lib/refusal")).Refusal("renewalTaken", "Its renewal is being worked by January 2027 renewal", "PT409"));
     renderTab();
     await user.click(within(await rowOf("Carrier 1")).getByRole("button", { name: /Start the renewal/ }));
     const dialog = await screen.findByRole("dialog", { name: "Start the renewal" });
@@ -214,8 +215,8 @@ describe("the Renewals tab: Add a renewal (D-447)", () => {
   // Catches: a "With" that takes 200 characters when the database takes 80, and the start date's refusal put under the Renewal date field (it is about no field of the form).
   it("holds With to 80 characters, and puts a refusal about the start date beside the buttons, not under the date", async () => {
     const user = userEvent.setup();
-    const { RenewalError } = await import("@/lib/renewalsApi");
-    renewalsClient.addRenewal.mockRejectedValue(new RenewalError("invalid", "Only a PEO placement has a start date.", "22023"));
+    
+    renewalsClient.addRenewal.mockRejectedValue(new Refusal("invalid", "Only a PEO placement has a start date.", "22023"));
     renderTab();
     await user.click((await tab()).getByRole("button", { name: "Add a renewal" }));
     const dialog = await screen.findByRole("dialog", { name: "Add a renewal" });

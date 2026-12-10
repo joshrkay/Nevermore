@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { classifyApiError } from "@/lib/advisorApi";
 import { activityItemOf, activityItemSchema, type ActivityItem } from "@/lib/activityApi";
 import { readSaveAnswer, type ChangedField, type RecordConflict, type Saved } from "@/lib/recordVersion";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What an account's page asks the database (story CRM-A2.1a; 20261119140000_account_page.sql). Four calls: the page (the account and each tab's count and
 // first five rows), the Files list, the save of the account's own fields with its version, and a submission's account. The database decides every rule:
@@ -191,15 +191,6 @@ export interface AccountConflict {
 
 export type AccountSaved = { conflict: false; account: AccountFields };
 
-/** Why a call did not give an answer. The message is in words, the database's own where it says what to do. */
-export type AccountFailure = "invalid" | "notAllowed" | "notFound" | "readOnly" | "hasOpportunities" | "failed";
-
-export class AccountError extends Error {
-  constructor(readonly kind: AccountFailure, message: string, readonly code?: string) {
-    super(message);
-  }
-}
-
 /** The account's own fields as the database gives them (its column names). */
 export type FieldsRow = {
   id: string;
@@ -366,22 +357,14 @@ const FALLBACK = "Couldn't load the account. Try again.";
 const LIST_FALLBACK = "Couldn't load the list. Try again.";
 export const SAVE_FALLBACK = "Couldn't save the account. Try again.";
 
-export type DbError = { code?: string; message?: string };
-
 /** An ended session is said in its own words (and signs the person out); the database's refusals keep their plain words; anything else is a failure to try again. */
-export function refusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "PT404": return new AccountError("notFound", "This account isn't available.", error.code);
-    case "PT423": return new AccountError("readOnly", error.message || "This can't be changed right now.", error.code);
-    case "22023": return new AccountError("invalid", error.message || fallback, error.code);
-    // A count the database's integer can't hold (the form's own rule says it first; this is for any other way in).
-    case "22003": return new AccountError("invalid", "Enter a number up to 2,147,483,647.", error.code);
-    case "42501": return new AccountError("notAllowed", error.message || "You can't change this account.", error.code);
-    default: return new AccountError("failed", fallback, error.code);
-  }
-}
+export const ACCOUNT_WORDS = {
+  notFound: "This account isn't available.",
+  notAllowed: "You can't change this account.",
+  // A count the database's integer can't hold (the form's own rule says it first; this is for any other way in).
+  also: { "22003": { kind: "invalid", words: () => "Enter a number up to 2,147,483,647." } },
+};
+export const refusal = (error: DbError, fallback: string): Refusal => refusalOf(error, { ...ACCOUNT_WORDS, fallback });
 
 /**
  * An account's page: the account, whether the person may change it, and each tab's count and first five rows. Null when the person may not see the account
@@ -393,7 +376,7 @@ export async function getAccountPage(firmId: string, accountId: string): Promise
   if (error) throw refusal(error, FALLBACK);
   if (data === null) return null;
   const parsed = pageSchema.safeParse(data);
-  if (!parsed.success) throw new AccountError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   const { account, can_change: canChange, tabs } = parsed.data;
   return {
     account: { ...fieldsOf(account as FieldsRow), status: account.status, owner: account.owner as { id: string; name: string } | null, sourcePartner: account.source_partner, possibleDuplicateOf: (account.possible_duplicate_of ?? null) as AccountDetails["possibleDuplicateOf"] },
@@ -421,7 +404,7 @@ export async function getIntakeSays(firmId: string, accountId: string): Promise<
   if (error) throw refusal(error, FALLBACK);
   if (data === null) return {};
   const parsed = intakeSaysSchema.safeParse(data);
-  if (!parsed.success) throw new AccountError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   const { current_provider: currentProvider, states_of_operation: statesOfOperation, ...rest } = parsed.data;
   return { ...rest, ...(currentProvider === undefined ? {} : { currentProvider }), ...(statesOfOperation === undefined ? {} : { statesOfOperation }) };
 }
@@ -449,7 +432,7 @@ export async function listAccountFiles(
   if (error) throw refusal(error, "Couldn't load the files. Try again.");
   if (data === null) return null;
   const parsed = tab(fileSchema).safeParse(data);
-  if (!parsed.success) throw new AccountError("failed", "Couldn't load the files. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't load the files. Try again.");
   return { count: parsed.data.count, rows: parsed.data.rows.map(fileOf) };
 }
 
@@ -494,13 +477,13 @@ export async function listAccountTab<T extends AccountListTab>(
   if (data === null) return null;
   const [shape, rowOf] = tabShapes[which] as unknown as [ReturnType<typeof tab>, (row: unknown) => AccountTabRows[T]];
   const parsed = shape.safeParse(data);
-  if (!parsed.success) throw new AccountError("failed", LIST_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", LIST_FALLBACK);
   return { count: parsed.data.count, rows: (parsed.data.rows as unknown[]).map(rowOf) };
 }
 
 /**
  * Saves the account's own fields from the version the person started from. A save from a version that is no longer current saves nothing and answers with
- * what is there now and who changed what (`conflict: true`), which is not a failure. A refusal is an `AccountError`: `invalid` (the database says what is
+ * what is there now and who changed what (`conflict: true`), which is not a failure. A refusal is an `Refusal`: `invalid` (the database says what is
  * wrong, in words), `notAllowed` (the level rule: the database says who may), `notFound`, `readOnly` (a closing firm, Nevermore support) or `failed`.
  */
 export async function updateAccount(firmId: string, accountId: string, edit: AccountEdit, version: number): Promise<AccountSaved | AccountConflict> {
@@ -523,7 +506,7 @@ export async function updateAccount(firmId: string, accountId: string, edit: Acc
   });
   if (error) throw refusal(error, SAVE_FALLBACK);
   const answer = readSaveAnswer(data, fieldsSchema, editableSchema);
-  if (!answer) throw new AccountError("failed", SAVE_FALLBACK);
+  if (!answer) throw new Refusal("failed", SAVE_FALLBACK);
   if (!answer.conflict) return { conflict: false, account: fieldsOf((answer as Saved<FieldsRow>).record) };
   const c = (answer as RecordConflict<EditableRow>).current;
   return {
@@ -553,6 +536,6 @@ export async function getSubmissionAccount(firmId: string, submissionId: string)
   if (error) throw refusal(error, FALLBACK);
   if (data === null) return null;
   const parsed = z.object({ id: z.string().min(1), name: z.string() }).safeParse(data);
-  if (!parsed.success) throw new AccountError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   return parsed.data as { id: string; name: string };
 }

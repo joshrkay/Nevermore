@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { classifyApiError } from "@/lib/advisorApi";
 import { browserTimeZone } from "@/lib/accountsApi";
 import type { RenewalKind } from "@/data/renewals";
 import { readSaveAnswer, type ChangedField, type RecordConflict, type Saved } from "@/lib/recordVersion";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What an account's Renewals tab asks the database (story CRM-A2.4b, D-446 to D-455; 20261120110000_placements_renewals.sql): the account's renewals (each with its
 // days away worked out in the person's time zone, the opportunity working it and whether it is done), adding one, changing and deleting one from the version the
@@ -13,30 +13,14 @@ import { readSaveAnswer, type ChangedField, type RecordConflict, type Saved } fr
 
 export type { RenewalKind };
 
-export type RenewalFailure = "invalid" | "notAllowed" | "notFound" | "archived" | "readOnly" | "taken" | "failed";
-
-export class RenewalError extends Error {
-  constructor(readonly kind: RenewalFailure, message: string, readonly code?: string) {
-    super(message);
-  }
-}
-
-type DbError = { code?: string; message?: string };
-
 /** An ended session is said in its own words (and signs the person out); the database's refusals keep their plain words; anything else is a failure to try again. */
-export function renewalRefusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "PT404": return new RenewalError("notFound", "That renewal isn't available any more. Reload the page.", error.code);
-    case "PT423": return new RenewalError("readOnly", error.message || "This can't be changed right now.", error.code);
-    case "PT409": return new RenewalError("taken", error.message || fallback, error.code);
-    case "55000": return new RenewalError("archived", error.message || "This account is archived. Nothing can be added to it.", error.code);
-    case "22023": return new RenewalError("invalid", error.message || fallback, error.code);
-    case "42501": return new RenewalError("notAllowed", error.message || "You can't do that.", error.code);
-    default: return new RenewalError("failed", fallback, error.code);
-  }
-}
+export const renewalRefusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    fallback,
+    notFound: "That renewal isn't available any more. Reload the page.",
+    notAllowed: "You can't do that.",
+    also: { PT409: "taken", "55000": { kind: "archived", words: "This account is archived. Nothing can be added to it." } },
+  });
 
 const LIST_FALLBACK = "Couldn't load the renewals.";
 const SAVE_FALLBACK = "Couldn't save the renewal. Check your connection and try again.";
@@ -101,7 +85,7 @@ export async function getAccountRenewals(firmId: string, accountId: string): Pro
   if (error) throw renewalRefusal(error, LIST_FALLBACK);
   if (data === null) return null;
   const parsed = listSchema.safeParse(data);
-  if (!parsed.success) throw new RenewalError("failed", LIST_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", LIST_FALLBACK);
   return { count: parsed.data.count, canChange: parsed.data.can_change, rows: parsed.data.rows.map(rowOf) };
 }
 
@@ -127,7 +111,7 @@ export async function addRenewal(firmId: string, accountId: string, r: NewRenewa
   });
   if (error) throw renewalRefusal(error, SAVE_FALLBACK);
   const parsed = addedSchema.safeParse(data);
-  if (!parsed.success) throw new RenewalError("failed", SAVE_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", SAVE_FALLBACK);
   return rowOf(parsed.data.renewal);
 }
 
@@ -145,7 +129,7 @@ const currentSchema = z.object({ with_whom: z.string().optional(), renews_on: z.
 
 function answerOf(data: unknown): RenewalSaved | RenewalConflict {
   const answer = readSaveAnswer(data, rowSchema, currentSchema);
-  if (!answer) throw new RenewalError("failed", SAVE_FALLBACK);
+  if (!answer) throw new Refusal("failed", SAVE_FALLBACK);
   if (!answer.conflict) return { conflict: false, renewal: rowOf((answer as Saved<Row>).record) };
   const c = answer as RecordConflict<Current>;
   return {
@@ -190,5 +174,5 @@ export async function deleteRenewal(firmId: string, renewalId: string, version: 
   if (deletedSchema.safeParse(data).success) return { conflict: false };
   const answer = readSaveAnswer(data, rowSchema, currentSchema);
   if (answer && answer.conflict) return answerOf(data) as RenewalConflict;
-  throw new RenewalError("failed", "Couldn't delete the renewal. Check your connection and try again.");
+  throw new Refusal("failed", "Couldn't delete the renewal. Check your connection and try again.");
 }

@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QuoteComparison as Comparison } from "@/lib/quoteComparisonApi";
+import { Refusal } from "@/lib/refusal";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ signOut: vi.fn() }) }));
@@ -15,7 +16,7 @@ vi.mock("@/lib/quoteComparisonApi", async () => ({
 }));
 
 const { QuoteComparisonPanel } = await import("./QuoteComparisonPanel");
-const { OpportunityError } = await import("@/lib/opportunityPageApi");
+
 
 // The comparison on its own, asked of the database and drawn (N-3.1, N-3.2, slice 7.7). The comparison's own drawing is QuoteComparison.test.tsx; this holds that the
 // panel asks for the right opportunity, says what is happening while it waits and when it fails, and shows a saved note.
@@ -58,7 +59,7 @@ describe("while it loads and when it fails", () => {
 
   // Catches: "Try again" offered for an opportunity that is not there or not theirs, which no retry can change.
   it("says an opportunity that isn't available isn't, with no Try again", async () => {
-    getQuoteComparison.mockRejectedValue(new OpportunityError("notFound", "That opportunity isn't available."));
+    getQuoteComparison.mockRejectedValue(new Refusal("notFound", "That opportunity isn't available."));
     draw();
     expect(await screen.findByText("That opportunity isn't available.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();

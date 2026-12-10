@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -17,7 +18,7 @@ vi.mock("@/lib/contactApi", async () => {
 });
 
 const { AddContactDialog } = await import("./AddContactDialog");
-const { ContactError } = await import("@/lib/contactApi");
+
 
 const context = (over: Record<string, unknown> = {}) => ({ account: { id: "a1", name: "Harborview Dental Group", archived: false }, mainContact: null, ...over });
 
@@ -164,7 +165,7 @@ describe("the Add a contact form (screen 24)", () => {
 
   // Catches: a refusal of the database shown nowhere (the form closing or doing nothing), or an owner the person may not choose not shown beside Owner.
   it("shows the database's refusal in words and keeps what was typed", async () => {
-    addContact.mockRejectedValueOnce(new ContactError("notAllowed", "You can add a contact only for yourself and, as a lead, for people on your teams.", "42501"));
+    addContact.mockRejectedValueOnce(new Refusal("notAllowed", "You can add a contact only for yourself and, as a lead, for people on your teams.", "42501"));
     const { user, dialog } = await open();
     await user.type(field(dialog, "Last name"), "Park");
     await user.type(field(dialog, "Email"), "owen@harborviewdental.example");
@@ -172,14 +173,14 @@ describe("the Add a contact form (screen 24)", () => {
     expect(await within(dialog).findByText("You can add a contact only for yourself and, as a lead, for people on your teams.")).toBeInTheDocument();
     expect(field(dialog, "Last name")).toHaveValue("Park");
     expect(onClose).not.toHaveBeenCalled();
-    addContact.mockRejectedValueOnce(new ContactError("archived", "This account is archived. Nothing can be added to it.", "55000"));
+    addContact.mockRejectedValueOnce(new Refusal("archived", "This account is archived. Nothing can be added to it.", "55000"));
     await user.click(within(dialog).getByRole("button", { name: "Save contact" }));
     expect(await within(dialog).findByText("This account is archived. Nothing can be added to it.")).toBeInTheDocument();
   });
 
   // Catches: a form over an account that cannot be read (it would save to nothing), or one that does not say it cannot take a contact.
   it("does not show the form when the account can't be read, or says an archived account takes none", async () => {
-    getAddContactContext.mockRejectedValueOnce(new ContactError("failed", "Couldn't load the account."));
+    getAddContactContext.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the account."));
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { unmount } = render(<QueryClientProvider client={client}><AddContactDialog firmId="f1" accountId="a1" onClose={onClose} onAdded={onAdded} /></QueryClientProvider>);
@@ -262,7 +263,7 @@ describe("the Add a contact form: what the second save and the refusals do", () 
 
   // Catches: every 42501 shown under Owner, so a refusal to replace the main contact points at the wrong field.
   it("shows the refusal to replace the main contact at the form, and an owner refusal under Owner", async () => {
-    addContact.mockRejectedValueOnce(new ContactError("notAllowed", "Only someone who may change Ada Main can make another contact the main one.", "42501"));
+    addContact.mockRejectedValueOnce(new Refusal("notAllowed", "Only someone who may change Ada Main can make another contact the main one.", "42501"));
     const { user, dialog } = await open();
     await user.type(field(dialog, "Last name"), "Park");
     await user.type(field(dialog, "Email"), "owen@harborviewdental.example");
@@ -270,7 +271,7 @@ describe("the Add a contact form: what the second save and the refusals do", () 
     const words = await within(dialog).findByText("Only someone who may change Ada Main can make another contact the main one.");
     expect(field(dialog, "Owner")).toHaveAttribute("aria-invalid", "false");
     expect(field(dialog, "Owner").closest("div")?.contains(words)).toBe(false);
-    addContact.mockRejectedValueOnce(new ContactError("notAllowed", "You can add a contact only for yourself and, as a lead, for people on your teams.", "42501"));
+    addContact.mockRejectedValueOnce(new Refusal("notAllowed", "You can add a contact only for yourself and, as a lead, for people on your teams.", "42501"));
     await user.click(within(dialog).getByRole("button", { name: "Save contact" }));
     await waitFor(() => expect(field(dialog, "Owner")).toHaveAttribute("aria-invalid", "true"));
   });

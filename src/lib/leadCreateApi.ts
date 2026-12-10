@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { AccountError, refusal } from "@/lib/accountPageApi";
+import { refusal } from "@/lib/accountPageApi";
+import { Refusal } from "@/lib/refusal";
 
 // What the New lead form asks the database (story CRM-L1.2a, slice 8.2; 20261121095500_create_lead.sql): one call, which makes the lead. The database decides
 // every rule: who may make one and for whom (the level rule, D-809), a closing firm and Nevermore support, and each field. This only puts its answer and its
-// refusals into the page's shape and words. Refusals use the workspace's one error (AccountError: invalid, notAllowed, readOnly, failed), as every form does.
+// refusals into the page's shape and words. Refusals use the workspace's one error (Refusal: invalid, notAllowed, readOnly, failed), as every form does.
 
 /** What a person types into the form, every text as typed (a blank is nothing). */
 export interface NewLead {
@@ -43,7 +44,7 @@ const madeSchema = z.object({
 
 const SAVE_FALLBACK = "Couldn't save the lead. Try again.";
 
-/** Makes the lead in the firm and answers it as made: New, Added by hand, its first version. A refusal is an `AccountError` with the database's words. */
+/** Makes the lead in the firm and answers it as made: New, Added by hand, its first version. A refusal is an `Refusal` with the database's words. */
 export async function createLead(firmId: string, lead: NewLead): Promise<MadeLead> {
   const { data, error } = await supabase.rpc("create_lead", {
     p_name: lead.name,
@@ -61,7 +62,7 @@ export async function createLead(firmId: string, lead: NewLead): Promise<MadeLea
   });
   if (error) throw refusal(error, SAVE_FALLBACK);
   const parsed = madeSchema.safeParse(data);
-  if (!parsed.success) throw new AccountError("failed", SAVE_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", SAVE_FALLBACK);
   const m = parsed.data;
   return { id: m.id, version: m.version, name: m.name, status: m.status, source: m.source, ownerId: m.owner_id };
 }

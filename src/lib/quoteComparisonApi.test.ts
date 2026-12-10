@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
 const { getQuoteComparison, addComparisonNote } = await import("./quoteComparisonApi");
-const { OpportunityError } = await import("./opportunityPageApi");
+
 
 // What the comparison of an opportunity's quotes asks the database (N-3.1, N-3.2, slice 7.7: opportunity_quote_comparison, add_comparison_note). The database decides
 // who may see it and what a note must hold; these tests hold that the answer is read in the screen's words and that each refusal is said as the screen needs it.
@@ -98,8 +99,8 @@ describe("getQuoteComparison (one read: opportunity_quote_comparison)", () => {
   it("says an opportunity that is not there, is another firm's or may not be seen is not available", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "PT404", message: "That opportunity isn't available" } });
     const e = await caught(() => getQuoteComparison("f1", "o1"));
-    expect(e).toBeInstanceOf(OpportunityError);
-    expect((e as InstanceType<typeof OpportunityError>).kind).toBe("notFound");
+    expect(e).toBeInstanceOf(Refusal);
+    expect((e as InstanceType<typeof Refusal>).kind).toBe("notFound");
   });
 
   // Catches: a note that loses its target, its mark (internal or client) or the firm it is written for.
@@ -113,7 +114,7 @@ describe("getQuoteComparison (one read: opportunity_quote_comparison)", () => {
   it("gives the database's reason when it refuses a note's words", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "A note has words, at most 2000 characters" } });
     const e = await caught(() => addComparisonNote("f1", "o1", { quoteRequestId: null, area: null, visibility: "internal", body: " " }));
-    expect((e as InstanceType<typeof OpportunityError>).kind).toBe("invalid");
+    expect((e as InstanceType<typeof Refusal>).kind).toBe("invalid");
     expect((e as Error).message).toBe("A note has words, at most 2000 characters");
   });
 
@@ -123,7 +124,7 @@ describe("getQuoteComparison (one read: opportunity_quote_comparison)", () => {
     async (code, message) => {
       rpc.mockResolvedValue({ data: null, error: { code, message } });
       const e = await caught(() => addComparisonNote("f1", "o1", { quoteRequestId: null, area: null, visibility: "internal", body: "A note" }));
-      expect((e as InstanceType<typeof OpportunityError>).kind).toBe("readOnly");
+      expect((e as InstanceType<typeof Refusal>).kind).toBe("readOnly");
       expect((e as Error).message).toBe(message);
     },
   );
@@ -132,8 +133,8 @@ describe("getQuoteComparison (one read: opportunity_quote_comparison)", () => {
   it("treats an answer that is not the agreed shape as a failure", async () => {
     rpc.mockResolvedValue({ data: { ...answer, columns: [{ quote_request_id: 1, peo_name: "Insperity", status: "quoted", quote: { ...quote, kind: "guess" } }] }, error: null });
     const e = await caught(() => getQuoteComparison("f1", "o1"));
-    expect(e).toBeInstanceOf(OpportunityError);
-    expect((e as InstanceType<typeof OpportunityError>).kind).toBe("failed");
+    expect(e).toBeInstanceOf(Refusal);
+    expect((e as InstanceType<typeof Refusal>).kind).toBe("failed");
   });
 });
 

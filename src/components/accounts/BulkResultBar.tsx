@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { BulkChangeError, undoBulkChange, UNDO_WINDOW_MS, type SkippedAccount, type UndoOutcome } from "@/lib/bulkChangeApi";
+import { undoBulkChange, UNDO_WINDOW_MS, type SkippedAccount, type UndoOutcome } from "@/lib/bulkChangeApi";
 import type { BulkMade } from "./BulkChangeDialog";
 import { differsWords, madeWords, opportunitiesLeftWords, plural, skippedLine, undoneWords, unavailableWords } from "./bulkWords";
+import { Refusal } from "@/lib/refusal";
 
 // What a bulk change did, and Undo for the ten minutes the database allows (story CRM-S3.7a, D-202): a line over the table that says what changed and which
 // accounts were skipped and why, with Undo; after an undo, what it put back and what it left, in words. It lives with the page, so leaving the page ends it
@@ -47,7 +48,7 @@ export function BulkResultBar({ firmId, made, extra, onUndone, onDismiss }: {
       onUndone();
     } catch (e) {
       // Expired, already undone, "not yours", a closing firm and "not allowed" can't be tried again; anything else can.
-      const final = e instanceof BulkChangeError && (e.kind === "expired" || e.kind === "alreadyUndone" || e.kind === "notFound" || e.kind === "readOnly" || e.kind === "notAllowed");
+      const final = e instanceof Refusal && (e.kind === "expired" || e.kind === "alreadyUndone" || e.kind === "notFound" || e.kind === "readOnly" || e.kind === "notAllowed");
       const words = e instanceof Error && e.message ? e.message : "Couldn't undo that change. Try again.";
       setState(final ? { kind: "cannot", words } : { kind: "made" });
       if (!final) setRetry(words);

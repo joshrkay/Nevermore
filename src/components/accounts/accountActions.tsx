@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import type { ContactRow } from "@/lib/accountPageApi";
-import { ActivityError, setTaskDone, type ActivityItem, type ActivityType, type Logged } from "@/lib/activityApi";
+import { setTaskDone, type ActivityItem, type ActivityType, type Logged } from "@/lib/activityApi";
 import { AccountActionsContext, type AccountActions } from "./useAccountActions";
 import { AddContactDialog } from "./AddContactDialog";
 import { AddToNoteDialog } from "./AddToNoteDialog";
@@ -15,6 +15,7 @@ import { PickContactDialog } from "./PickContactDialog";
 import { StartAQuoteDialog } from "./StartAQuoteDialog";
 import { openNewQuoteAt } from "@/components/newquote/openNewQuote";
 import { accountKey } from "./useAccountQueries";
+import { refusedWords } from "@/lib/refusal";
 
 // What a person can do to an account's calls, notes and tasks (story CRM-E1.5), offered to the places that draw them (the header's buttons, a contact's
 // row, an entry of the Activity tab) through one context, so each place asks for an action and the dialogs and their refresh live here once. Without a
@@ -83,7 +84,7 @@ export function AccountActionsProvider({ firmId, accountId, accountName, userId,
         await setTaskDone(firmId, task.id, done);
         refresh();
       } catch (err) {
-        toast.error(err instanceof ActivityError ? err.message : "Couldn't update the task. Check your connection and try again.");
+        toast.error(refusedWords(err, true) ?? "Couldn't update the task. Check your connection and try again.");
       }
     },
   }), [firmId, refresh, canAdd, canMove, canMerge]);

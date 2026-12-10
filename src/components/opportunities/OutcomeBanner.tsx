@@ -9,9 +9,10 @@ import { lineOf } from "@/data/lines";
 import { changedLine, outcomeBannerWords } from "@/data/opportunityClose";
 import { dollarsWords, opportunityFieldLabel } from "@/data/opportunityPage";
 import { isConflict } from "@/lib/recordVersion";
-import { OpportunityError, reopenOpportunity, type CommissionPayment, type OpportunityOutcome, type OpportunityPage } from "@/lib/opportunityPageApi";
+import { reopenOpportunity, type CommissionPayment, type OpportunityOutcome, type OpportunityPage } from "@/lib/opportunityPageApi";
 import { DeletePaymentDialog, EditPaymentDialog, RecordPaymentDialog } from "./PaymentDialogs";
 import { PlacementCommissionDialog } from "./PlacementCommissionDialog";
+import { refusedWords } from "@/lib/refusal";
 
 // The won or lost banner (CRM-O1.1's "Won or lost" state, D-426, D-472): "Won · <PEO> · from <start> · renews <date>" with the commission line, or "Lost · <reason>".
 // Either has Reopen for those allowed (D-462); a win has Record a payment, Edit and Delete on each payment, and Add or Change commission, for whoever may change the
@@ -168,7 +169,7 @@ function ReopenDialog({ firmId, page, onClose, onChanged }: { firmId: string; pa
       onChanged();
       onClose();
     } catch (e) {
-      setRefused(e instanceof OpportunityError && e.kind !== "failed" ? e.message : "Couldn't reopen. Check your connection and try again.");
+      setRefused(refusedWords(e) ?? "Couldn't reopen. Check your connection and try again.");
     } finally {
       setBusy(false);
     }

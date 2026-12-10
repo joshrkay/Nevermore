@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AccountError } from "@/lib/accountPageApi";
+import { Refusal } from "@/lib/refusal";
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -77,7 +77,7 @@ describe("New account asks for a name and nothing else", () => {
 
   // Catches: the database's refusal (a closing firm, Nevermore support) shown as a generic failure, or swallowed.
   it("shows the database's own words when it refuses", async () => {
-    createAccount.mockRejectedValue(new AccountError("notAllowed", "You can't add accounts to this firm."));
+    createAccount.mockRejectedValue(new Refusal("notAllowed", "You can't add accounts to this firm."));
     const { user, dialog } = await open();
     await user.type(within(dialog).getByLabelText("Account name"), "Harbor Dental East");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));

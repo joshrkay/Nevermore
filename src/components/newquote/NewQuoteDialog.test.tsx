@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -289,9 +290,9 @@ describe("New quote step 1, the account (CRM-Q2.1)", () => {
 
   // Catches: a refusal of the contact (after the account was made) lost or shown as a connection failure, or Save and close again making a second account instead of going on from the first.
   it("says the database's words when the contact is refused, and a second Save and close goes on from the account already made", async () => {
-    const { ContactError } = await import("@/lib/contactApi");
+    
     createAccount.mockResolvedValue({ id: "a9", version: 1, name: "Acme Bakery", employees: null, state: null, source: "new_quote" });
-    addContact.mockRejectedValueOnce(new ContactError("invalid", "Enter an email like name@example.com.")).mockResolvedValue({ contact: { id: "c9", firstName: null, lastName: "Lucia", isMain: true }, previousMain: null });
+    addContact.mockRejectedValueOnce(new Refusal("invalid", "Enter an email like name@example.com.")).mockResolvedValue({ contact: { id: "c9", firstName: null, lastName: "Lucia", isMain: true }, previousMain: null });
     createOpportunity.mockResolvedValue({ id: "o9", version: 1, stage: "qualifying" });
     const { user, dialog } = await open();
     await user.type(within(dialog).getByLabelText("Business name"), "Acme Bakery");

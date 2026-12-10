@@ -1,38 +1,25 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { classifyApiError } from "@/lib/advisorApi";
 import type { QuoteLine } from "@/data/lines";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What the New opportunity form asks the database (story CRM-A2.3, screen 25; 20261120130000_opportunity_create.sql). Two calls: what the form needs (the
 // account, its contacts, the firm's referral partners, the people who may own it) and the making. The database decides every rule: who may see an account, an
 // archived account, a closing firm and Nevermore support, each field (D-29), the source, the owner (the level rule, D-209). This only puts its answers and
 // refusals into the screen's shape and words, as `contactApi` does for adding a contact.
 
-export type OpportunityFailure = "invalid" | "notAllowed" | "notFound" | "archived" | "readOnly" | "renewalTaken" | "failed";
-
-export class OpportunityError extends Error {
-  constructor(readonly kind: OpportunityFailure, message: string, readonly code?: string) {
-    super(message);
-  }
-}
-
-type DbError = { code?: string; message?: string };
-
 /** An ended session is said in its own words (and signs the person out); the database's refusals keep their plain words; anything else is a failure to try again. */
-function refusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "PT404": return new OpportunityError("notFound", "That account isn't available any more. Reload the page.", error.code);
-    case "PT423": return new OpportunityError("readOnly", error.message || "This can't be changed right now.", error.code);
-    // Start the renewal (D-449): the renewal is done, or an open opportunity already works it; the database says which, in words.
-    case "PT409": return new OpportunityError("renewalTaken", error.message || "This renewal can't be started.", error.code);
-    case "55000": return new OpportunityError("archived", error.message || "This account is archived. Nothing can be added to it.", error.code);
-    case "22023": return new OpportunityError("invalid", error.message || fallback, error.code);
-    case "42501": return new OpportunityError("notAllowed", error.message || "You can't do that.", error.code);
-    default: return new OpportunityError("failed", fallback, error.code);
-  }
-}
+const refusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    fallback,
+    notFound: "That account isn't available any more. Reload the page.",
+    notAllowed: "You can't do that.",
+    also: {
+      // Start the renewal (D-449): the renewal is done, or an open opportunity already works it; the database says which, in words.
+      PT409: { kind: "renewalTaken", words: "This renewal can't be started." },
+      "55000": { kind: "archived", words: "This account is archived. Nothing can be added to it." },
+    },
+  });
 
 const CONTEXT_FALLBACK = "Couldn't load the account.";
 const SAVE_FALLBACK = "Couldn't save the opportunity. Check your connection and try again.";
@@ -69,7 +56,7 @@ export async function getNewOpportunityContext(firmId: string, accountId: string
   const { data, error } = await supabase.rpc("opportunity_create_context", { p_firm_id: firmId, p_account_id: accountId });
   if (error) throw refusal(error, CONTEXT_FALLBACK);
   const parsed = contextSchema.safeParse(data);
-  if (!parsed.success) throw new OpportunityError("failed", CONTEXT_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", CONTEXT_FALLBACK);
   const c = parsed.data;
   return {
     account: c.account,
@@ -113,7 +100,7 @@ export interface MadeOpportunity {
 }
 
 /**
- * Makes the opportunity on the account and answers its id: the form opens its page from it (D-442). A refusal is an `OpportunityError`: `invalid` (the database says
+ * Makes the opportunity on the account and answers its id: the form opens its page from it (D-442). A refusal is an `Refusal`: `invalid` (the database says
  * what is wrong, in words), `notAllowed` (an owner the person may not choose), `archived`, `readOnly` (a closing firm, Nevermore support), `notFound` or `failed`.
  */
 export async function createOpportunity(firmId: string, accountId: string, o: NewOpportunity): Promise<MadeOpportunity> {
@@ -137,6 +124,6 @@ export async function createOpportunity(firmId: string, accountId: string, o: Ne
   });
   if (error) throw refusal(error, SAVE_FALLBACK);
   const parsed = madeSchema.safeParse(data);
-  if (!parsed.success) throw new OpportunityError("failed", SAVE_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", SAVE_FALLBACK);
   return { id: parsed.data.record.id, version: parsed.data.record.version, stage: parsed.data.record.stage };
 }

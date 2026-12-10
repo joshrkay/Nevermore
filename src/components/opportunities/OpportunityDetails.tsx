@@ -15,7 +15,8 @@ import { dollarsWords, editOf, formOfEditable, formOfOpportunity, opportunityFie
 import { listAccountOwners } from "@/lib/accountCreateApi";
 import { listFirmMembers } from "@/lib/accountsApi";
 import { getActivityOptions } from "@/lib/activityApi";
-import { OpportunityError, updateOpportunity, type OpportunityFields, type OpportunityPage } from "@/lib/opportunityPageApi";
+import { updateOpportunity, type OpportunityFields, type OpportunityPage } from "@/lib/opportunityPageApi";
+import { Refusal } from "@/lib/refusal";
 
 // The opportunity's own details, down one side of its page (story CRM-O1.1b, screen 19, D-428): shown as they are, and edited in place (CRM-S4.1) from the version
 // the person started from. The account and the stage are shown, never edited: the stage moves only by the intake, a send, a quote, and Mark won or lost (D-408,
@@ -95,7 +96,7 @@ export function OpportunityDetailsPanel({ firmId, page, onSaved }: {
         if (!("opportunity" in answer)) throw new SaveConflict({ conflict: true, currentVersion: answer.currentVersion, current: formOfEditable(answer.current), changed: answer.changed });
         return answer.opportunity;
       } catch (e) {
-        if (e instanceof OpportunityError && (e.kind === "invalid" || e.kind === "notAllowed" || e.kind === "readOnly" || e.kind === "notFound")) {
+        if (e instanceof Refusal && (e.kind === "invalid" || e.kind === "notAllowed" || e.kind === "readOnly" || e.kind === "notFound")) {
           const field = /choose .*owner|as the owner|give an opportunity only|who can see this account/i.test(e.message) ? "owner_id" : /contact of this account/i.test(e.message) ? "main_contact_id" : undefined;
           throw new SaveRefused(e.message, field);
         }

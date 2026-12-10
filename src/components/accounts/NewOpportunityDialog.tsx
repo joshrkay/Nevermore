@@ -10,7 +10,8 @@ import { Field, FormActions, SaveRefused, SelectInput, useAlternateFlag, useAlte
 import { LINE_LABELS, lineOf, QUOTE_LINES } from "@/data/lines";
 import { dollarsOf, newOpportunitySchema, OPPORTUNITY_SOURCES, suggestedOpportunityName, suggestedRenewalName } from "@/data/opportunityFields";
 import { useAuth } from "@/hooks/useAuth";
-import { createOpportunity, getNewOpportunityContext, OpportunityError, type MadeOpportunity, type NewOpportunityContext } from "@/lib/opportunityCreateApi";
+import { createOpportunity, getNewOpportunityContext, type MadeOpportunity, type NewOpportunityContext } from "@/lib/opportunityCreateApi";
+import { Refusal, isRefused } from "@/lib/refusal";
 
 // New opportunity (story CRM-A2.3, screen 25): a form over an account's page, opened from its header and its Opportunities tab (D-436). The account is filled in and
 // is not a choice (an opportunity is moved to another account by a move, CRM-A2.2). The database decides who may add one, an archived account, a closing firm,
@@ -145,8 +146,8 @@ function NewOpportunityForm({ firmId, accountId, person, renewal, startQuote, co
           line: lineOf(v.line),
         }) };
       } catch (e) {
-        if (e instanceof OpportunityError && e.kind === "renewalTaken") onRenewalTaken?.();
-        if (e instanceof OpportunityError && e.kind !== "failed") throw new SaveRefused(e.message, e.kind === "notAllowed" ? (OWNER_RULE.test(e.message) ? "owner" : undefined) : e.kind === "invalid" ? fieldOf(e.message) : undefined);
+        if (e instanceof Refusal && e.kind === "renewalTaken") onRenewalTaken?.();
+        if (isRefused(e)) throw new SaveRefused(e.message, e.kind === "notAllowed" ? (OWNER_RULE.test(e.message) ? "owner" : undefined) : e.kind === "invalid" ? fieldOf(e.message) : undefined);
         throw e;
       }
     },

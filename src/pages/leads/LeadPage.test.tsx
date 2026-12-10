@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import type { LeadPage as Page } from "@/lib/leadPageApi";
 import type { ActivityItem } from "@/lib/activityApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // A lead's page through a faked client (story CRM-L2.1, slice 8.5, screen 15): what a person sees and does. The database's own rules (who may see a lead, who may
 // change it, Working, Not a fit and Reopen, the version) are tested in supabase/tests/lead_page.sql; here the client answers and the page draws it.
@@ -351,8 +352,8 @@ describe("LeadPage: the states", () => {
   // Catches: a load that failed said as a lead that isn't there, with no way to try again.
   it("says the page failed to load, with Try again", async () => {
     const user = userEvent.setup();
-    const { ContactError } = await import("@/lib/contactApi");
-    client.getLeadPage.mockRejectedValueOnce(new ContactError("failed", "Couldn't load the lead. Try again."));
+    
+    client.getLeadPage.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the lead. Try again."));
     renderPage();
     await user.click(await screen.findByRole("button", { name: /Try again/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Lucia Reyes" })).toBeInTheDocument();
@@ -474,8 +475,8 @@ describe("LeadPage: Convert", () => {
 
   // Catches: the database's refusal swallowed, or a dialog opened over it that cannot show it.
   it("says the database's words in a message, and opens no dialog, when it refuses the convert", async () => {
-    const { ContactError } = await import("@/lib/contactApi");
-    convert.convertLead.mockRejectedValue(new ContactError("notAllowed", "You can't convert this lead."));
+    
+    convert.convertLead.mockRejectedValue(new Refusal("notAllowed", "You can't convert this lead."));
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("button", { name: /^Convert/ }));

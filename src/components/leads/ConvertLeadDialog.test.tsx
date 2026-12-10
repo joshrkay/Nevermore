@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 // The Convert dialog (story CRM-L2.2, screen 22) through a faked client: what the agent sees and chooses. The database's rules are tested in
 // supabase/tests/convert_lead.sql and the client's shapes in src/lib/leadConvertApi.test.ts.
@@ -233,8 +234,8 @@ describe("ConvertLeadDialog: refused", () => {
   // Catches: a refusal that closes the dialog or loses what was typed (the agent would start again), or is said in words other than the database's.
   it("shows the database's own words and stays open with what was typed", async () => {
     const user = userEvent.setup();
-    const { ContactError } = await import("@/lib/contactApi");
-    api.convertLead.mockRejectedValue(new ContactError("invalid", "This opportunity's name is too long.", "22023"));
+    
+    api.convertLead.mockRejectedValue(new Refusal("invalid", "This opportunity's name is too long.", "22023"));
     renderDialog();
     const name = await screen.findByLabelText("Opportunity name");
     await user.type(name, " for January");

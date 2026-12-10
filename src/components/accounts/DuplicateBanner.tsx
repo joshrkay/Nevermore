@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { keptSeparateWords } from "@/data/mergeWords";
-import { MergeError, keepAccountSeparate } from "@/lib/mergeApi";
+import { keepAccountSeparate } from "@/lib/mergeApi";
+import { refusedWords } from "@/lib/refusal";
 
 // The possible-duplicate banner on an account's page (story CRM-S4.3a, screen 37; D-193, D-645, D-661). An account the chain made when a match existed (CRM-Q1.1b) is
 // marked "Possible duplicate of ..." for an agent to merge or keep. "Merge" opens the dialog with the marked account's original kept; "Keep separate" clears the mark
@@ -31,7 +32,7 @@ export function DuplicateBanner({ firmId, accountId, mark, canAct, onMerge, onKe
       toast.success(keptSeparateWords(done.wasDuplicateOf?.name ?? null));
       onKeptSeparate();
     } catch (e) {
-      setProblem(e instanceof MergeError ? e.message : "Couldn't keep these separate. Check your connection and try again.");
+      setProblem(refusedWords(e, true) ?? "Couldn't keep these separate. Check your connection and try again.");
       setBusy(false);
     }
   };

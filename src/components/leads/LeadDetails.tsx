@@ -10,8 +10,8 @@ import { LEAD_SOURCE_LABELS } from "@/data/leads";
 import { leadEditOf, leadEditSchema, leadFormOf, leadFormOfLead, type LeadForm } from "@/data/leadPage";
 import { listAccountOwners } from "@/lib/accountCreateApi";
 import { listFirmMembers } from "@/lib/accountsApi";
-import { ContactError } from "@/lib/contactApi";
 import { updateLead, type LeadFields } from "@/lib/leadPageApi";
+import { isRefused } from "@/lib/refusal";
 
 // The lead's own fields, down one side of its page (story CRM-L2.1, screen 15): the standard fields as they are, edited in place (CRM-S4.1) from the version the
 // person started from. The firm's own fields follow them with Epic 9 (D-805). Edit is offered only when the database says the person may change the lead
@@ -79,7 +79,7 @@ export function LeadDetailsPanel({ firmId, lead, canChange, onSaved }: {
         if (!("lead" in answer)) throw new SaveConflict({ conflict: true, currentVersion: answer.currentVersion, current: leadFormOf(answer.current), changed: answer.changed });
         return answer.lead;
       } catch (e) {
-        if (e instanceof ContactError && e.kind !== "failed") {
+        if (isRefused(e)) {
           const field = /the owner\b|give a lead only/i.test(e.message) ? "owner_id" : e.message.startsWith("Enter an email") ? "email" : undefined;
           throw new SaveRefused(e.message, field);
         }

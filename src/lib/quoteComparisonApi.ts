@@ -2,8 +2,9 @@ import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { lineOf, QUOTE_LINE_AREAS, type QuoteArea, type QuoteLine } from "@/data/lines";
 import type { QuoteAdminFeeBasis, QuoteKind } from "@/data/quoteRequests";
-import { OpportunityError } from "@/lib/opportunityPageApi";
 import type { ComparisonBasis } from "@/lib/annualTotal";
+import { OPPORTUNITY_WORDS } from "@/lib/opportunityPageApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // The comparison of an opportunity's quotes and the notes on it (N-3.1, N-3.2, slice 7.7; 20261125110000_quote_comparison.sql). One read, `opportunity_quote_comparison`,
 // answers one column for each PEO (or, on a workers' comp search, each carrier: ADR 0029) with its current quote; a cost area a quote leaves out is null, never an
@@ -116,12 +117,8 @@ const answerShape = z.object({
 const FALLBACK = "Couldn't load the comparison. Try again.";
 
 /** A refusal in the screen's shape: the database's one answer for an opportunity that isn't there or isn't theirs is `notFound`. */
-function refusal(error: { code?: string; message?: string }): Error {
-  if (error.code === "PT404") return new OpportunityError("notFound", "That opportunity isn't available.", error.code);
-  if (error.code === "PT423" || error.code === "55000") return new OpportunityError("readOnly", error.message || "This can't be changed right now.", error.code);
-  if (error.code === "22023") return new OpportunityError("invalid", error.message || FALLBACK, error.code);
-  return new OpportunityError("failed", FALLBACK, error.code);
-}
+const refusal = (error: DbError): Refusal =>
+  refusalOf(error, { ...OPPORTUNITY_WORDS, fallback: FALLBACK, also: { "55000": { kind: "readOnly", words: "This can't be changed right now." }, "42501": { kind: "failed", words: () => FALLBACK } } });
 
 export interface NewComparisonNote { quoteRequestId: number | null; area: ComparisonArea | null; visibility: "internal" | "client"; body: string }
 
@@ -137,7 +134,7 @@ export async function getQuoteComparison(firmId: string, opportunityId: string):
   const { data, error } = await supabase.rpc("opportunity_quote_comparison", { p_firm_id: firmId, p_opportunity_id: opportunityId });
   if (error) throw refusal(error);
   const parsed = answerShape.safeParse(data);
-  if (!parsed.success) throw new OpportunityError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   const a = parsed.data;
   return {
     line: lineOf(a.line),

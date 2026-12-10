@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { previewMerge, mergeAccounts, mergeContacts, keepAccountSeparate, resolveMergedRecord, MergeError } = await import("./mergeApi");
+const { previewMerge, mergeAccounts, mergeContacts, keepAccountSeparate, resolveMergedRecord } = await import("./mergeApi");
 
 const caught = async (call: () => Promise<unknown>) => {
   try {
@@ -49,8 +50,8 @@ describe("mergeApi", () => {
   ])("refuses %s", async (_label, data) => {
     rpc.mockResolvedValue({ data, error: null });
     const e = await caught(() => previewMerge("f1", "account", "a1", "a2"));
-    expect(e).toBeInstanceOf(MergeError);
-    expect((e as InstanceType<typeof MergeError>).kind).toBe("failed");
+    expect(e).toBeInstanceOf(Refusal);
+    expect((e as InstanceType<typeof Refusal>).kind).toBe("failed");
   });
 
   // Catches: the versions left off (a merge would overwrite a change nobody saw), the choices not sent, or the counts renamed wrongly.
@@ -93,7 +94,7 @@ describe("mergeApi", () => {
     rpc.mockResolvedValue({ data: null, error: null });
     expect(await resolveMergedRecord("f1", "account", "a9")).toBeNull();
     rpc.mockResolvedValue({ data: { kind: "lead", id: "x", name: "x" }, error: null });
-    expect((await caught(() => resolveMergedRecord("f1", "account", "a9")) as InstanceType<typeof MergeError>).kind).toBe("failed");
+    expect((await caught(() => resolveMergedRecord("f1", "account", "a9")) as InstanceType<typeof Refusal>).kind).toBe("failed");
   });
 
   // Catches: a refusal whose words are lost, or one kind read as another (a stale version told to the person as "not allowed").
@@ -102,8 +103,8 @@ describe("mergeApi", () => {
   ])("reads %s as %s", async (code, kind) => {
     rpc.mockResolvedValue(refused(code, "In words."));
     const e = await caught(() => mergeAccounts("f1", "a1", "a2", {}, { kept: 1, removed: 1 }));
-    expect(e).toBeInstanceOf(MergeError);
-    expect((e as InstanceType<typeof MergeError>).kind).toBe(kind);
+    expect(e).toBeInstanceOf(Refusal);
+    expect((e as InstanceType<typeof Refusal>).kind).toBe(kind);
     if (code !== "XX000" && code !== "PT404") expect((e as Error).message).toBe("In words.");
   });
 });

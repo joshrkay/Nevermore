@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { BulkChangeError, outcome, refusal, undoOutcome, type BulkOutcome, type BulkSelection, type UndoOutcome } from "@/lib/bulkChangeApi";
+import { outcome, refusal, undoOutcome, type BulkOutcome, type BulkSelection, type UndoOutcome } from "@/lib/bulkChangeApi";
 import type { LEAD_NOT_FIT_REASONS } from "@/lib/leadsApi";
+import { Refusal } from "@/lib/refusal";
 
 type LeadNotFitReason = (typeof LEAD_NOT_FIT_REASONS)[number];
 
@@ -84,7 +85,7 @@ export async function listLeadsBin(firmId: string, page = 1): Promise<{ rows: Bi
   const { data, error } = await supabase.rpc("leads_bin", { p_firm_id: firmId, p_page: page });
   if (error) throw refusal(error, "Couldn't load the deleted leads.");
   const parsed = binSchema.safeParse(data);
-  if (!parsed.success) throw new BulkChangeError("failed", "Couldn't load the deleted leads.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't load the deleted leads.");
   return { rows: parsed.data.rows as BinnedLead[], total: parsed.data.total, page: parsed.data.page, pageSize: parsed.data.page_size };
 }
 
@@ -93,7 +94,7 @@ export async function restoreLeads(firmId: string, ids: string[]): Promise<{ res
   const { data, error } = await supabase.rpc("restore_leads", { p_firm_id: firmId, p_ids: ids });
   if (error) throw refusal(error, "Couldn't restore. Try again.");
   const parsed = z.object({ restored: z.number().int().min(0), unavailable: z.number().int().min(0) }).safeParse(data);
-  if (!parsed.success) throw new BulkChangeError("failed", "Couldn't restore. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't restore. Try again.");
   return parsed.data as { restored: number; unavailable: number };
 }
 

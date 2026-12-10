@@ -4,8 +4,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { personNameParts } from "@/data/leadPage";
-import { ContactError } from "@/lib/contactApi";
 import { addSenderAsContact } from "@/lib/conversationApi";
+import { refusedWords } from "@/lib/refusal";
 
 const FALLBACK = "Couldn't add the contact. Check your connection and try again.";
 
@@ -39,7 +39,7 @@ export function AddSenderAsContact({ firmId, message, onAdded }: { firmId: strin
     try {
       await addSenderAsContact(firmId, message.id, { firstName, lastName, title, phone });
     } catch (err) {
-      setProblem(err instanceof ContactError && err.kind !== "failed" ? err.message : FALLBACK);
+      setProblem(refusedWords(err) ?? FALLBACK);
       setSaving(false);
       return;
     }

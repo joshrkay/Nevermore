@@ -8,7 +8,8 @@ import { accountFieldsSchemaFor } from "@/data/accountFields";
 import { addressLines, editOf, formOf, NOT_GIVEN, sourceWords, valueWords, type AccountForm } from "@/data/accountPage";
 import { listFirmMembers } from "@/lib/accountsApi";
 import { accountKey, useIntakeSaysQuery } from "./useAccountQueries";
-import { AccountError, updateAccount, type AccountDetails as Details, type AccountFields } from "@/lib/accountPageApi";
+import { updateAccount, type AccountDetails as Details, type AccountFields } from "@/lib/accountPageApi";
+import { Refusal, refusedWords } from "@/lib/refusal";
 
 // The account's own fields, down one side of the Overview (story CRM-A2.1b): shown as they are, and edited in place (CRM-S4.1) from the version the person
 // started from. Edit is offered only when the database says the person may change the account (`canChange`, the level rule, D-209), and what the database
@@ -104,7 +105,7 @@ export function AccountDetailsPanel({ firmId, account, canChange, onSaved }: {
       return answer.account;
     },
     // A number the database's integer can't hold is said under Employees; its other refusals keep the form's usual words.
-    explain: (e) => (e instanceof AccountError && e.code === "22003" ? { message: e.message, field: "employees" } : undefined),
+    explain: (e) => (e instanceof Refusal && e.code === "22003" ? { message: e.message, field: "employees" } : undefined),
     conflictDialog,
     savedValues: (saved) => formOf(saved),
     onSaved: (saved) => {
@@ -141,7 +142,7 @@ export function AccountDetailsPanel({ firmId, account, canChange, onSaved }: {
       onSaved(answer.account);
       await queryClient.invalidateQueries({ queryKey: [...accountKey(firmId, account.id), "intake-says"] });
     } catch (e) {
-      toast.error(e instanceof AccountError ? e.message : "Couldn't save the account. Check your connection and try again.");
+      toast.error(refusedWords(e, true) ?? "Couldn't save the account. Check your connection and try again.");
     } finally {
       setUsing(false);
     }

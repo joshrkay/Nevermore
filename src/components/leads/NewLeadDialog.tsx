@@ -11,8 +11,8 @@ import { nameRule, optionalEmailRule, phoneRule, stateRule, wholeNumberRule } fr
 import { US_STATE_CODES } from "@/data/chamberValidation";
 import { useAuth } from "@/hooks/useAuth";
 import { listAccountOwners } from "@/lib/accountCreateApi";
-import { AccountError } from "@/lib/accountPageApi";
 import { createLead, type MadeLead } from "@/lib/leadCreateApi";
+import { isRefused } from "@/lib/refusal";
 
 // New lead (story CRM-L1.2a, slice 8.2, screen 21): a form over the Leads table (CRM-L1.1a, slice 8.3, mounts it). Saving makes the lead and hands it to the
 // page. The database decides who may make a lead and for whom (the level rule, D-809), the closing firm, Nevermore support and every field; this form says what
@@ -78,7 +78,7 @@ export function NewLeadDialog({ firmId, person, onClose, onCreated }: {
           ownerId: v.owner || null,
         }) };
       } catch (e) {
-        if (e instanceof AccountError && e.kind !== "failed") {
+        if (isRefused(e)) {
           const field = e.kind === "notAllowed" ? "owner" : e.message.startsWith("Enter an email") ? "email" : e.message.startsWith("Enter a phone") ? "phone" : undefined;
           throw new SaveRefused(e.message, field);
         }

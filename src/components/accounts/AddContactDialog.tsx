@@ -13,7 +13,8 @@ import { Field, FormActions, SaveRefused, SelectInput, useAlternateFlag, useAlte
 import { contactFieldsSchema } from "@/data/contactFields";
 import { useAuth } from "@/hooks/useAuth";
 import { listAccountOwners } from "@/lib/accountCreateApi";
-import { addContact, ContactError, getAddContactContext, type AddContactContext, type AddedContact } from "@/lib/contactApi";
+import { addContact, getAddContactContext, type AddContactContext, type AddedContact } from "@/lib/contactApi";
+import { Refusal } from "@/lib/refusal";
 
 // Add a contact (story CRM-A2.2, screen 24): a form over an account's page. The account is filled in and is not a choice (a contact is moved to another account
 // by Move, which asks the level rule on both). The database decides who may add one, an archived account, the owner (the level rule, D-209) and every field
@@ -104,7 +105,7 @@ function AddContactForm({ firmId, accountId, person, context, onClose, onAdded, 
           isMain: v.is_main, doNotEmail: v.do_not_email,
         }), again };
       } catch (e) {
-        if (e instanceof ContactError && (e.kind === "invalid" || e.kind === "notAllowed" || e.kind === "archived" || e.kind === "readOnly")) {
+        if (e instanceof Refusal && (e.kind === "invalid" || e.kind === "notAllowed" || e.kind === "archived" || e.kind === "readOnly")) {
           // Only a refusal about the owner chosen belongs under Owner; the refusal to replace the main contact is the form's own.
           const field = /the owner\b|for yourself/i.test(e.message) ? "owner" : e.message.startsWith("Enter an email") ? "email" : undefined;
           throw new SaveRefused(e.message, field);

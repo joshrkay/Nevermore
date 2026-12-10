@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { toast } from "sonner";
-import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -10,9 +8,8 @@ import { Field, FormActions, SaveConflict, SaveRefused, SelectInput, useWorkspac
 import { addRenewalSchema, editRenewalSchema, kindLabel, notRenewedSchema, RENEWAL_KINDS } from "@/data/renewals";
 import { formatDay } from "@/data/accountPage";
 import { NOT_THEIRS } from "./renewalActions";
-import {
-  addRenewal, deleteRenewal, markNotRenewed, RenewalError, updateRenewal, type Renewal, type RenewalConflict, type RenewalSaved,
-} from "@/lib/renewalsApi";
+import { addRenewal, deleteRenewal, markNotRenewed, updateRenewal, type Renewal, type RenewalConflict, type RenewalSaved } from "@/lib/renewalsApi";
+import { refusedWords, isRefused } from "@/lib/refusal";
 
 // The forms of an account's Renewals tab (story CRM-A2.4b, screen 17): Add a renewal, Edit, "Didn't renew" and its undo, and Delete. Each is a workspace form (CRM-S4.1)
 // over the account; the database decides who may add (anyone who may see the account), who may change (whoever may change it), an archived account, a closing firm,
@@ -22,7 +19,7 @@ import {
 
 /** A refusal the form shows in the database's words (a field's, under it when the words name it). */
 const refused = (e: unknown): never => {
-  if (e instanceof RenewalError && e.kind !== "failed") throw new SaveRefused(e.message, e.kind === "invalid" ? fieldOf(e.message) : undefined);
+  if (isRefused(e)) throw new SaveRefused(e.message, e.kind === "invalid" ? fieldOf(e.message) : undefined);
   throw e;
 };
 const fieldOf = (message: string): string | undefined => {
@@ -202,7 +199,7 @@ export function DeleteRenewalDialog({ firmId, renewal, onClose, onDeleted }: { f
       else toast.success("Renewal deleted");
       onDeleted();
     } catch (e) {
-      toast.error(e instanceof RenewalError ? e.message : "Couldn't delete the renewal. Check your connection and try again.");
+      toast.error(refusedWords(e, true) ?? "Couldn't delete the renewal. Check your connection and try again.");
       onDeleted();
     } finally {
       setBusy(false);

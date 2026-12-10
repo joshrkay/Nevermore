@@ -5,9 +5,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { convertingMakes, personNameParts } from "@/data/leadPage";
-import { ContactError } from "@/lib/contactApi";
 import { convertLead, getConvertMatches, type ConvertMatch, type Converted } from "@/lib/leadConvertApi";
 import type { LeadFields } from "@/lib/leadPageApi";
+import { refusedWords } from "@/lib/refusal";
 
 /**
  * Convert a lead (story CRM-L2.2, screen 22). "Convert and start a quote" (D-810, #242) converts the same way and then has the page open New quote at the new
@@ -52,7 +52,7 @@ export function ConvertLeadDialog({ firmId, lead, onClose, onConverted }: {
       });
       onConverted(made, startQuote && made.opportunity !== null);
     } catch (err) {
-      setProblem(err instanceof ContactError && err.kind !== "failed" ? err.message : "Couldn't convert the lead. Check your connection and try again.");
+      setProblem(refusedWords(err) ?? "Couldn't convert the lead. Check your connection and try again.");
     } finally {
       setBusy(false);
     }

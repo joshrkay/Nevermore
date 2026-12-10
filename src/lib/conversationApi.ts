@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
-import { ContactError, refusal } from "@/lib/contactApi";
+import { refusal } from "@/lib/contactApi";
+import { Refusal } from "@/lib/refusal";
 
 // What the place to write asks the database (story CRM-E1.2, slice 6.3; 20261122090000_conversations.sql, 20261122160000_conversation_files.sql). The
 // database decides every rule (who may write, Do not email, the files a message may carry, a closing firm, Nevermore support); this only puts its answers
@@ -169,6 +170,6 @@ export async function addSenderAsContact(firmId: string, messageId: string, cont
   });
   if (error) throw refusal(error, "Couldn't add the contact. Check your connection and try again.");
   const id = ((data ?? {}) as { record?: { id?: unknown } }).record?.id;
-  if (typeof id !== "string" || id === "") throw new ContactError("failed", "Couldn't add the contact. Check your connection and try again.");
+  if (typeof id !== "string" || id === "") throw new Refusal("failed", "Couldn't add the contact. Check your connection and try again.");
   return { id };
 }

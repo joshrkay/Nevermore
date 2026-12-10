@@ -54,7 +54,7 @@ vi.mock("@/lib/exportApi", async () => ({ ...(await vi.importActual<object>("@/l
 vi.mock("@/lib/downloadFile", () => ({ downloadBlob: vi.fn() }));
 
 const { default: AccountsPage } = await import("./AccountsPage");
-const { BulkChangeError } = await import("@/lib/bulkChangeApi");
+
 const { ExportError } = await import("@/lib/exportApi");
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({

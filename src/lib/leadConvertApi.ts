@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { ContactError, refusal } from "@/lib/contactApi";
+import { refusal } from "@/lib/contactApi";
+import { Refusal } from "@/lib/refusal";
 
 // What the Convert dialog asks the database (story CRM-L2.2, screen 22; 20261122250000_convert_lead.sql). The database decides every rule; this puts the
 // dialog's choices into its parameters and its answers into the screen's shape.
@@ -67,7 +68,7 @@ export async function convertLead(firmId: string, leadId: string, c: ConvertChoi
   });
   if (error) throw refusal(error, CONVERT_FALLBACK);
   const parsed = convertedSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", CONVERT_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", CONVERT_FALLBACK);
   const p = parsed.data;
   return {
     account: p.account,
@@ -81,7 +82,7 @@ export async function getConvertMatches(firmId: string, leadId: string): Promise
   const { data, error } = await supabase.rpc("lead_convert_context", { p_firm_id: firmId, p_lead_id: leadId });
   if (error) throw refusal(error, CONTEXT_FALLBACK);
   const parsed = contextSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", CONTEXT_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", CONTEXT_FALLBACK);
   return parsed.data.matches;
 }
 
@@ -98,6 +99,6 @@ export async function leadsCanConvert(firmId: string, leadIds: string[]): Promis
   const { data, error } = await supabase.rpc("leads_can_convert", { p_firm_id: firmId, p_ids: leadIds });
   if (error) throw refusal(error, CAN_CONVERT_FALLBACK);
   const parsed = idsSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", CAN_CONVERT_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", CAN_CONVERT_FALLBACK);
   return parsed.data;
 }

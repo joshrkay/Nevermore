@@ -2,7 +2,8 @@ import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import type { WithdrawalReason } from "@/data/quoteRequests";
-import { BulkChangeError, refusal, type BulkSelection } from "@/lib/bulkChangeApi";
+import { refusal, type BulkSelection } from "@/lib/bulkChangeApi";
+import { Refusal } from "@/lib/refusal";
 
 // What a bulk change to quotes asks the database (story CRM-Q4.1, slice 5.11; 20261123180000_quotes_table.sql). The database decides every rule, as it does for
 // accounts and leads (bulkChangeApi.ts, whose refusals these share): the selection, the 1,000 cap, the level rule on the opportunity's owner, a won or lost
@@ -43,6 +44,6 @@ export async function applyQuotesBulk(firmId: string, change: QuoteBulkAction, s
   });
   if (error) throw refusal(error, "Couldn't make that change. Try again.");
   const parsed = outcomeSchema.safeParse(data);
-  if (!parsed.success) throw new BulkChangeError("failed", "Couldn't make that change. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't make that change. Try again.");
   return parsed.data as QuoteBulkOutcome;
 }

@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import type { ContactConflict, ContactPage as Page } from "@/lib/contactPageApi";
 import type { ActivityItem } from "@/lib/activityApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // A contact's page through a faked client (story CRM-C1.1, screen 18): what a person sees and does. The database's own rules (who may see a contact, who may change
 // it, the main contact, the version) are tested in supabase/tests/contact_page.sql; here the client answers and the page draws it.
@@ -36,7 +37,7 @@ const search = { noteRecentRecord: vi.fn() };
 vi.mock("@/lib/searchApi", async () => ({ ...(await vi.importActual<object>("@/lib/searchApi")), ...search }));
 
 const { default: ContactPage } = await import("./ContactPage");
-const { ContactError } = await import("@/lib/contactApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -322,7 +323,7 @@ describe("ContactPage: calls, notes and tasks", () => {
   // Catches: this list failing and taking the page with it, or no way to ask again.
   it("fails on its own, with Try again, and the rest of the page stays", async () => {
     const user = userEvent.setup();
-    client.listContactActivity.mockRejectedValueOnce(new ContactError("failed", "Couldn't load the activity. Try again."));
+    client.listContactActivity.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the activity. Try again."));
     renderPage();
     const list = within(await screen.findByRole("region", { name: /Calls, notes and tasks/ }));
     expect(await list.findByRole("alert")).toBeInTheDocument();
@@ -525,7 +526,7 @@ describe("ContactPage: edit in place", () => {
 
   // Catches: the database's refusal (the level rule on the old main contact, a closing firm) lost, or shown as a failure to try again.
   it("shows the database's refusal in its own words and keeps what was typed", async () => {
-    client.updateContact.mockRejectedValue(new ContactError("notAllowed", "Only someone who may change Sam Park can make another contact the main one.", "42501"));
+    client.updateContact.mockRejectedValue(new Refusal("notAllowed", "Only someone who may change Sam Park can make another contact the main one.", "42501"));
     renderPage();
     const user = await open();
     await user.type(screen.getByLabelText("Title"), "!");
@@ -662,7 +663,7 @@ describe("ContactPage: the states", () => {
 
   it("says the whole page failed, with Try again", async () => {
     const user = userEvent.setup();
-    client.getContactPage.mockRejectedValueOnce(new ContactError("failed", "Couldn't load the contact. Try again."));
+    client.getContactPage.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the contact. Try again."));
     renderPage();
     await user.click(await screen.findByRole("button", { name: /Try again/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Elena Marsh" })).toBeInTheDocument();

@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { oneClickConvertChoice } from "@/data/leadPage";
-import { ContactError } from "@/lib/contactApi";
 import { convertLead, getConvertMatches, type ConvertMatch, type Converted } from "@/lib/leadConvertApi";
 import type { LeadFields } from "@/lib/leadPageApi";
 import { ConvertLeadDialog } from "./ConvertLeadDialog";
+import { refusedWords } from "@/lib/refusal";
 
 /**
  * Convert in one click (story CRM-L2.2; the founder's direction that Convert should not be a form to fill in). Pressing Convert asks the database which accounts the
@@ -41,7 +41,7 @@ export function useConvertLead(firmId: string | undefined, onConverted: (made: C
       }
       onConverted(await convertLead(firmId, lead.id, choice), false);
     } catch (err) {
-      toast.error(err instanceof ContactError && err.kind !== "failed" ? err.message : "Couldn't convert the lead. Check your connection and try again.");
+      toast.error(refusedWords(err) ?? "Couldn't convert the lead. Check your connection and try again.");
     } finally {
       setConverting(false);
     }

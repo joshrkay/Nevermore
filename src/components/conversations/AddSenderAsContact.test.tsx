@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ContactError } from "@/lib/contactApi";
+import { Refusal } from "@/lib/refusal";
 
 // A new sender's message offered as a contact on the account (story CRM-E1.3, slice 6.4: "a sender not seen before is marked new and offered as a contact on
 // that account"; add_sender_as_contact, supabase/tests/conversation_replies.sql). The database decides who is offered and every rule of the contact it makes;
@@ -64,7 +64,7 @@ describe("AddSenderAsContact", () => {
   it("shows the database's own words when it refuses, and stays open", async () => {
     const user = userEvent.setup();
     const onAdded = renderOffer({ ...sender, fromName: null });
-    addSenderAsContact.mockRejectedValue(new ContactError("invalid", "Enter the contact's last name.", "22023"));
+    addSenderAsContact.mockRejectedValue(new Refusal("invalid", "Enter the contact's last name.", "22023"));
     await user.click(screen.getByRole("button", { name: "Add as contact" }));
     const dialog = await screen.findByRole("dialog", { name: "Add aisha.khan@harborview.example as a contact" });
     await user.click(within(dialog).getByRole("button", { name: "Add contact" }));

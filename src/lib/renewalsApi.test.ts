@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { addRenewal, deleteRenewal, getAccountRenewals, markNotRenewed, RenewalError, undoNotRenewed, updateRenewal } = await import("./renewalsApi");
+const { addRenewal, deleteRenewal, getAccountRenewals, markNotRenewed, undoNotRenewed, updateRenewal } = await import("./renewalsApi");
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: "r1", account_id: "a1", kind: "peo_placement", with_whom: "Justworks", renews_on: "2027-01-01", days_away: 45, placement_id: "p1",
@@ -56,7 +57,7 @@ describe("addRenewal", () => {
     for (const [code, kind] of [["22023", "invalid"], ["42501", "notAllowed"], ["55000", "archived"], ["PT423", "readOnly"], ["PT404", "notFound"], ["PT409", "taken"]] as const) {
       rpc.mockResolvedValue({ data: null, error: { code, message: "In words." } });
       const e = await caught(() => addRenewal("f1", "a1", { kind: "current_plan", withWhom: "A", renewsOn: "2027-01-01", placementStartOn: "" }));
-      expect(e).toBeInstanceOf(RenewalError);
+      expect(e).toBeInstanceOf(Refusal);
       expect(e).toMatchObject({ kind });
     }
     rpc.mockResolvedValue({ data: null, error: { code: "XX000", message: "boom" } });

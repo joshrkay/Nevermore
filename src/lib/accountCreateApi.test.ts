@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
 const { createAccount, listAccountOwners } = await import("./accountCreateApi");
-const { AccountError } = await import("./accountPageApi");
+
 type NewAccount = import("./accountCreateApi").NewAccount;
 
 const made = {
@@ -74,7 +75,7 @@ describe("createAccount", () => {
   it("says what the database refused, in its own words", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "Give the account a name." } });
     const e = await caught(() => createAccount("f1", input));
-    expect(e).toBeInstanceOf(AccountError);
+    expect(e).toBeInstanceOf(Refusal);
     expect(e).toMatchObject({ kind: "invalid", message: "Give the account a name." });
   });
 
