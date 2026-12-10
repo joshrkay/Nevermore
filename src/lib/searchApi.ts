@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { classifyApiError } from "@/lib/advisorApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What the search box asks the database (story CRM-S1.2b; 20261119230000_search_everywhere.sql): the accounts, contacts, opportunities and quotes of one firm
 // that the person may see and whose own fields hold every word typed (five of each kind), and each person's last opened records. The database decides every
@@ -47,30 +47,19 @@ export interface SearchResult {
   quotes: SearchGroup<Extract<SearchHit, { kind: "quote" }>>;
 }
 
-export class SearchError extends Error {
-  constructor(
-    message: string,
-    readonly code?: string,
-    /** The session has ended: the page signs the person out rather than retrying. */
-    readonly unauthenticated = false,
-  ) {
-    super(message);
-    this.name = "SearchError";
-  }
-  /** The database refused: the person is no member of that firm. */
-  get forbidden() {
-    return this.code === "42501";
-  }
-}
-
 const FALLBACK = "Couldn't search just now. Try again.";
 
-const refusal = (error: { message: string; code?: string }): SearchError => {
-  if (error.code === "42501") return new SearchError("You don't have access to this firm's records.", error.code);
-  if (error.code === "PT423") return new SearchError("This firm can only be looked at, not changed.", error.code);
-  const classified = classifyApiError(error, FALLBACK);
-  return new SearchError(classified.message, error.code, classified.unauthenticated);
-};
+const refusal = (error: DbError): Refusal =>
+  refusalOf(error, {
+    fallback: FALLBACK,
+    notFound: FALLBACK,
+    also: {
+      // The database refused: the person is no member of that firm.
+      "42501": { kind: "notAllowed", words: () => "You don't have access to this firm's records." },
+      PT423: { kind: "readOnly", words: () => "This firm can only be looked at, not changed." },
+      "22023": { kind: "failed", words: () => FALLBACK },
+    },
+  });
 
 const text = z.string().nullable();
 const archived = z.boolean();
@@ -166,7 +155,7 @@ export async function searchRecords(firmId: string, words: string): Promise<Sear
   const { data, error } = await supabase.rpc("search_records", { p_firm_id: firmId, p_query: words });
   if (error) throw refusal(error);
   const parsed = searchSchema.safeParse(data);
-  if (!parsed.success) throw new SearchError(FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   const d = parsed.data;
   const of = <T extends SearchHit>(g: Rows<Row>): SearchGroup<T> => ({ rows: g.rows.map((r) => hitOf(r) as T), more: g.more });
   return {
@@ -190,6 +179,6 @@ export async function myRecentRecords(firmId: string, limit: number = RECENT_SHO
   const { data, error } = await supabase.rpc("my_recent_records", { p_firm_id: firmId, p_limit: limit });
   if (error) throw refusal(error);
   const parsed = recentSchema.safeParse(data);
-  if (!parsed.success) throw new SearchError(FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   return parsed.data.rows.map((r) => ({ ...hitOf(r), openedAt: r.opened_at }));
 }

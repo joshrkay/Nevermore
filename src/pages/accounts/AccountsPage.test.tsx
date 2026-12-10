@@ -54,7 +54,7 @@ const downloadBlob = vi.fn();
 vi.mock("@/lib/downloadFile", () => ({ downloadBlob: (...a: unknown[]) => downloadBlob(...a) }));
 
 const { default: AccountsPage } = await import("./AccountsPage");
-const { ExportError } = await import("@/lib/exportApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -611,7 +611,7 @@ describe("the Accounts page: Export", () => {
   // Catches: the database's refusal swallowed or shown as its own text.
   it("says in words why an export was refused", async () => {
     const user = userEvent.setup();
-    exportRows.mockRejectedValue(new ExportError("tooMany", "That is too many rows. Narrow it with a filter and export again."));
+    exportRows.mockRejectedValue(new Refusal("tooMany", "That is too many rows. Narrow it with a filter and export again."));
     renderAt();
     await press(user);
     expect(await screen.findByText("That is too many rows. Narrow it with a filter and export again.")).toBeInTheDocument();
@@ -623,7 +623,7 @@ describe("the Accounts page: Export", () => {
     const user = userEvent.setup();
     mfa.listFactors.mockResolvedValue({ data: { totp: [{ id: "factor-1" }], all: [] }, error: null });
     mfa.challengeAndVerify.mockResolvedValue({ data: {}, error: null });
-    exportRows.mockRejectedValueOnce(new ExportError("signInAgain", "Sign in again to export a whole table.")).mockResolvedValue(answer([exported()]));
+    exportRows.mockRejectedValueOnce(new Refusal("signInAgain", "Sign in again to export a whole table.")).mockResolvedValue(answer([exported()]));
     renderAt("/accounts?filter=status:any_of:client");
     await press(user);
     const dialog = await screen.findByRole("dialog");

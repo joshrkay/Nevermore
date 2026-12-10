@@ -11,9 +11,7 @@ vi.mock("@/hooks/useFirmAddress", () => ({ useFirmAddress: () => firm.current })
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 const invitations = { fetchMyFirm: vi.fn(), fetchPendingInvitations: vi.fn(), inviteMember: vi.fn(), resendInvitation: vi.fn(), cancelInvitation: vi.fn() };
 vi.mock("@/lib/invitationApi", () => invitations);
-class JoinByOrganisationError extends Error {}
 const join = {
-  JoinByOrganisationError,
   fetchOrganisations: vi.fn(), addOrganisation: vi.fn(), removeOrganisation: vi.fn(),
   fetchJoinRequests: vi.fn(), approveJoinRequest: vi.fn(), declineJoinRequest: vi.fn(),
 };
@@ -91,7 +89,7 @@ describe("FirmInvitationsPage: organisations and people who asked to join", () =
 
   // Catches: the database's refusal of a free-mail domain is swallowed or shown as a generic failure, or the typed words are lost.
   it("shows the database's reason when it will not list one, and keeps what was typed", async () => {
-    join.addOrganisation.mockRejectedValue(new JoinByOrganisationError("A free-mail domain or personal-account tenant can never be listed: it would match everyone with a free account"));
+    join.addOrganisation.mockRejectedValue(new Error("A free-mail domain or personal-account tenant can never be listed: it would match everyone with a free account"));
     renderPage();
     fireEvent.change(await screen.findByLabelText("Google domain"), { target: { value: "gmail.com" } });
     fireEvent.change(screen.getByLabelText("Name of the organisation"), { target: { value: "Everyone" } });
@@ -171,7 +169,7 @@ describe("FirmInvitationsPage: organisations and people who asked to join", () =
 
   // Catches: a refused approval (someone else decided first) looks like success.
   it("tells the owner when an approval is refused, and still reloads the list", async () => {
-    join.approveJoinRequest.mockRejectedValue(new JoinByOrganisationError("Someone has already decided that request."));
+    join.approveJoinRequest.mockRejectedValue(new Error("Someone has already decided that request."));
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Approve new@advisory.example" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Someone has already decided that request."));

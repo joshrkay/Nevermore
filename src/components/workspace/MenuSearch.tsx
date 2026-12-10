@@ -11,7 +11,8 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { STAGE_LABELS } from "@/data/accountPage";
 import { LEAD_STATUS_LABELS } from "@/data/leads";
 import { searchLeads, type LeadHit } from "@/lib/leadSearchApi";
-import { myRecentRecords, searchRecords, SearchError, type SearchGroup, type SearchHit, type SearchKind } from "@/lib/searchApi";
+import { myRecentRecords, searchRecords, type SearchGroup, type SearchHit, type SearchKind } from "@/lib/searchApi";
+import { Refusal } from "@/lib/refusal";
 import { RECENT_RECORDS_KEY } from "./useNoteOpened";
 import { useWorkspace } from "./useWorkspace";
 
@@ -147,7 +148,7 @@ export default function MenuSearch() {
   const recent = useQuery({ queryKey: [...RECENT_RECORDS_KEY, firmId, userId], queryFn: () => myRecentRecords(firmId as string), enabled: !!firmId && !!userId && open && !typing, retry: false, staleTime: 0 });
 
   // A lapsed session signs the person out, as every failed load does (LoadFailed).
-  const lapsed = [found.error, recent.error].some((e) => (e as Partial<SearchError> | null)?.unauthenticated);
+  const lapsed = [found.error, recent.error].some((e) => (e as Partial<Refusal> | null)?.unauthenticated);
   useEffect(() => { if (lapsed) void signOut("expired"); }, [lapsed, signOut]);
 
   if (!firmId) return null;
@@ -160,7 +161,7 @@ export default function MenuSearch() {
   const leadRows = shown && leads.data && leads.data.query === term ? leads.data.rows : [];
   // "Nothing matches" waits for the leads too, so it is never said and then taken back.
   const nothing = shown && !leads.isPending && leadRows.length === 0 && [result.accounts, result.contacts, result.opportunities, result.quotes].every((g) => g.rows.length === 0);
-  const failure = typing && found.isError ? (found.error instanceof SearchError ? found.error.message : "Couldn't search just now. Try again.") : null;
+  const failure = typing && found.isError ? (found.error instanceof Refusal ? found.error.message : "Couldn't search just now. Try again.") : null;
 
   return (
     <div ref={root} className="relative px-3 pb-2" onKeyDown={(e) => { if (e.key === "Escape" && open) end(); }}>

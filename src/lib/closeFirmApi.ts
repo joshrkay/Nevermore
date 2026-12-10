@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { classifyApiError } from "@/lib/advisorApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What the screens ask the database when a firm is closed (story CRM-P1.7). The database decides every rule: only a current owner of
 // the firm, at its address, asks or withdraws; a refused or suspended firm can't; the name must be typed; a firm closes 30 days after
@@ -9,23 +10,17 @@ import { classifyApiError } from "@/lib/advisorApi";
 /** A date in words, in the person's own time zone: "December 18, 2026". */
 export const closingDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
 
-export class CloseFirmError extends Error {}
-
-type DbError = { code?: string; message?: string };
-
-function refusal(error: DbError, fallback: string): Error {
-  // A session the server no longer accepts is said in its own words.
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "22023": return new CloseFirmError("Type the firm's name exactly as it is written above.");
-    case "42501": return new CloseFirmError("Only an owner of the firm can do that.");
-    case "PT403": return new CloseFirmError("This firm takes the intakes people start on Nevermore, so it can't be closed.");
-    case "PT409": return new CloseFirmError(error.message || fallback);
-    case "PT423": return new CloseFirmError("This firm is closing and can't be changed.");
-    default: return new CloseFirmError(fallback);
-  }
-}
+const refusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    fallback,
+    also: {
+      "22023": { kind: "invalid", words: () => "Type the firm's name exactly as it is written above." },
+      "42501": { kind: "notAllowed", words: () => "Only an owner of the firm can do that." },
+      PT403: { kind: "notAllowed", words: () => "This firm takes the intakes people start on Nevermore, so it can't be closed." },
+      PT409: "invalid",
+      PT423: { kind: "readOnly", words: () => "This firm is closing and can't be changed." },
+    },
+  });
 
 /** Asks to close the firm. Returns when it will close: 30 days from now, unless an owner withdraws first. */
 export async function requestFirmClosure(firmId: string, firmName: string): Promise<string> {

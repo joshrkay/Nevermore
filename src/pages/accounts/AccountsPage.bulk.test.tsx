@@ -55,7 +55,7 @@ vi.mock("@/lib/downloadFile", () => ({ downloadBlob: vi.fn() }));
 
 const { default: AccountsPage } = await import("./AccountsPage");
 
-const { ExportError } = await import("@/lib/exportApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Lead", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -140,7 +140,7 @@ describe("the bulk bar", () => {
   it("exports all that match with the step-up the toolbar's Export gives", async () => {
     const user = userEvent.setup();
     mfa.listFactors.mockResolvedValue({ data: { totp: [{ id: "factor-1" }], all: [] }, error: null });
-    exportRows.mockRejectedValueOnce(new ExportError("signInAgain", "Sign in again to export a whole table."));
+    exportRows.mockRejectedValueOnce(new Refusal("signInAgain", "Sign in again to export a whole table."));
     renderAt("/accounts?filter=status:any_of:client");
     await screen.findByRole("link", { name: "Solis Home Care" });
     await user.click(screen.getByRole("checkbox", { name: "Select all accounts on this page" }));

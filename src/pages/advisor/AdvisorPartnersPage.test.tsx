@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { goOffline, goOnline, restoreConnection } from "@/test/connection";
 import { blobBytes, blobText } from "@/test/blob";
+import { Refusal } from "@/lib/refusal";
 
 const signOut = vi.fn();
 // Whether the person has an authenticator decides how they step up for an export (`mfa` below), not how they signed in.
@@ -21,7 +22,7 @@ const api = {
   updateReferralPartner: vi.fn(),
 };
 vi.mock("@/lib/advisorApi", () => api);
-// The Export button asks the database through exportRows (its refusals are the real ExportError) and hands the file to downloadBlob: both are faked here,
+// The Export button asks the database through exportRows (its refusals are the real Refusal) and hands the file to downloadBlob: both are faked here,
 // so the test sees the file the person would have been given, never the browser's own download.
 // The authenticator's calls (src/lib/secondFactor.ts), faked at the client: which app the person has, and whether a code is right.
 const mfa = { listFactors: vi.fn(), challengeAndVerify: vi.fn() };
@@ -33,7 +34,7 @@ vi.mock("@/lib/downloadFile", () => ({ downloadBlob: (...a: unknown[]) => downlo
 
 const { default: AdvisorPartnersPage } = await import("./AdvisorPartnersPage");
 const { DEFAULT_FIRM_ID } = await import("@/data/referralPartners");
-const { ExportError } = await import("@/lib/exportApi");
+
 const { WorkspaceContext } = await import("@/components/workspace/workspaceContext");
 
 // Every intake a browser starts belongs to the default firm (D-101), so only its partners' links can work today.
@@ -1326,7 +1327,7 @@ describe("AdvisorPartnersPage", () => {
     });
 
     describe("when the last sign-in is too old for a whole table (PT401)", () => {
-      const tooOld = () => new ExportError("signInAgain", "Sign in again to export a whole table.");
+      const tooOld = () => new Refusal("signInAgain", "Sign in again to export a whole table.");
       /** The first export is refused for its sign-in; the next, once the person has stepped up, gives the file. */
       const refusedThenGiven = () => {
         exportRows.mockRejectedValueOnce(tooOld());
@@ -1430,7 +1431,7 @@ describe("AdvisorPartnersPage", () => {
       ["notAllowed", "You aren't a member of this firm."],
       ["failed", "Couldn't export. Try again."],
     ] as const)("says in words why an export was refused (%s), gives no file, and lets the person try again", async (kind, words) => {
-      exportRows.mockRejectedValueOnce(new ExportError(kind, words));
+      exportRows.mockRejectedValueOnce(new Refusal(kind, words));
       renderPage();
       fireEvent.click(await exportButton());
       expect(await screen.findByRole("alert")).toHaveTextContent(words);
