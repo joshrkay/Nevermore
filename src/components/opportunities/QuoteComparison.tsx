@@ -160,9 +160,14 @@ function NoteForm({ line, columns, onAddNote }: { line: QuoteLine; columns: Comp
   );
 }
 
-export function QuoteComparison({ comparison, onAddNote, noNotesBecause }: {
+export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoose }: {
   comparison: Comparison;
   onAddNote: (note: NewComparisonNote) => Promise<void>;
+  /**
+   * Mark the one chosen (CRM-Q4.2, D-2472): opens Mark won with this quote request's quote picked. Offered under each PEO whose quote can be taken (status quoted,
+   * as Mark won's own list, D-463); left out where the opportunity can't be closed, and then the Chosen row is not drawn.
+   */
+  onChoose?: (quoteRequestId: number) => void;
   /** Why no note can be added when the account itself takes notes (a Nevermore support session changes nothing, ADR 0024); said in place of the form. */
   noNotesBecause?: string;
 }) {
@@ -218,6 +223,19 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause }: {
                 return <td key={c.quoteRequestId} className="py-2 pr-4">{result ? <Arithmetic result={result} /> : null}</td>;
               })}
             </tr>
+            {onChoose && comparison.columns.some((c) => c.status === "quoted") && (
+              <tr className="border-t border-border/60 align-top">
+                <th scope="row" className="py-2 pr-4 text-left font-normal text-muted-foreground">Chosen</th>
+                {current && <td className="py-2 pr-4" />}
+                {comparison.columns.map((c) => (
+                  <td key={c.quoteRequestId} className="py-2 pr-4">
+                    {c.status === "quoted" && (
+                      <Button type="button" variant="outline" size="sm" aria-label={`Mark ${c.peoName} as the one chosen`} onClick={() => onChoose(c.quoteRequestId)}>Mark the one chosen</Button>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

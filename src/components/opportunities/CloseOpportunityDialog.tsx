@@ -62,7 +62,7 @@ export interface CloseTarget {
   employees: number | null;
 }
 
-export function CloseOpportunityDialog({ firmId, target, line = "peo", accountName, quotes, proposedStarts, brokerDefault, initial, mail, onClose, onDone }: {
+export function CloseOpportunityDialog({ firmId, target, line = "peo", accountName, quotes, proposedStarts, brokerDefault, initial, initialQuote, mail, onClose, onDone }: {
   firmId: string;
   target: CloseTarget;
   /** What the opportunity is a search for (ADR 0029): a PEO search unless said. It names who is still open: PEOs, or carriers. */
@@ -75,6 +75,8 @@ export function CloseOpportunityDialog({ firmId, target, line = "peo", accountNa
   brokerDefault: string;
   /** What the person chose to do: "" lets them choose (Won first when a quote can be taken). */
   initial: "won" | "lost" | "";
+  /** The quote request whose quote the employer took, when the person came from the comparison's Mark the one chosen (D-2472): picked, if it can be taken. */
+  initialQuote?: number;
   /** The mail on the quote requests' threads, read with the submission: who is still open and was written to is drawn from it (D-1722, D-1726). */
   mail: { status: "ready"; messages: readonly TellMessage[] } | { status: "loading" } | { status: "failed" };
   onClose: () => void;
@@ -87,7 +89,7 @@ export function CloseOpportunityDialog({ firmId, target, line = "peo", accountNa
   // Lost when asked for; Won when asked for (or not asked) and a quote can be taken; otherwise the person chooses.
   const start = initial === "lost" ? "lost" : canWin ? "won" : "";
   const defaults = {
-    outcome: start, quote: quoted.length === 1 ? String(quoted[0].id) : "", start_date: "", renewal_date: "", broker: brokerDefault, commission_basis: "", commission_rate: "",
+    outcome: start, quote: initialQuote !== undefined && quoted.some((q) => q.id === initialQuote) ? String(initialQuote) : quoted.length === 1 ? String(quoted[0].id) : "", start_date: "", renewal_date: "", broker: brokerDefault, commission_basis: "", commission_rate: "",
     commission_yearly: "", reason: "", note: "",
   };
   const startFor = (quoteId: string) => (quoteId === "" ? "" : proposedStarts[Number(quoteId)] ?? target.targetStart ?? "");

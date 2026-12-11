@@ -252,6 +252,18 @@ test("a PEO search is sent to two PEOs, both quotes are recorded and compared wi
       await expect(rowCells(page, "Annual total").nth(2)).toContainText("$36,510.00");
     });
 
+    await test.step("Mark the one chosen under Birch opens Mark won with Birch's quote picked (D-2472); closing it marks nothing", async () => {
+      await page.getByRole("button", { name: `Mark ${BIRCH} as the one chosen` }).click();
+      const close = page.getByRole("dialog");
+      await expect(close.getByRole("radio", { name: /Won/ })).toBeChecked();
+      await expect(close.getByRole("radio", { name: new RegExp(BIRCH) })).toBeChecked();
+      await expect(close.getByRole("radio", { name: new RegExp(ALDER) })).not.toBeChecked();
+      await close.getByRole("button", { name: "Cancel" }).click();
+      await expect(close).toHaveCount(0);
+      const stored = await withDb((c) => c.query("SELECT won_at FROM public.opportunities WHERE id = $1", [opportunityId]));
+      expect(stored.rows).toEqual([{ won_at: null }]);
+    });
+
     await test.step("someone of no firm, and so of another, reads none of it over the API with their own sign-in", async () => {
       const signup = await request.post(`${GATEWAY_URL}/auth/v1/signup`, { headers: { apikey: ANON_KEY }, data: { email: OUTSIDER, password: PASSWORD } });
       const { access_token: token } = (await signup.json()) as { access_token: string };

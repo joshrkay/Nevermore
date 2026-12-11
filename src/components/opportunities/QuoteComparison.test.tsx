@@ -374,3 +374,30 @@ describe("the current costs column", () => {
     expect(within(screen.getByRole("table", { name: "Quotes side by side" })).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Cost area", "Insperity", "TriNet"]);
   });
 });
+
+describe("Mark the one chosen (CRM-Q4.2, D-2472)", () => {
+  // Catches: the story's way from the comparison to Mark won missing, offered on a PEO with no quote (the database's Won needs a quoted one, D-463), or offered where
+  // the opportunity can't be closed (no handler given).
+  it("offers Mark the one chosen under each quoted PEO, and says which was picked", async () => {
+    const onChoose = vi.fn();
+    render(<QuoteComparison comparison={comparison()} onAddNote={vi.fn()} onChoose={onChoose} />);
+    const row = cells("Chosen");
+    expect(within(row[0]).getByRole("button", { name: "Mark Insperity as the one chosen" })).toBeInTheDocument();
+    expect(within(row[1]).queryByRole("button")).toBeNull();
+    await userEvent.click(within(row[0]).getByRole("button", { name: "Mark Insperity as the one chosen" }));
+    expect(onChoose).toHaveBeenCalledWith(1);
+  });
+
+  it("has no Chosen row where the opportunity can't be closed", () => {
+    draw();
+    expect(within(screen.getByRole("table", { name: "Quotes side by side" })).queryByRole("rowheader", { name: "Chosen" })).toBeNull();
+  });
+
+  it("leaves the current costs' cell empty on the Chosen row", () => {
+    render(<QuoteComparison comparison={comparison({ basis: basis() })} onAddNote={vi.fn()} onChoose={vi.fn()} />);
+    const row = cells("Chosen");
+    expect(row).toHaveLength(3);
+    expect(within(row[0]).queryByRole("button")).toBeNull();
+    expect(within(row[1]).getByRole("button", { name: "Mark Insperity as the one chosen" })).toBeInTheDocument();
+  });
+});
