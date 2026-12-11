@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -16,7 +17,7 @@ const checkLeadDuplicates = vi.fn();
 vi.mock("@/lib/leadDuplicateApi", () => ({ checkLeadDuplicates: (...a: unknown[]) => checkLeadDuplicates(...a) }));
 
 const { NewLeadDialog } = await import("./NewLeadDialog");
-const { AccountError } = await import("@/lib/accountPageApi");
+
 
 const made = { id: "l9", version: 1, name: "Lucia Reyes", status: "new", source: "added_by_hand", ownerId: "u2" };
 
@@ -80,7 +81,7 @@ describe("NewLeadDialog (CRM-L1.2a, screen 21)", () => {
 
   // Catches: the database's words for a refused field replaced by a general failure.
   it("shows the database's words when it refuses a field", async () => {
-    createLead.mockRejectedValue(new AccountError("invalid", "Enter an email address like name@example.com.", "22023"));
+    createLead.mockRejectedValue(new Refusal("invalid", "Enter an email address like name@example.com.", "22023"));
     show();
     await userEvent.type(screen.getByLabelText(/^Name/), "Lucia Reyes");
     await userEvent.click(screen.getByRole("button", { name: "Save lead" }));

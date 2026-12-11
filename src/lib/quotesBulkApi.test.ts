@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...args: unknown[]) => rpc(...args) } }));
 
 const { applyQuotesBulk } = await import("./quotesBulkApi");
-const { BulkChangeError } = await import("./bulkChangeApi");
+
 
 beforeEach(() => rpc.mockReset());
 
@@ -32,6 +33,6 @@ describe("applyQuotesBulk", () => {
     rpc.mockResolvedValue({ data: null, error: { code: "PT413", message: "That is 1,200 quotes. A bulk change takes at most 1,000." } });
     await expect(applyQuotesBulk("f1", { action: "close", reason: "other" }, { ids: ["q1"] })).rejects.toMatchObject({ kind: "tooMany" });
     rpc.mockResolvedValue({ data: { changed: "two" }, error: null });
-    await expect(applyQuotesBulk("f1", { action: "close", reason: "other" }, { ids: ["q1"] })).rejects.toBeInstanceOf(BulkChangeError);
+    await expect(applyQuotesBulk("f1", { action: "close", reason: "other" }, { ids: ["q1"] })).rejects.toBeInstanceOf(Refusal);
   });
 });

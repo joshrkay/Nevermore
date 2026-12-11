@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { AccountRow } from "@/lib/accountsApi";
 import type { BulkOutcome, UndoOutcome } from "@/lib/bulkChangeApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // Merging two accounts from the Accounts table's bar (story CRM-S4.3a, screen 37). The database decides who may merge and what moves
 // (supabase/tests/merge_records.sql); these tests are what a person sees and does.
@@ -54,8 +55,8 @@ vi.mock("@/lib/exportApi", async () => ({ ...(await vi.importActual<object>("@/l
 vi.mock("@/lib/downloadFile", () => ({ downloadBlob: vi.fn() }));
 
 const { default: AccountsPage } = await import("./AccountsPage");
-const { BulkChangeError } = await import("@/lib/bulkChangeApi");
-const { ExportError } = await import("@/lib/exportApi");
+
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Lead", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,

@@ -1,5 +1,6 @@
 import { toast } from "sonner";
-import { RenewalError, undoNotRenewed, type Renewal } from "@/lib/renewalsApi";
+import { undoNotRenewed, type Renewal } from "@/lib/renewalsApi";
+import { refusedWords } from "@/lib/refusal";
 
 // What a person does to a renewal without a form (story CRM-A2.4b): the words when someone else changed it first, whether Start the renewal is offered, and the undo.
 
@@ -15,7 +16,7 @@ export async function undoNotRenewedWithWords(firmId: string, renewal: Renewal):
     if (answer.conflict) toast.error(NOT_THEIRS);
     else toast.success("Renewal reopened");
   } catch (e) {
-    toast.error(e instanceof RenewalError ? e.message : "Couldn't reopen the renewal. Check your connection and try again.");
+    toast.error(refusedWords(e, true) ?? "Couldn't reopen the renewal. Check your connection and try again.");
   }
 }
 

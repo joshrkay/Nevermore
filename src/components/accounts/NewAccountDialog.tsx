@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Field, FormActions, SaveRefused, useAlternateFlag, useAlternateSave, useWorkspaceForm, WorkspaceForm } from "@/components/workspace/form";
 import { accountFieldsSchema } from "@/data/accountFields";
 import { createAccount } from "@/lib/accountCreateApi";
-import { AccountError, type AccountFields } from "@/lib/accountPageApi";
+import { type AccountFields } from "@/lib/accountPageApi";
+import { isRefused } from "@/lib/refusal";
 
 // New account (story CRM-A1.2, screen 23): a form over the Accounts page. Saving makes the account and hands it to the page, which opens it. The database
 // decides who may make an account and for whom (the level rule, D-209), the closing firm, Nevermore support and every field (D-29); this form says what it can
@@ -43,7 +44,7 @@ export function NewAccountDialog({ firmId, initialName = "", onClose, onCreated 
           name: v.name, tradeName: "", website: "", phone: "", street: "", city: "", state: "", postalCode: "", industry: "", employees: null, statesOfOperation: [], currentProvider: "", ownerId: null,
         }) };
       } catch (e) {
-        if (e instanceof AccountError && e.kind !== "failed") throw new SaveRefused(e.message);
+        if (isRefused(e)) throw new SaveRefused(e.message);
         throw e;
       }
     },

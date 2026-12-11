@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { classifyApiError } from "@/lib/advisorApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What a bulk change to accounts asks the database (story CRM-S3.7b; 20261119210000_bulk_changes.sql). The database decides every rule: which accounts the
 // selection is, the 1,000 cap, the level rule for each account (those the person may not change are skipped, counted and named), the new owner, a closing
@@ -38,33 +38,10 @@ export type BulkAction =
   | { action: "label_add"; name: string }
   | { action: "label_remove"; name: string };
 
-export type BulkErrorKind = "notAllowed" | "readOnly" | "tooMany" | "invalid" | "notFound" | "alreadyUndone" | "expired" | "failed";
-
-export class BulkChangeError extends Error {
-  constructor(readonly kind: BulkErrorKind, message: string, readonly code?: string) {
-    super(message);
-    this.name = "BulkChangeError";
-  }
-}
-
-type DbError = { code?: string; message?: string };
-
 /** A bulk function's refusal in the page's kinds and words (the leads' bulk functions refuse the same way: leadsBulkApi.ts). */
-export function refusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  const words = error.message || fallback;
-  switch (error.code) {
-    case "42501": return new BulkChangeError("notAllowed", words, error.code);
-    case "PT423": return new BulkChangeError("readOnly", words, error.code);
-    case "PT413": return new BulkChangeError("tooMany", words, error.code);
-    case "22023": return new BulkChangeError("invalid", words, error.code);
-    case "PT404": return new BulkChangeError("notFound", words, error.code);
-    case "PT409": return new BulkChangeError("alreadyUndone", words, error.code);
-    case "PT410": return new BulkChangeError("expired", words, error.code);
-    default: return new BulkChangeError("failed", fallback, error.code);
-  }
-}
+export const refusal = (error: DbError, fallback: string): Refusal =>
+  // Every refusal here is in the database's own words, a record that is gone included.
+  refusalOf(error, { fallback, notAllowed: fallback, also: { PT404: "notFound", PT423: "readOnly", PT413: "tooMany", PT409: "alreadyUndone", PT410: "expired" } });
 
 const skippedSchema = z.object({ id: z.string(), name: z.string().nullable(), code: z.string(), reason: z.string() });
 const previewSchema = z.object({
@@ -150,7 +127,7 @@ function selection(selected: BulkSelection): { p_filters: Json | null; p_ids: Js
 /** A preview's or a change's answer in the page's shape (the leads' answer has the same shape). */
 export function outcome(data: unknown, fallback: string): BulkOutcome {
   const parsed = previewSchema.safeParse(data);
-  if (!parsed.success) throw new BulkChangeError("failed", fallback);
+  if (!parsed.success) throw new Refusal("failed", fallback);
   const d = parsed.data;
   const opp = d.opportunities;
   return {
@@ -192,7 +169,7 @@ export async function undoBulkChange(firmId: string, changeId: string): Promise<
 /** An undo's answer in the page's shape (a lead's undo answers the same way). */
 export function undoOutcome(data: unknown): UndoOutcome {
   const parsed = undoSchema.safeParse(data);
-  if (!parsed.success) throw new BulkChangeError("failed", "Couldn't undo that change. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't undo that change. Try again.");
   return parsed.data as UndoOutcome;
 }
 
@@ -203,6 +180,6 @@ export async function firmLabels(firmId: string): Promise<{ id: string; name: st
   const { data, error } = await supabase.rpc("firm_labels", { p_firm_id: firmId });
   if (error) throw refusal(error, "Couldn't load the labels.");
   const parsed = labelsSchema.safeParse(data);
-  if (!parsed.success) throw new BulkChangeError("failed", "Couldn't load the labels.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't load the labels.");
   return parsed.data as { id: string; name: string }[];
 }

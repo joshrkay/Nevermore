@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { classifyApiError } from "@/lib/advisorApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What the Export button asks the database (story CRM-S3.8b, D-48; 20261119090000_export.sql). One call, `export_rows`, returns the rows of a
 // table AND records the export in the firm's record in the same step, so the count in the record is the count of the rows given and an export
@@ -39,14 +39,6 @@ export interface ExportResult {
 }
 
 /** Why an export did not happen. `signInAgain`: the person signed in too long ago for a whole table; sign in again, then try again. */
-export type ExportFailure = "signInAgain" | "support" | "tooMany" | "notAllowed" | "invalid" | "failed";
-
-export class ExportError extends Error {
-  constructor(readonly kind: ExportFailure, message: string) {
-    super(message);
-  }
-}
-
 export interface ExportRequest {
   firmId: string;
   table: ExportTable;
@@ -69,27 +61,22 @@ const answer = z.object({
 
 const FALLBACK = "Couldn't export. Try again.";
 
-type DbError = { code?: string; message?: string };
-
-function refusal(error: DbError): Error {
-  // A session the server no longer accepts is said in its own words, and signs the person out.
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "PT401": return new ExportError("signInAgain", "Sign in again to export a whole table.");
-    case "PT423": return new ExportError("support", "Nevermore support can look, not change, so it can't export.");
-    // The database words these itself, plainly, and says what to do: the limit, a table it doesn't list, filters or ids it doesn't take.
-    case "PT413": return new ExportError("tooMany", error.message || "That is too many rows. Narrow it with a filter and export again.");
-    case "22023": return new ExportError("invalid", error.message || FALLBACK);
-    case "42501": return new ExportError("notAllowed", /owner/i.test(error.message ?? "") ? "Only an owner of the firm can export that." : "You aren't a member of this firm.");
-    default: return new ExportError("failed", FALLBACK);
-  }
-}
+const refusal = (error: DbError): Refusal =>
+  refusalOf(error, {
+    fallback: FALLBACK,
+    also: {
+      PT401: { kind: "signInAgain", words: () => "Sign in again to export a whole table." },
+      PT423: { kind: "support", words: () => "Nevermore support can look, not change, so it can't export." },
+      // The database words these itself, plainly, and says what to do: the limit, a table it doesn't list, filters or ids it doesn't take.
+      PT413: { kind: "tooMany", words: "That is too many rows. Narrow it with a filter and export again." },
+      "42501": { kind: "notAllowed", words: (said) => (/owner/i.test(said) ? "Only an owner of the firm can export that." : "You aren't a member of this firm.") },
+    },
+  });
 
 /**
  * Takes a table out: every row that matches the filters (a whole table, which asks for a sign-in within the last 12 hours), or the records
  * named by `ids`. The database records the export (who, when, which table, how many rows) in the same step, so there is nothing to record here.
- * A refusal is an `ExportError` with the reason in `kind`; an answer that is not exactly the agreed shape, or whose count is not its rows, is
+ * A refusal is an `Refusal` with the reason in `kind`; an answer that is not exactly the agreed shape, or whose count is not its rows, is
  * a failed export, never a file with something missing.
  */
 export async function exportRows(request: ExportRequest): Promise<ExportResult> {
@@ -101,7 +88,7 @@ export async function exportRows(request: ExportRequest): Promise<ExportResult> 
   });
   if (error) throw refusal(error);
   const parsed = answer.safeParse(data);
-  if (!parsed.success) throw new ExportError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   const result = parsed.data as ExportResult;
   // What came back must be what was asked for and must hold together: the table, a count that is the rows, each column once, and in every row
   // exactly the columns declared (a file made from anything else would have a column of blanks or one nobody listed).
@@ -112,6 +99,6 @@ export async function exportRows(request: ExportRequest): Promise<ExportResult> 
     result.count === result.rows.length &&
     declared.size === ids.length &&
     result.rows.every((row) => Object.keys(row).length === declared.size && Object.keys(row).every((k) => declared.has(k)));
-  if (!consistent) throw new ExportError("failed", FALLBACK);
+  if (!consistent) throw new Refusal("failed", FALLBACK);
   return result;
 }

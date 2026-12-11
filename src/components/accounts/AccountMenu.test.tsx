@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Refusal } from "@/lib/refusal";
 
 // Archive, restore, delete and change owner for one account (story CRM-A1.1c), through a faked client. The database's own rules (the level rule, a closing firm,
 // support, an account that holds an intake) are tested in supabase/tests/account_archive_delete_owner.sql; here the client answers and the dialogs say it.
@@ -14,7 +15,7 @@ const listFirmMembers = vi.fn();
 vi.mock("@/lib/accountsApi", () => ({ listFirmMembers: (...a: unknown[]) => listFirmMembers(...a) }));
 
 const { AccountMenu } = await import("./AccountMenu");
-const { AccountError } = await import("@/lib/accountPageApi");
+
 
 const base = { id: "a1", name: "Harborview Dental Group", archived: false, ownerId: "u1", openOpportunities: 2 };
 const done = vi.fn();
@@ -47,7 +48,7 @@ describe("AccountMenu: archive and restore", () => {
   // Catches: the database's refusal swallowed, so a person sees the dialog close as if it worked.
   it("keeps the dialog open and says the database's words when archiving is refused", async () => {
     const user = userEvent.setup();
-    client.archiveAccount.mockRejectedValue(new AccountError("notAllowed", "Only the account's owner, a lead of the owner's team or an owner of the firm can change it.", "42501"));
+    client.archiveAccount.mockRejectedValue(new Refusal("notAllowed", "Only the account's owner, a lead of the owner's team or an owner of the firm can change it.", "42501"));
     show();
     await openMenu(user);
     await user.click(screen.getByRole("menuitem", { name: "Archive" }));
@@ -86,7 +87,7 @@ describe("AccountMenu: delete", () => {
   // Catches: an account that has an opportunity offered a Delete that can only fail again, with no way to the archive the database says to use.
   it("when the account has an opportunity, says so and offers to archive it instead", async () => {
     const user = userEvent.setup();
-    client.deleteAccount.mockRejectedValue(new AccountError("hasOpportunities", "This account has opportunities. Archive it instead.", "PT409"));
+    client.deleteAccount.mockRejectedValue(new Refusal("hasOpportunities", "This account has opportunities. Archive it instead.", "PT409"));
     client.archiveAccount.mockResolvedValue({ changed: true });
     show();
     await openMenu(user);

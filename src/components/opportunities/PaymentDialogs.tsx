@@ -10,9 +10,8 @@ import { dateRule, Field, FormActions, SaveRefused, useWorkspaceForm, WorkspaceF
 import { formatDay, today } from "@/data/accountPage";
 import { changedLine, paymentFieldLabel } from "@/data/opportunityClose";
 import { dollarsWords } from "@/data/opportunityPage";
-import {
-  deleteCommissionPayment, OpportunityError, recordCommissionPayment, updateCommissionPayment, type CommissionPayment, type PaymentConflict, type PaymentInput,
-} from "@/lib/opportunityPageApi";
+import { deleteCommissionPayment, recordCommissionPayment, updateCommissionPayment, type CommissionPayment, type PaymentConflict, type PaymentInput } from "@/lib/opportunityPageApi";
+import { refusedWords, isRefused } from "@/lib/refusal";
 
 // Commission received against the placement a win made (D-467): record one, edit one, delete one. Each edit and delete is made from the version the payment had when its
 // dialog opened (D-46), and a stale one is answered with who changed what: nothing is saved or deleted, the person reads it, and only then does the dialog start from the
@@ -49,7 +48,7 @@ export function RecordPaymentDialog({ firmId, placementId, onClose, onChanged }:
       try {
         return await recordCommissionPayment(firmId, placementId, inputOf(v));
       } catch (e) {
-        if (e instanceof OpportunityError && e.kind !== "failed") throw new SaveRefused(e.message);
+        if (isRefused(e)) throw new SaveRefused(e.message);
         throw e;
       }
     },
@@ -98,7 +97,7 @@ export function EditPaymentDialog({ firmId, payment, onClose, onChanged }: { fir
         }
         return done;
       } catch (e) {
-        if (e instanceof OpportunityError && e.kind !== "failed") throw new SaveRefused(e.message);
+        if (isRefused(e)) throw new SaveRefused(e.message);
         throw e;
       }
     },
@@ -150,7 +149,7 @@ export function DeletePaymentDialog({ firmId, payment, onClose, onChanged }: { f
       onChanged();
       onClose();
     } catch (e) {
-      setRefused(e instanceof OpportunityError && e.kind !== "failed" ? e.message : "Couldn't delete the payment. Check your connection and try again.");
+      setRefused(refusedWords(e) ?? "Couldn't delete the payment. Check your connection and try again.");
     } finally {
       setBusy(false);
     }

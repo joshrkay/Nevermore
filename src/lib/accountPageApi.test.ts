@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { getAccountPage, listAccountFiles, listAccountTab, updateAccount, getSubmissionAccount, AccountError, ACCOUNT_FILES_PAGE_SIZE } = await import("./accountPageApi");
-const { AdvisorApiError } = await import("./advisorApi");
+const { getAccountPage, listAccountFiles, listAccountTab, updateAccount, getSubmissionAccount, ACCOUNT_FILES_PAGE_SIZE } = await import("./accountPageApi");
 type AccountEdit = import("./accountPageApi").AccountEdit;
 
 const refused = (code: string, message = "refused") => ({ data: null, error: { code, message } });
@@ -155,7 +155,7 @@ describe("getAccountPage", () => {
     ]) {
       rpc.mockResolvedValue({ data: bad, error: null });
       const e = await caught(() => getAccountPage("f1", "a1"));
-      expect(e).toBeInstanceOf(AccountError);
+      expect(e).toBeInstanceOf(Refusal);
       expect(e).toMatchObject({ kind: "failed" });
     }
   });
@@ -165,7 +165,7 @@ describe("getAccountPage", () => {
     expect(await caught(() => getAccountPage("f1", "a1"))).toMatchObject({ kind: "failed", message: "Couldn't load the account. Try again." });
     rpc.mockResolvedValue(refused("PGRST301", "JWT expired"));
     const ended = await caught(() => getAccountPage("f1", "a1"));
-    expect(ended).toBeInstanceOf(AdvisorApiError);
+    expect(ended).toBeInstanceOf(Refusal);
     expect(ended).toMatchObject({ unauthenticated: true });
   });
 });
@@ -322,7 +322,7 @@ describe("updateAccount", () => {
     for (const [code, message, kind, shown] of cases) {
       rpc.mockResolvedValue(refused(code, message));
       const e = await caught(() => updateAccount("f1", "a1", edit, 3));
-      expect(e).toBeInstanceOf(AccountError);
+      expect(e).toBeInstanceOf(Refusal);
       expect(e).toMatchObject({ kind, message: shown, code });
     }
   });

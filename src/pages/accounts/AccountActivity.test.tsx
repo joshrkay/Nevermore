@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import type { AccountPage as Page } from "@/lib/accountPageApi";
 import type { ActivityItem } from "@/lib/activityApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // Calls, notes and tasks on an account's page through a faked client (story CRM-E1.5): what a person sees and does. The database's own rules (who may see an
 // account, the note rule of a day and its writer, who may change a call or a task, the follow-up written in the same step) are tested in
@@ -26,7 +27,7 @@ vi.mock("@/lib/activityApi", async () => ({ ...(await vi.importActual<object>("@
 vi.mock("@/lib/advisorApi", () => ({ documentUrl: vi.fn(), recordActivity: vi.fn() }));
 
 const { default: AccountPage } = await import("./AccountPage");
-const { ActivityError } = await import("@/lib/activityApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -215,7 +216,7 @@ describe("logging a call", () => {
   // Catches: a refusal swallowed, or said in words of the form's own so the two disagree; the dialog closing and losing what was typed.
   it("says the database's refusal in its own words and keeps what was typed", async () => {
     const user = userEvent.setup();
-    activity.logActivity.mockRejectedValue(new ActivityError("readOnly", "This firm is closing and can't be changed", "PT423"));
+    activity.logActivity.mockRejectedValue(new Refusal("readOnly", "This firm is closing and can't be changed", "PT423"));
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Log a call" }));
     await user.type(screen.getByLabelText("What was said"), "Spoke to Elena");
@@ -240,7 +241,7 @@ describe("logging a call", () => {
 describe("an archived account (D-222)", () => {
   it("says the database's words if it refuses something added to an archived account", async () => {
     const user = userEvent.setup();
-    activity.logActivity.mockRejectedValue(new ActivityError("readOnly", "This account is archived. Nothing can be added to it.", "55000"));
+    activity.logActivity.mockRejectedValue(new Refusal("readOnly", "This account is archived. Nothing can be added to it.", "55000"));
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Log a call" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -383,7 +384,7 @@ describe("changing what was logged (D-200)", () => {
   it("says the database's words when an edit is refused", async () => {
     const user = userEvent.setup();
     client.listAccountTab.mockImplementation(async () => tabOf([note]));
-    activity.updateActivity.mockRejectedValue(new ActivityError("notAllowed", "A note can't be changed after a day. Add to it instead.", "42501"));
+    activity.updateActivity.mockRejectedValue(new Refusal("notAllowed", "A note can't be changed after a day. Add to it instead.", "42501"));
     renderPage("/accounts/a1?tab=activity");
     await user.click(await screen.findByRole("button", { name: "Edit note" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -406,7 +407,7 @@ describe("marking a task done", () => {
 
   it("says why when the task could not be marked", async () => {
     const user = userEvent.setup();
-    activity.setTaskDone.mockRejectedValue(new ActivityError("readOnly", "This firm is closing and can't be changed", "PT423"));
+    activity.setTaskDone.mockRejectedValue(new Refusal("readOnly", "This firm is closing and can't be changed", "PT423"));
     renderPage("/accounts/a1?tab=activity");
     await user.click(await screen.findByRole("button", { name: /Mark done/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This firm is closing and can't be changed"));

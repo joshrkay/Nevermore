@@ -6,11 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  ActivityError, CALL_OUTCOMES, getActivityOptions, getLeadActivityOptions, logActivity, logLeadActivity, OUTCOME_LABELS, updateActivity,
-  type ActivityItem, type ActivityType, type CallOutcome, type Logged,
-} from "@/lib/activityApi";
+import { CALL_OUTCOMES, getActivityOptions, getLeadActivityOptions, logActivity, logLeadActivity, OUTCOME_LABELS, updateActivity, type ActivityItem, type ActivityType, type CallOutcome, type Logged } from "@/lib/activityApi";
 import { accountKey } from "./useAccountQueries";
+import { refusedWords } from "@/lib/refusal";
 
 // Log a call, a note or a task on an account (story CRM-E1.5, screen 27), or change a call or a task, or a note's text (D-200). The form checks nothing the
 // database checks: it sends what was typed and says in the database's own words what is wrong, so the two can never disagree.
@@ -35,7 +33,7 @@ const KIND_TITLES: Record<ActivityType, { log: string; edit: string }> = {
 };
 
 const failureWords = (err: unknown): string =>
-  err instanceof ActivityError ? err.message : "Couldn't save that. Check your connection and try again.";
+  refusedWords(err, true) ?? "Couldn't save that. Check your connection and try again.";
 
 /**
  * The form in a dialog. `item` makes it an edit of that call, task or note (its kind cannot change, and a call has no follow-up); otherwise it logs a new

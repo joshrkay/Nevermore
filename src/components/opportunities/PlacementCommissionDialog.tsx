@@ -4,8 +4,9 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormActions, SaveRefused, useWorkspaceForm, WorkspaceForm } from "@/components/workspace/form";
 import { changedLine, commissionFieldLabel, commissionProblems } from "@/data/opportunityClose";
-import { OpportunityError, setPlacementCommission, type OpportunityPlacement, type PlacementCommission } from "@/lib/opportunityPageApi";
+import { setPlacementCommission, type OpportunityPlacement, type PlacementCommission } from "@/lib/opportunityPageApi";
 import { CommissionFields } from "./CommissionFields";
+import { isRefused } from "@/lib/refusal";
 
 // Add or change the commission later (D-466): the win may have been made with none. Saved from the placement's version as it was when the dialog opened (D-46); a stale
 // save saves nothing and says who changed what, and only then does the dialog start from the version it named. "None recorded" clears it. Whoever may change the
@@ -49,7 +50,7 @@ export function PlacementCommissionDialog({ firmId, placement, adminFeePepm, emp
         }
         return done;
       } catch (e) {
-        if (e instanceof OpportunityError && e.kind !== "failed") throw new SaveRefused(e.message);
+        if (isRefused(e)) throw new SaveRefused(e.message);
         throw e;
       }
     },

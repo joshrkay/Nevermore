@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 // A read of a table: every step of the chain answers itself, and awaiting it (or maybeSingle) gives the table's answer.
@@ -17,10 +18,7 @@ const from = (table: string) => {
 };
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (t: string) => from(t) } }));
 
-const {
-  getOpportunityPage, listOpportunityActivity, updateOpportunity, OpportunityError, markOpportunityWon, markOpportunityLost, reopenOpportunity, recordCommissionPayment,
-  getOpportunityOutcome, getOpportunityOfSubmission, getFirmName, updateCommissionPayment, deleteCommissionPayment, setPlacementCommission,
-} = await import("./opportunityPageApi");
+const { getOpportunityPage, listOpportunityActivity, updateOpportunity, markOpportunityWon, markOpportunityLost, reopenOpportunity, recordCommissionPayment, getOpportunityOutcome, getOpportunityOfSubmission, getFirmName, updateCommissionPayment, deleteCommissionPayment, setPlacementCommission } = await import("./opportunityPageApi");
 type OpportunityEdit = import("./opportunityPageApi").OpportunityEdit;
 
 // What the opportunity's page asks the database (CRM-O1.1a: opportunity_page, opportunity_activity, update_opportunity). The database decides the rules; these
@@ -151,7 +149,7 @@ describe("getOpportunityPage", () => {
   it("is a failure, never a page with something missing, when the answer is not the agreed shape", async () => {
     for (const bad of [{ ...page, quotes: undefined }, { ...page, opportunity: { ...fields, stage: "dreaming" } }, { ...page, can_change: "yes" }, { ...page, contacts: [{ id: "c1" }] }]) {
       rpc.mockResolvedValue({ data: bad, error: null });
-      expect(await caught(() => getOpportunityPage("f1", "o1"))).toBeInstanceOf(OpportunityError);
+      expect(await caught(() => getOpportunityPage("f1", "o1"))).toBeInstanceOf(Refusal);
     }
   });
 });
@@ -224,7 +222,7 @@ describe("listOpportunityActivity", () => {
   // Catches (#237): an event the screen has no words for drawn as one of the others (it would read as a certification) instead of failing where it can be seen.
   it("is a failure when an intake's event is not one of the four", async () => {
     rpc.mockResolvedValue({ data: { count: 1, rows: [{ type: "intake", entry_key: "x", at: "2026-10-28T10:00:00+00:00", event: "withdrawn", version: null, reference: null, invitee: null, who: "a", who_kind: "member" }] }, error: null });
-    expect(await caught(() => listOpportunityActivity("f1", "o1"))).toBeInstanceOf(OpportunityError);
+    expect(await caught(() => listOpportunityActivity("f1", "o1"))).toBeInstanceOf(Refusal);
   });
 
   // Catches: an opportunity that has gone (PT404) shown as a failure of the activity panel.
@@ -235,7 +233,7 @@ describe("listOpportunityActivity", () => {
 
   it("is a failure when a row is not one of the agreed kinds", async () => {
     rpc.mockResolvedValue({ data: { count: 1, rows: [{ type: "email", entry_key: "x" }] }, error: null });
-    expect(await caught(() => listOpportunityActivity("f1", "o1"))).toBeInstanceOf(OpportunityError);
+    expect(await caught(() => listOpportunityActivity("f1", "o1"))).toBeInstanceOf(Refusal);
   });
 });
 
@@ -280,8 +278,8 @@ describe("updateOpportunity", () => {
     ];
     for (const [code, kind] of cases) {
       rpc.mockResolvedValue({ data: null, error: { code, message: `words for ${code}` } });
-      const e = (await caught(() => updateOpportunity("f1", "o1", edit, 4))) as InstanceType<typeof OpportunityError>;
-      expect(e).toBeInstanceOf(OpportunityError);
+      const e = (await caught(() => updateOpportunity("f1", "o1", edit, 4))) as InstanceType<typeof Refusal>;
+      expect(e).toBeInstanceOf(Refusal);
       expect(e.kind).toBe(kind);
       if (kind !== "failed" && code !== "PT404") expect(e.message).toBe(`words for ${code}`);
     }
@@ -290,7 +288,7 @@ describe("updateOpportunity", () => {
   // Catches: an answer that is neither a save nor a conflict taken for a success.
   it("is a failure when the answer is neither a save nor a conflict", async () => {
     rpc.mockResolvedValue({ data: { conflict: false }, error: null });
-    expect(await caught(() => updateOpportunity("f1", "o1", edit, 4))).toBeInstanceOf(OpportunityError);
+    expect(await caught(() => updateOpportunity("f1", "o1", edit, 4))).toBeInstanceOf(Refusal);
   });
 });
 
@@ -366,7 +364,7 @@ describe("closing an opportunity (CRM-O1.3b: opportunity_mark_won, opportunity_m
   // Catches: the refusal for a missing mailbox (PT412) said as a failed connection, so the person is told to check the network instead of to connect a mailbox.
   it("says a missing mailbox in the database's own words when a close would send", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "PT412", message: "Connect your mailbox to send from here." } });
-    const e = (await caught(() => markOpportunityLost("f1", "o1", { reason: "price", note: "" }, 4, { subject: "S", body: "B" }))) as InstanceType<typeof OpportunityError>;
+    const e = (await caught(() => markOpportunityLost("f1", "o1", { reason: "price", note: "" }, 4, { subject: "S", body: "B" }))) as InstanceType<typeof Refusal>;
     expect(e.kind).toBe("invalid");
     expect(e.message).toBe("Connect your mailbox to send from here.");
   });
@@ -383,7 +381,7 @@ describe("closing an opportunity (CRM-O1.3b: opportunity_mark_won, opportunity_m
   it("says each refusal in the database's own words, the reopen's PT409 included", async () => {
     for (const [code, kind] of [["22023", "invalid"], ["42501", "notAllowed"], ["PT409", "invalid"], ["PT423", "readOnly"], ["55000", "readOnly"], ["PT404", "notFound"]] as const) {
       rpc.mockResolvedValue({ data: null, error: { code, message: "Delete its payments first" } });
-      const e = (await caught(() => reopenOpportunity("f1", "o1", 4))) as InstanceType<typeof OpportunityError>;
+      const e = (await caught(() => reopenOpportunity("f1", "o1", 4))) as InstanceType<typeof Refusal>;
       expect(e.kind).toBe(kind);
       if (code !== "PT404") expect(e.message).toBe("Delete its payments first");
     }
@@ -392,7 +390,7 @@ describe("closing an opportunity (CRM-O1.3b: opportunity_mark_won, opportunity_m
   // Catches: an answer that is not the agreed shape taken for a success.
   it("is a failure when the answer is not the agreed shape", async () => {
     rpc.mockResolvedValue({ data: { conflict: false }, error: null });
-    expect(await caught(() => markOpportunityLost("f1", "o1", { reason: "price", note: "" }, 4))).toBeInstanceOf(OpportunityError);
+    expect(await caught(() => markOpportunityLost("f1", "o1", { reason: "price", note: "" }, 4))).toBeInstanceOf(Refusal);
   });
 });
 
@@ -410,7 +408,7 @@ describe("recordCommissionPayment (CRM-O1.3a: record_commission_payment, D-467)"
   // Catches: a refusal (an archived account, a level rule) said as a failed connection.
   it("says a refusal in the database's words", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "Only the opportunity's owner can record commission." } });
-    const e = (await caught(() => recordCommissionPayment("f1", "pl1", { receivedOn: "2027-02-10", amount: 1, note: "" }))) as InstanceType<typeof OpportunityError>;
+    const e = (await caught(() => recordCommissionPayment("f1", "pl1", { receivedOn: "2027-02-10", amount: 1, note: "" }))) as InstanceType<typeof Refusal>;
     expect(e).toMatchObject({ kind: "notAllowed", message: "Only the opportunity's owner can record commission." });
   });
 });
@@ -471,9 +469,9 @@ describe("getOpportunityOutcome (D-423: one read, opportunity_outcome)", () => {
   // Catches: a failed read taken for "no outcome", which would show a won opportunity with no banner; and an answer of the wrong shape taken for one.
   it("is a failure when the read fails or answers a shape that is not the agreed one", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "XX000", message: "boom" } });
-    expect(await caught(() => getOpportunityOutcome("f1", "o1"))).toBeInstanceOf(OpportunityError);
+    expect(await caught(() => getOpportunityOutcome("f1", "o1"))).toBeInstanceOf(Refusal);
     rpc.mockResolvedValue({ data: { lost_reason: null }, error: null });
-    expect(await caught(() => getOpportunityOutcome("f1", "o1"))).toBeInstanceOf(OpportunityError);
+    expect(await caught(() => getOpportunityOutcome("f1", "o1"))).toBeInstanceOf(Refusal);
   });
 
   // Catches: an opportunity the person may not see read as a failure to try again.
@@ -562,7 +560,7 @@ describe("getOpportunityOfSubmission (D-470: the console finds the opportunity a
   // Catches: a failed read taken for "this submission is on no opportunity", which sent the console to its old quote picker (the database refuses a win made there).
   it("is a failure when the read fails, and none only when it worked and found nothing", async () => {
     tables.opportunities = { data: null, error: { code: "XX000", message: "boom" } };
-    expect(await caught(() => getOpportunityOfSubmission("i1"))).toBeInstanceOf(OpportunityError);
+    expect(await caught(() => getOpportunityOfSubmission("i1"))).toBeInstanceOf(Refusal);
     tables.opportunities = { data: null, error: null };
     expect(await getOpportunityOfSubmission("i1")).toBeNull();
   });

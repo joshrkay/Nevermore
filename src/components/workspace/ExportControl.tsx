@@ -7,7 +7,8 @@ import { StepUpDialog } from "@/components/workspace/StepUpDialog";
 import { exportedWords, skippedWords } from "@/data/exportTables";
 import { useAuth } from "@/hooks/useAuth";
 import { downloadBlob } from "@/lib/downloadFile";
-import { exportRows, ExportError, type ExportTable } from "@/lib/exportApi";
+import { exportRows, type ExportTable } from "@/lib/exportApi";
+import { Refusal } from "@/lib/refusal";
 import { exportFile, type ShownColumn } from "@/lib/exportFile";
 import { stepUpWay, type StepUp } from "@/lib/stepUp";
 
@@ -70,13 +71,13 @@ export function ExportControl({ firmId, table, columns, filters = {}, address = 
       downloadBlob(blob, name);
       next = { kind: "done", table: result.table, count: result.count, skipped: result.skipped };
     } catch (error) {
-      if (error instanceof ExportError && error.kind === "signInAgain") {
+      if (error instanceof Refusal && error.kind === "signInAgain") {
         try {
           next = { kind: "step_up", way: await stepUpWay() };
         } catch {
           next = { kind: "refused", message: GENERIC };
         }
-      } else if (error instanceof ExportError) next = { kind: "refused", message: error.message };
+      } else if (error instanceof Refusal && error.kind !== "ended") next = { kind: "refused", message: error.message };
       else if ((error as { unauthenticated?: boolean } | null)?.unauthenticated) {
         // The server no longer accepts the session: end it, and the route guard sends the person to sign in and back to this page.
         void signOut("expired");

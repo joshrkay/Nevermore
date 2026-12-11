@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ActivityError, addToNote, type ActivityItem } from "@/lib/activityApi";
+import { addToNote, type ActivityItem } from "@/lib/activityApi";
+import { refusedWords } from "@/lib/refusal";
 
 /** "Add to note" (D-200): a note a day old is fixed, and this appends a dated addition to it, under the person's name. Anyone who may see the note can. */
 export function AddToNoteDialog({ firmId, note, onClose, onSaved }: { firmId: string; note: ActivityItem; onClose: () => void; onSaved: (note: ActivityItem) => void }) {
@@ -18,7 +19,7 @@ export function AddToNoteDialog({ firmId, note, onClose, onSaved }: { firmId: st
     try {
       onSaved(await addToNote(firmId, note.id, text));
     } catch (err) {
-      setProblem(err instanceof ActivityError ? err.message : "Couldn't save that. Check your connection and try again.");
+      setProblem(refusedWords(err, true) ?? "Couldn't save that. Check your connection and try again.");
       setSaving(false);
     }
   };

@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { activityItemOf, activityItemSchema, type ActivityItem } from "@/lib/activityApi";
-import { ContactError, refusal } from "@/lib/contactApi";
+import { refusal } from "@/lib/contactApi";
 import { OPPORTUNITY_STAGES, type OpportunityRow, type TabRows } from "@/lib/accountPageApi";
 import { readSaveAnswer, type ChangedField, type RecordConflict, type Saved } from "@/lib/recordVersion";
+import { Refusal } from "@/lib/refusal";
 
 // What a contact's page asks the database (story CRM-C1.1, screen 18; 20261119240000_contact_page.sql). Three calls: the page (the contact, its account, whether the
 // person may change or move it, and the opportunities it is the main contact of), a page of the contact's calls, notes and tasks, and the save of the contact's
@@ -144,7 +145,7 @@ export async function getContactPage(firmId: string, contactId: string): Promise
   if (error) throw refusal(error, FALLBACK);
   if (data === null) return null;
   const parsed = pageSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   const { contact, can_change, can_move, can_add, opportunities } = parsed.data;
   return {
     contact: { ...fieldsOf(contact as FieldsRow), account: contact.account as ContactDetails["account"] },
@@ -177,13 +178,13 @@ export async function listContactActivity(
   if (error) throw refusal(error, LIST_FALLBACK);
   if (data === null) return null;
   const parsed = z.object({ count: z.number().int().min(0), rows: z.array(activityItemSchema) }).safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", LIST_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", LIST_FALLBACK);
   return { count: parsed.data.count, rows: parsed.data.rows.map(activityItemOf) };
 }
 
 /**
  * Saves the contact's own fields from the version the person started from. A save from a version that is no longer current saves nothing and answers with what is
- * there now and who changed what (`conflict: true`), which is not a failure. A refusal is a `ContactError`: `invalid` (the database says what is wrong, in words),
+ * there now and who changed what (`conflict: true`), which is not a failure. A refusal is a `Refusal`: `invalid` (the database says what is wrong, in words),
  * `notAllowed` (the level rule: the database says who may), `notFound`, `readOnly` (a closing firm, Nevermore support) or `failed`.
  */
 export async function updateContact(firmId: string, contactId: string, edit: ContactEdit, version: number): Promise<ContactSaved | ContactConflict> {
@@ -203,7 +204,7 @@ export async function updateContact(firmId: string, contactId: string, edit: Con
   });
   if (error) throw refusal(error, SAVE_FALLBACK);
   const answer = readSaveAnswer(data, fieldsSchema, editableSchema);
-  if (!answer) throw new ContactError("failed", SAVE_FALLBACK);
+  if (!answer) throw new Refusal("failed", SAVE_FALLBACK);
   if (!answer.conflict) {
     const previous = z.object({ previous_main: z.object({ id: z.string().min(1), name: z.string() }).nullable() }).safeParse(data);
     return { conflict: false, contact: fieldsOf((answer as Saved<FieldsRow>).record), previousMain: previous.success ? (previous.data.previous_main as ContactSaved["previousMain"]) : null };

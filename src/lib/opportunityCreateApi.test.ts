@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { createOpportunity, getNewOpportunityContext, OpportunityError } = await import("./opportunityCreateApi");
+const { createOpportunity, getNewOpportunityContext } = await import("./opportunityCreateApi");
 
 const input = {
   name: "January 2028 PEO search", targetStart: "2028-01-01", employees: 45, mainContactId: "c1", expectedClose: "2027-12-10", value: 7100, source: "Referral",
@@ -100,7 +101,7 @@ describe("createOpportunity", () => {
     for (const [code, kind] of kinds) {
       rpc.mockResolvedValue({ data: null, error: { code, message: `words for ${code}` } });
       const e = await caught(() => createOpportunity("f1", "a1", input));
-      expect(e).toBeInstanceOf(OpportunityError);
+      expect(e).toBeInstanceOf(Refusal);
       expect(e).toMatchObject({ kind, code });
     }
     rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "Choose a source from the list." } });

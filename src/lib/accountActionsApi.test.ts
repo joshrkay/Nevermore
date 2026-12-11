@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
 const { archiveAccount, restoreAccount, deleteAccount, changeAccountOwner, accountsCanChange } = await import("./accountActionsApi");
-const { AccountError } = await import("./accountPageApi");
+
 
 const caught = async (call: () => Promise<unknown>) => {
   try {
@@ -43,8 +44,8 @@ describe("accountActionsApi", () => {
   ])("reads %s as %s", async (code, kind) => {
     rpc.mockResolvedValue(refused(code, "In words."));
     const e = await caught(() => deleteAccount("f1", "a1"));
-    expect(e).toBeInstanceOf(AccountError);
-    expect((e as InstanceType<typeof AccountError>).kind).toBe(kind);
+    expect(e).toBeInstanceOf(Refusal);
+    expect((e as InstanceType<typeof Refusal>).kind).toBe(kind);
     if (code !== "XX000" && code !== "PT404") expect((e as Error).message).toBe("In words.");
   });
 
@@ -52,7 +53,7 @@ describe("accountActionsApi", () => {
   it("treats an answer that is not the agreed shape as a failure", async () => {
     rpc.mockResolvedValue({ data: { nothing: true }, error: null });
     for (const call of [() => archiveAccount("f1", "a1"), () => restoreAccount("f1", "a1"), () => deleteAccount("f1", "a1"), () => changeAccountOwner("f1", "a1", "u2", false)]) {
-      expect(((await caught(call)) as InstanceType<typeof AccountError>).kind).toBe("failed");
+      expect(((await caught(call)) as InstanceType<typeof Refusal>).kind).toBe("failed");
     }
   });
 
@@ -69,8 +70,8 @@ describe("accountActionsApi", () => {
   // Catches: a refusal or an answer of another shape read as "may change everything".
   it("fails on a refusal or a wrong answer", async () => {
     rpc.mockResolvedValue(refused("42501"));
-    expect(await caught(() => accountsCanChange("f1", ["a1"]))).toBeInstanceOf(AccountError);
+    expect(await caught(() => accountsCanChange("f1", ["a1"]))).toBeInstanceOf(Refusal);
     rpc.mockResolvedValue({ data: { no: 1 }, error: null });
-    expect(await caught(() => accountsCanChange("f1", ["a1"]))).toBeInstanceOf(AccountError);
+    expect(await caught(() => accountsCanChange("f1", ["a1"]))).toBeInstanceOf(Refusal);
   });
 });

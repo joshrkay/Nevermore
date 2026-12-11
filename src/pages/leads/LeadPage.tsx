@@ -15,10 +15,10 @@ import { leadKey, useLeadPageQuery } from "@/components/leads/useLeadQueries";
 import { LoadFailed, NotAvailable, PlaceholderLines, PlaceholderPanel, RecordLoading, SlowLoadLine, useSlowLoad } from "@/components/workspace/states";
 import { useWorkspace } from "@/components/workspace/useWorkspace";
 import { useAuth } from "@/hooks/useAuth";
-import { ContactError } from "@/lib/contactApi";
 import { reopenLead, type LeadFields, type LeadPage as Page } from "@/lib/leadPageApi";
 import { MergedNote } from "@/components/accounts/MergedAddress";
 import { resolveMergedLead } from "@/lib/mergeApi";
+import { refusedWords } from "@/lib/refusal";
 
 /**
  * A lead's page (story CRM-L2.1, slice 8.5, screen 15; `/leads/:id` inside the workspace layout). The database decides who may see the lead and who may change it
@@ -62,7 +62,7 @@ const LeadPage = () => {
       saved(await reopenLead(firmId, id));
       toast.success("Lead reopened");
     } catch (err) {
-      toast.error(err instanceof ContactError && err.kind !== "failed" ? err.message : "Couldn't reopen the lead. Check your connection and try again.");
+      toast.error(refusedWords(err) ?? "Couldn't reopen the lead. Check your connection and try again.");
     }
     setReopening(false);
   };

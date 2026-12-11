@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 const toast = { success: vi.fn(), error: vi.fn() };
@@ -14,7 +15,7 @@ vi.mock("@/lib/contactApi", async () => {
 });
 
 const { MoveContactDialog } = await import("./MoveContactDialog");
-const { ContactError } = await import("@/lib/contactApi");
+
 
 const onClose = vi.fn();
 const onMoved = vi.fn();
@@ -84,7 +85,7 @@ describe("Move a contact to another account (D-209)", () => {
 
   // Catches: an opportunity's links being dropped in silence (the database asks first), or the question being answered for the person.
   it("shows the database's question when the move would take a call off an opportunity, and moves only when the person agrees", async () => {
-    moveContact.mockRejectedValueOnce(new ContactError("confirm", "Moving Owen Park takes 2 calls, notes and tasks off an opportunity on Harborview Dental. Move anyway?", "PT409"));
+    moveContact.mockRejectedValueOnce(new Refusal("confirm", "Moving Owen Park takes 2 calls, notes and tasks off an opportunity on Harborview Dental. Move anyway?", "PT409"));
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("radio", { name: "Harborview East" }));
     await user.click(within(dialog).getByRole("button", { name: "Move contact" }));
@@ -96,7 +97,7 @@ describe("Move a contact to another account (D-209)", () => {
   });
 
   it("goes back to the choice when the person does not agree", async () => {
-    moveContact.mockRejectedValueOnce(new ContactError("confirm", "Moving Owen Park takes 1 call, note or task off an opportunity on Harborview Dental. Move anyway?", "PT409"));
+    moveContact.mockRejectedValueOnce(new Refusal("confirm", "Moving Owen Park takes 1 call, note or task off an opportunity on Harborview Dental. Move anyway?", "PT409"));
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("radio", { name: "Harborview East" }));
     await user.click(within(dialog).getByRole("button", { name: "Move contact" }));
@@ -109,13 +110,13 @@ describe("Move a contact to another account (D-209)", () => {
 
   // Catches: a refusal of the level rule shown as a vague failure, or the form closing over it.
   it("shows the database's refusal in words and stays open", async () => {
-    moveContact.mockRejectedValueOnce(new ContactError("notAllowed", "You can't change Harborview East, so you can't move a contact onto it.", "42501"));
+    moveContact.mockRejectedValueOnce(new Refusal("notAllowed", "You can't change Harborview East, so you can't move a contact onto it.", "42501"));
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("radio", { name: "Harborview East" }));
     await user.click(within(dialog).getByRole("button", { name: "Move contact" }));
     expect(await within(dialog).findByText("You can't change Harborview East, so you can't move a contact onto it.")).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
-    moveContact.mockRejectedValueOnce(new ContactError("failed", "Couldn't move the contact. Check your connection and try again."));
+    moveContact.mockRejectedValueOnce(new Refusal("failed", "Couldn't move the contact. Check your connection and try again."));
     await user.click(within(dialog).getByRole("button", { name: "Move contact" }));
     expect(await within(dialog).findByText("Couldn't move the contact. Check your connection and try again.")).toBeInTheDocument();
   });
@@ -143,15 +144,15 @@ describe("Move a contact to another account (D-209)", () => {
 describe("Move a contact: when the move fails after the person agreed", () => {
   // Catches: a failure after "Move anyway" (a refusal, a lost race, no connection) put where the question view does not draw it, so the person sees nothing.
   it("says why in the question view and keeps the question to answer again", async () => {
-    moveContact.mockRejectedValueOnce(new ContactError("confirm", "Moving Owen Park takes 1 call, note or task off an opportunity on Harborview Dental. Move anyway?", "PT409"));
-    moveContact.mockRejectedValueOnce(new ContactError("invalid", "That contact was moved while you were working. Try again.", "40001"));
+    moveContact.mockRejectedValueOnce(new Refusal("confirm", "Moving Owen Park takes 1 call, note or task off an opportunity on Harborview Dental. Move anyway?", "PT409"));
+    moveContact.mockRejectedValueOnce(new Refusal("invalid", "That contact was moved while you were working. Try again.", "40001"));
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("radio", { name: "Harborview East" }));
     await user.click(within(dialog).getByRole("button", { name: "Move contact" }));
     await user.click(await within(dialog).findByRole("button", { name: "Move anyway" }));
     expect(await within(dialog).findByText("That contact was moved while you were working. Try again.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Move anyway" })).toBeInTheDocument();
-    moveContact.mockRejectedValueOnce(new ContactError("failed", "Couldn't move the contact. Check your connection and try again."));
+    moveContact.mockRejectedValueOnce(new Refusal("failed", "Couldn't move the contact. Check your connection and try again."));
     await user.click(within(dialog).getByRole("button", { name: "Move anyway" }));
     expect(await within(dialog).findByText("Couldn't move the contact. Check your connection and try again.")).toBeInTheDocument();
     expect(onMoved).not.toHaveBeenCalled();
@@ -197,7 +198,7 @@ describe("Move a contact: the search and the choice", () => {
 
   // Catches: the question about an earlier choice staying on screen, to be answered "Move anyway" for an account that is no longer the one chosen.
   it("takes the question away when the search changes", async () => {
-    moveContact.mockRejectedValueOnce(new ContactError("confirm", "Moving Owen Park takes 1 call, note or task off an opportunity on Harborview Dental. Move anyway?", "PT409"));
+    moveContact.mockRejectedValueOnce(new Refusal("confirm", "Moving Owen Park takes 1 call, note or task off an opportunity on Harborview Dental. Move anyway?", "PT409"));
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("radio", { name: "Harborview East" }));
     await user.click(within(dialog).getByRole("button", { name: "Move contact" }));
@@ -208,7 +209,7 @@ describe("Move a contact: the search and the choice", () => {
 
   // Catches: a person who may not move the contact seeing "No account you can change matches" or "couldn't load" instead of why.
   it("says in the database's words why no account is offered to a person who may not move the contact", async () => {
-    listMoveChoices.mockReset().mockRejectedValue(new ContactError("notAllowed", "You can't change the account this contact is on, so you can't move it off.", "42501"));
+    listMoveChoices.mockReset().mockRejectedValue(new Refusal("notAllowed", "You can't change the account this contact is on, so you can't move it off.", "42501"));
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MoveContactDialog firmId="f1" contact={{ id: "c1", name: "Owen Park" }} onClose={onClose} onMoved={onMoved} />

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { activityItemOf, activityItemSchema, type ActivityItem } from "@/lib/activityApi";
-import { ContactError, refusal } from "@/lib/contactApi";
+import { refusal } from "@/lib/contactApi";
 import type { TabRows } from "@/lib/accountPageApi";
 import { LEAD_NOT_FIT_REASONS, LEAD_SOURCES, LEAD_STATUSES } from "@/lib/leadsApi";
 import { readSaveAnswer, type ChangedField, type RecordConflict, type Saved } from "@/lib/recordVersion";
+import { Refusal } from "@/lib/refusal";
 
 // What a lead's page asks the database (story CRM-L2.1, slice 8.5, screen 15; 20261122220000_lead_page.sql): the page, a page of its calls, notes and tasks,
 // the save of its own fields with its version, Not a fit and Reopen. The database decides every rule: who may see a lead and who may change it (the level rule
@@ -150,7 +151,7 @@ export async function getLeadPage(firmId: string, leadId: string): Promise<LeadP
   if (error) throw refusal(error, FALLBACK);
   if (data === null) return null;
   const parsed = pageSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   const p = parsed.data;
   return {
     lead: leadFieldsOf(p.lead as FieldsRow),
@@ -178,13 +179,13 @@ export async function listLeadActivity(
   if (error) throw refusal(error, LIST_FALLBACK);
   if (data === null) return null;
   const parsed = z.object({ count: z.number().int().min(0), rows: z.array(activityItemSchema) }).safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", LIST_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", LIST_FALLBACK);
   return { count: parsed.data.count, rows: parsed.data.rows.map(activityItemOf) };
 }
 
 /**
  * Saves the lead's own fields from the version the person started from. A save from a version no longer current saves nothing and answers what is there now
- * (`conflict: true`). A refusal is a `ContactError` in the database's words.
+ * (`conflict: true`). A refusal is a `Refusal` in the database's words.
  */
 export async function updateLead(firmId: string, leadId: string, edit: LeadEdit, version: number): Promise<LeadSaved | LeadConflict> {
   const employees = edit.employees.trim() === "" ? null : Number(edit.employees.trim());
@@ -195,7 +196,7 @@ export async function updateLead(firmId: string, leadId: string, edit: LeadEdit,
   });
   if (error) throw refusal(error, SAVE_FALLBACK);
   const answer = readSaveAnswer(data, fieldsSchema, editableSchema);
-  if (!answer) throw new ContactError("failed", SAVE_FALLBACK);
+  if (!answer) throw new Refusal("failed", SAVE_FALLBACK);
   if (!answer.conflict) return { conflict: false, lead: leadFieldsOf((answer as Saved<FieldsRow>).record) };
   const c = (answer as RecordConflict<EditableRow>).current;
   return {
@@ -211,7 +212,7 @@ export async function updateLead(firmId: string, leadId: string, edit: LeadEdit,
 
 const answerFields = (data: unknown, fallback: string): LeadFields => {
   const parsed = fieldsSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", fallback);
+  if (!parsed.success) throw new Refusal("failed", fallback);
   return leadFieldsOf(parsed.data);
 };
 

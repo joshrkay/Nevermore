@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { WorkspaceContext, type Workspace } from "./workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // The search box in the menu (story CRM-S1.2a) through a faked client: what a person sees and does. Who is found and what is searched are the database's
 // (supabase/tests/search_everywhere.sql); here the client answers and the box draws it.
@@ -183,8 +184,8 @@ describe("the menu's search box: typing", () => {
   });
 
   it("says when the search can't be answered, in the database's words", async () => {
-    const { SearchError } = await import("@/lib/searchApi");
-    client.searchRecords.mockRejectedValue(new SearchError("You don't have access to this firm's records.", "42501"));
+    
+    client.searchRecords.mockRejectedValue(new Refusal("notAllowed", "You don't have access to this firm's records.", "42501"));
     const user = userEvent.setup();
     renderBox();
     await user.type(box(), "harbor");
@@ -276,8 +277,8 @@ describe("the menu's search box: review fixes", () => {
   });
 
   it("signs the person out when the search says the session has ended", async () => {
-    const { SearchError } = await import("@/lib/searchApi");
-    client.searchRecords.mockRejectedValue(new SearchError("Your session has ended.", "PGRST301", true));
+    
+    client.searchRecords.mockRejectedValue(new Refusal("ended", "Your session has ended.", "PGRST301"));
     const user = userEvent.setup();
     renderBox();
     await user.type(box(), "harbor");

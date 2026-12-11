@@ -10,8 +10,8 @@ import { contactEditSchemaFor, editOf, formOfContact, formOfEditable, yesNo, typ
 import { formatDay, NOT_GIVEN } from "@/data/accountPage";
 import { listAccountOwners } from "@/lib/accountCreateApi";
 import { listFirmMembers } from "@/lib/accountsApi";
-import { ContactError } from "@/lib/contactApi";
 import { updateContact, type ContactFields, type ContactDetails as Details } from "@/lib/contactPageApi";
+import { Refusal } from "@/lib/refusal";
 
 // The contact's own fields, down one side of its page (story CRM-C1.1, screen 18): shown as they are, and edited in place (CRM-S4.1) from the version the person
 // started from. Edit is offered only when the database says the person may change the contact (`canChange`, the level rule on the contact's own owner, D-209), and
@@ -89,7 +89,7 @@ export function ContactDetailsPanel({ firmId, contact, canChange, onSaved }: {
         if (!("contact" in answer)) throw new SaveConflict({ conflict: true, currentVersion: answer.currentVersion, current: formOfEditable(answer.current), changed: answer.changed });
         return { contact: answer.contact, previousMain: answer.previousMain };
       } catch (e) {
-        if (e instanceof ContactError && (e.kind === "invalid" || e.kind === "notAllowed" || e.kind === "readOnly" || e.kind === "notFound")) {
+        if (e instanceof Refusal && (e.kind === "invalid" || e.kind === "notAllowed" || e.kind === "readOnly" || e.kind === "notFound")) {
           // Only a refusal about the owner chosen belongs under Owner; the refusal to replace the main contact is the form's own.
           const field = /the owner\b|give a contact only/i.test(e.message) ? "owner_id" : e.message.startsWith("Enter an email") ? "email" : undefined;
           throw new SaveRefused(e.message, field);

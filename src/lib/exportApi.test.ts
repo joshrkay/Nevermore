@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { exportRows, ExportError, EXPORT_TABLES } = await import("./exportApi");
-const { AdvisorApiError } = await import("./advisorApi");
+const { exportRows, EXPORT_TABLES } = await import("./exportApi");
 
 const refused = (code: string, message = "refused") => ({ data: null, error: { code, message } });
 
@@ -88,7 +88,7 @@ describe("exportRows", () => {
   it("says a sign-in too long ago must be done again, as its own kind so the page can send the person to sign in", async () => {
     rpc.mockResolvedValue(refused("PT401", "Sign in again to export a whole table"));
     const error = await exportRows({ firmId: "f1", table: "referral_partners" }).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ExportError);
+    expect(error).toBeInstanceOf(Refusal);
     expect(error).toMatchObject({ kind: "signInAgain", message: "Sign in again to export a whole table." });
   });
 
@@ -114,7 +114,7 @@ describe("exportRows", () => {
   it("signs the person out when the session has ended, as every other call does", async () => {
     rpc.mockResolvedValue(refused("PGRST301", "JWT expired"));
     const error = await exportRows({ firmId: "f1", table: "referral_partners" }).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(AdvisorApiError);
+    expect(error).toBeInstanceOf(Refusal);
     expect(error).toMatchObject({ unauthenticated: true });
   });
 
@@ -155,7 +155,7 @@ describe("exporting accounts (CRM-A1.1b)", () => {
   // Catches: a database that answers with another table's rows than the one asked for.
   it("refuses an answer that is for another table", async () => {
     rpc.mockResolvedValue({ data: partners, error: null });
-    await expect(exportRows({ firmId: "f1", table: "accounts" })).rejects.toBeInstanceOf(ExportError);
+    await expect(exportRows({ firmId: "f1", table: "accounts" })).rejects.toBeInstanceOf(Refusal);
   });
 
   // Catches: a table the database lists that the client cannot read, or one the client lists that the database refuses ("Choose a table to export").

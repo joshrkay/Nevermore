@@ -1,39 +1,24 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { classifyApiError } from "@/lib/advisorApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What adding a contact to an account and moving one ask the database (story CRM-A2.2, screen 24; 20261119170000_add_contact.sql). Four calls: what the form
 // needs (the account's name, whether it takes more, who is its main contact), adding, where a contact may be moved to, and moving. The database decides every rule:
 // who may see an account, the level rule on a contact and on both accounts (D-209), an archived account, a closing firm and Nevermore support, each field (D-29),
 // and the one main contact. This only puts its answers and refusals into the screen's shape and words.
 
-export type ContactFailure = "invalid" | "notAllowed" | "notFound" | "archived" | "readOnly" | "confirm" | "failed";
-
-export class ContactError extends Error {
-  constructor(readonly kind: ContactFailure, message: string, readonly code?: string) {
-    super(message);
-  }
-}
-
-type DbError = { code?: string; message?: string };
-
 /** An ended session is said in its own words (and signs the person out); the database's refusals keep their plain words; anything else is a failure to try again. */
-export function refusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "PT404": return new ContactError("notFound", "That isn't available any more. Reload the page.", error.code);
-    case "PT423": return new ContactError("readOnly", error.message || "This can't be changed right now.", error.code);
-    case "55000": return new ContactError("archived", error.message || "This account is archived.", error.code);
-    // What moving would take off an opportunity: the database asks, and the person agrees or not.
-    case "PT409": return new ContactError("confirm", error.message || "Move anyway?", error.code);
-    // A move that lost a race with another move (40001) says so in words, and the person tries again.
-    case "22023":
-    case "40001": return new ContactError("invalid", error.message || fallback, error.code);
-    case "42501": return new ContactError("notAllowed", error.message || "You can't change this.", error.code);
-    default: return new ContactError("failed", fallback, error.code);
-  }
-}
+export const refusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    fallback,
+    also: {
+      "55000": { kind: "archived", words: "This account is archived." },
+      // What moving would take off an opportunity: the database asks, and the person agrees or not.
+      PT409: { kind: "confirm", words: "Move anyway?" },
+      // A move that lost a race with another move says so in words, and the person tries again.
+      "40001": "invalid",
+    },
+  });
 
 const nullableText = z.string().nullable();
 // The project's compiler setting makes every zod object key optional, so each schema is given its exact shape (as activityApi's are).
@@ -62,7 +47,7 @@ export async function getAddContactContext(firmId: string, accountId: string): P
   const { data, error } = await supabase.rpc("add_contact_context", { p_firm_id: firmId, p_account_id: accountId });
   if (error) throw refusal(error, CONTEXT_FALLBACK);
   const parsed = contextSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", CONTEXT_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", CONTEXT_FALLBACK);
   return { account: parsed.data.account, mainContact: parsed.data.main_contact };
 }
 
@@ -109,7 +94,7 @@ export async function addContact(firmId: string, accountId: string, contact: New
   });
   if (error) throw refusal(error, SAVE_FALLBACK);
   const parsed = addedSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", SAVE_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", SAVE_FALLBACK);
   const r = parsed.data.record;
   return { contact: { id: r.id, firstName: r.first_name, lastName: r.last_name, isMain: r.is_main }, previousMain: parsed.data.previous_main };
 }
@@ -122,9 +107,9 @@ const choicesSchema = z.array(z.object({ id: z.string().min(1), name: z.string()
 export async function listMoveChoices(firmId: string, contactId: string, search: string): Promise<{ id: string; name: string }[]> {
   const { data, error } = await supabase.rpc("contact_move_choices", { p_firm_id: firmId, p_contact_id: contactId, p_search: search.trim() });
   // A person who may not move the contact is told why in the database's words, not "couldn't load".
-  if (error) throw error.code === "42501" ? new ContactError("notAllowed", error.message || CHOICES_FALLBACK, error.code) : new ContactError("failed", CHOICES_FALLBACK, error.code);
+  if (error) throw error.code === "42501" ? new Refusal("notAllowed", error.message || CHOICES_FALLBACK, error.code) : new Refusal("failed", CHOICES_FALLBACK, error.code);
   const parsed = choicesSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", CHOICES_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", CHOICES_FALLBACK);
   return parsed.data;
 }
 
@@ -151,13 +136,13 @@ export interface MovedContact {
 
 /**
  * Moves the contact, with its calls, notes and tasks, to another account. `confirm` is the person's agreement to what the move takes off an opportunity left behind:
- * without it the database refuses with a question (a `ContactError` of kind `confirm`, its message the question) and changes nothing.
+ * without it the database refuses with a question (a `Refusal` of kind `confirm`, its message the question) and changes nothing.
  */
 export async function moveContact(firmId: string, contactId: string, toAccountId: string, confirm: boolean): Promise<MovedContact> {
   const { data, error } = await supabase.rpc("move_contact", { p_contact_id: contactId, p_to_account_id: toAccountId, p_confirm: confirm, p_firm_id: firmId });
   if (error) throw refusal(error, MOVE_FALLBACK);
   const parsed = movedSchema.safeParse(data);
-  if (!parsed.success) throw new ContactError("failed", MOVE_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", MOVE_FALLBACK);
   const m = parsed.data;
   return {
     from: m.from, to: m.to, wasMain: m.was_main, activitiesMoved: m.activities_moved, opportunityLinksDropped: m.opportunity_links_dropped, mainContactCleared: m.main_contact_cleared,

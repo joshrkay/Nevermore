@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Refusal } from "@/lib/refusal";
 
 // The merge dialog (story CRM-S4.3a), through a faked client: what it shows of two records, the choice for each field that differs, what it says before it changes
 // anything, and what it does with the database's answers. Who may merge, what moves and the versions are the database's (supabase/tests/merge_records.sql).
@@ -12,7 +13,7 @@ const api = { previewMerge: vi.fn(), mergeAccounts: vi.fn(), mergeContacts: vi.f
 vi.mock("@/lib/mergeApi", async (original) => ({ ...(await original<typeof import("@/lib/mergeApi")>()), ...api }));
 
 const { MergeDialog } = await import("./MergeDialog");
-const { MergeError } = await import("@/lib/mergeApi");
+
 
 const account = (id: string, version: number, over: Record<string, unknown> = {}) => ({
   id, version, name: "Harborview Marine", trade_name: null, website: null, phone: null, street: null, city: null, state: null, postal_code: null, industry: null,
@@ -132,7 +133,7 @@ describe("MergeDialog: merging", () => {
   // Catches: a refusal swallowed (the dialog closing as if it worked), or a failed merge closing the dialog and losing the choices.
   it("keeps the dialog open and says the database's words when it refuses", async () => {
     const user = userEvent.setup();
-    api.mergeAccounts.mockRejectedValue(new MergeError("notAllowed", "You can't change Second Account, so you can't merge it.", "42501"));
+    api.mergeAccounts.mockRejectedValue(new Refusal("notAllowed", "You can't change Second Account, so you can't merge it.", "42501"));
     show();
     await screen.findByRole("group", { name: "Which value to keep" });
     await user.click(screen.getByRole("button", { name: "Merge" }));
@@ -144,7 +145,7 @@ describe("MergeDialog: merging", () => {
   // Catches: an owner who has left the firm chosen for the merged record, and the refusal (in the database's words, 22023) lost or turned into a vague failure.
   it("shows the database's words when the owner chosen is no longer a member, and keeps the choices", async () => {
     const user = userEvent.setup();
-    api.mergeAccounts.mockRejectedValue(new MergeError("invalid", "Marcus Hale has left the firm, so can't own this account. Choose another owner.", "22023"));
+    api.mergeAccounts.mockRejectedValue(new Refusal("invalid", "Marcus Hale has left the firm, so can't own this account. Choose another owner.", "22023"));
     show();
     const group = await screen.findByRole("group", { name: "Which value to keep" });
     await user.click(within(within(group).getByRole("group", { name: "Owner" })).getAllByRole("radio")[1]);
@@ -157,7 +158,7 @@ describe("MergeDialog: merging", () => {
   // Catches: a record changed while choosing being merged over, or the person left looking at values that are gone.
   it("asks again for both records when one changed while the person was choosing", async () => {
     const user = userEvent.setup();
-    api.mergeAccounts.mockRejectedValue(new MergeError("changed", "One of these was changed while you were choosing. Reload and choose again.", "40001"));
+    api.mergeAccounts.mockRejectedValue(new Refusal("changed", "One of these was changed while you were choosing. Reload and choose again.", "40001"));
     show();
     await screen.findByRole("group", { name: "Which value to keep" });
     api.previewMerge.mockResolvedValue(preview({ kept: account("a1", 4) }));
@@ -180,7 +181,7 @@ describe("MergeDialog: when the person may not", () => {
 
   // Catches: a record the person can't see leaving the dialog loading for ever.
   it("says the records aren't available when the preview is refused, and offers Try again", async () => {
-    api.previewMerge.mockRejectedValue(new MergeError("notFound", "This record isn't available.", "PT404"));
+    api.previewMerge.mockRejectedValue(new Refusal("notFound", "This record isn't available.", "PT404"));
     show();
     expect(await screen.findByRole("alert")).toHaveTextContent("This record isn't available.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();

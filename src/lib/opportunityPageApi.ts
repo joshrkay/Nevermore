@@ -2,11 +2,11 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { classifyApiError } from "@/lib/advisorApi";
 import { lineOf, type QuoteLine } from "@/data/lines";
 import { activityItemOf, activityItemSchema, type ActivityItem } from "@/lib/activityApi";
 import { OPPORTUNITY_STAGES, type OpportunityStage, type TabRows } from "@/lib/accountPageApi";
 import { isConflict, readSaveAnswer, type ChangedField, type RecordConflict, type Saved } from "@/lib/recordVersion";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What the opportunity's page asks the database (story CRM-O1.1b, screen 19; 20261120120000_opportunity_page.sql). Three calls: the page (the opportunity with its
 // stage, account, owner and main contact, its quote requests, its intake's summary and its contacts), a page of its activity, and the save of its own fields with
@@ -200,15 +200,6 @@ export interface OpportunityConflict {
 
 export type OpportunitySaved = { conflict: false; opportunity: OpportunityFields };
 
-/** Why a call did not give an answer. The message is in words, the database's own where it says what to do. */
-export type OpportunityFailure = "invalid" | "notAllowed" | "notFound" | "readOnly" | "failed";
-
-export class OpportunityError extends Error {
-  constructor(readonly kind: OpportunityFailure, message: string, readonly code?: string) {
-    super(message);
-  }
-}
-
 const nullableText = z.string().nullable();
 const nullableNumber = z.number().nullable();
 
@@ -307,26 +298,21 @@ const FALLBACK = "Couldn't load the opportunity. Try again.";
 const LIST_FALLBACK = "Couldn't load the activity. Try again.";
 const SAVE_FALLBACK = "Couldn't save the opportunity. Check your connection and try again.";
 
-type DbError = { code?: string; message?: string };
-
 /** An ended session is said in its own words (and signs the person out); the database's refusals keep their plain words; anything else is a failure to try again. */
-function refusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "PT404": return new OpportunityError("notFound", "That opportunity isn't available.", error.code);
-    case "PT423": return new OpportunityError("readOnly", error.message || "This can't be changed right now.", error.code);
-    case "55000": return new OpportunityError("readOnly", error.message || "This account is archived. Nothing on its opportunities can be changed.", error.code);
-    case "22023":
-    case "PT412":
-    case "PT409":
-    case "40001": return new OpportunityError("invalid", error.message || fallback, error.code);
-    case "22003": return new OpportunityError("invalid", "That number is too big.", error.code);
-    case "42501": return new OpportunityError("notAllowed", error.message || "You can't change this opportunity.", error.code);
-    // Anything else keeps its code (an address that is no id at all, 22P02, is told apart by the page).
-    default: return new OpportunityError("failed", fallback, error.code);
-  }
-}
+// Anything the table does not name keeps its code (an address that is no id at all, 22P02, is told apart by the page).
+export const OPPORTUNITY_WORDS = { notFound: "That opportunity isn't available.", notAllowed: "You can't change this opportunity." };
+const refusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    ...OPPORTUNITY_WORDS,
+    fallback,
+    also: {
+      "55000": { kind: "readOnly", words: "This account is archived. Nothing on its opportunities can be changed." },
+      PT412: "invalid",
+      PT409: "invalid",
+      "40001": "invalid",
+      "22003": { kind: "invalid", words: () => "That number is too big." },
+    },
+  });
 
 /**
  * The opportunity's page. Null when it is not there, is another firm's or may not be seen (the database refuses all three the same way, PT404, so the screen
@@ -339,7 +325,7 @@ export async function getOpportunityPage(firmId: string, opportunityId: string):
     throw refusal(error, FALLBACK);
   }
   const parsed = pageSchema.safeParse(data);
-  if (!parsed.success) throw new OpportunityError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   const p = parsed.data;
   return {
     opportunity: { ...fieldsOf(p.opportunity as FieldsRow), stage: p.opportunity.stage },
@@ -382,13 +368,13 @@ export async function listOpportunityActivity(
     throw refusal(error, LIST_FALLBACK);
   }
   const parsed = z.object({ count: z.number().int().min(0), rows: z.array(activityShape) }).safeParse(data);
-  if (!parsed.success) throw new OpportunityError("failed", LIST_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", LIST_FALLBACK);
   return { count: parsed.data.count, rows: parsed.data.rows.map(activityOf) };
 }
 
 /**
  * Saves the opportunity's own fields from the version the person started from. A save from a version that is no longer current saves nothing and answers with what
- * is there now and who changed what (`conflict: true`), which is not a failure. A refusal is an `OpportunityError`: `invalid` (the database says what is wrong, in
+ * is there now and who changed what (`conflict: true`), which is not a failure. A refusal is an `Refusal`: `invalid` (the database says what is wrong, in
  * words), `notAllowed` (the level rule: the database says who may), `notFound`, `readOnly` (a closing firm, Nevermore support, an archived account) or `failed`.
  */
 export async function updateOpportunity(firmId: string, opportunityId: string, edit: OpportunityEdit, version: number): Promise<OpportunitySaved | OpportunityConflict> {
@@ -408,7 +394,7 @@ export async function updateOpportunity(firmId: string, opportunityId: string, e
   });
   if (error) throw refusal(error, SAVE_FALLBACK);
   const answer = readSaveAnswer(data, fieldsSchema, editableSchema);
-  if (!answer) throw new OpportunityError("failed", SAVE_FALLBACK);
+  if (!answer) throw new Refusal("failed", SAVE_FALLBACK);
   if (!answer.conflict) return { conflict: false, opportunity: fieldsOf((answer as Saved<FieldsRow>).record) };
   const c = (answer as RecordConflict<EditableRow>).current;
   return {
@@ -462,7 +448,7 @@ async function close(call: PromiseLike<{ data: Json | null; error: DbError | nul
   const { data, error } = await call;
   if (error) throw refusal(error, CLOSE_FALLBACK);
   const parsed = closedAnswer.safeParse(data);
-  if (!parsed.success) throw new OpportunityError("failed", CLOSE_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", CLOSE_FALLBACK);
   // The shapes are checked above; the compiler (not strict) cannot narrow the union zod infers, so it is named here.
   const a = parsed.data as unknown as
     | { conflict: false; record: { stage: OpportunityStage; version: number } }
@@ -517,7 +503,7 @@ export async function recordCommissionPayment(firmId: string, placementId: strin
   });
   if (error) throw refusal(error, "Couldn't record the payment. Check your connection and try again.");
   const parsed = paymentAnswer.safeParse(data);
-  if (!parsed.success) throw new OpportunityError("failed", "Couldn't record the payment. Check your connection and try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't record the payment. Check your connection and try again.");
   return { receivedToDate: parsed.data.received_to_date, expectedYearly: parsed.data.expected_yearly };
 }
 
@@ -556,7 +542,7 @@ export async function updateCommissionPayment(firmId: string, paymentId: string,
   const conflict = paymentConflictShape.safeParse(data);
   if (conflict.success) return paymentConflictOf(conflict.data);
   const saved = paymentSavedShape.safeParse(data);
-  if (!saved.success) throw new OpportunityError("failed", PAYMENT_FALLBACK);
+  if (!saved.success) throw new Refusal("failed", PAYMENT_FALLBACK);
   return { conflict: false, receivedToDate: saved.data.received_to_date, expectedYearly: saved.data.expected_yearly };
 }
 
@@ -567,7 +553,7 @@ export async function deleteCommissionPayment(firmId: string, paymentId: string,
   const conflict = paymentConflictShape.safeParse(data);
   if (conflict.success) return paymentConflictOf(conflict.data);
   const deleted = paymentDeletedShape.safeParse(data);
-  if (!deleted.success) throw new OpportunityError("failed", "Couldn't delete the payment. Check your connection and try again.");
+  if (!deleted.success) throw new Refusal("failed", "Couldn't delete the payment. Check your connection and try again.");
   return { conflict: false, receivedToDate: deleted.data.received_to_date };
 }
 
@@ -597,7 +583,7 @@ export async function setPlacementCommission(firmId: string, placementId: string
   const conflict = placementConflictShape.safeParse(data);
   if (conflict.success) return { conflict: true, currentVersion: conflict.data.currentVersion, current: commissionOf(conflict.data.current), changed: conflict.data.changed as ChangedField[] };
   const saved = placementSavedShape.safeParse(data);
-  if (!saved.success) throw new OpportunityError("failed", "Couldn't save the commission. Check your connection and try again.");
+  if (!saved.success) throw new Refusal("failed", "Couldn't save the commission. Check your connection and try again.");
   return { conflict: false, commission: commissionOf(saved.data.record), version: saved.data.record.version };
 }
 
@@ -656,7 +642,7 @@ export async function getOpportunityOutcome(firmId: string, opportunityId: strin
   const { data, error } = await supabase.rpc("opportunity_outcome", { p_firm_id: firmId, p_opportunity_id: opportunityId });
   if (error) throw refusal(error, OUTCOME_FALLBACK);
   const parsed = outcomeShape.safeParse(data);
-  if (!parsed.success) throw new OpportunityError("failed", OUTCOME_FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", OUTCOME_FALLBACK);
   const o = parsed.data;
   const pl = o.placement;
   return {
@@ -679,7 +665,7 @@ export async function getOpportunityOutcome(firmId: string, opportunityId: strin
  */
 export async function getOpportunityOfSubmission(submissionId: string): Promise<{ id: string; firmId: string } | null> {
   const { data, error } = await untyped().from("opportunities").select("id, firm_id").eq("intake_id", submissionId).maybeSingle();
-  if (error) throw new OpportunityError("failed", "Couldn't read this submission's opportunity. Try again.", error.code);
+  if (error) throw new Refusal("failed", "Couldn't read this submission's opportunity. Try again.", error.code);
   const row = data as { id?: unknown; firm_id?: unknown } | null;
   if (typeof row?.id !== "string" || typeof row.firm_id !== "string") return null;
   return { id: row.id, firmId: row.firm_id };

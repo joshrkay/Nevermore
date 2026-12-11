@@ -2,9 +2,9 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LEAD_NOT_FIT_REASON_LABELS } from "@/data/leads";
-import { ContactError } from "@/lib/contactApi";
 import { LEAD_NOT_FIT_REASONS } from "@/lib/leadsApi";
 import { markLeadNotFit, type LeadFields, type LeadNotFitReason } from "@/lib/leadPageApi";
+import { refusedWords } from "@/lib/refusal";
 
 /**
  * Not a fit on a lead's page (stories CRM-L2.1, CRM-L1.3): one reason from the short list, then the database marks it. The lead and its history stay; Reopen on
@@ -27,7 +27,7 @@ export function NotFitDialog({ firmId, lead, onClose, onMarked }: {
     try {
       onMarked(await markLeadNotFit(firmId, lead.id, reason));
     } catch (err) {
-      setProblem(err instanceof ContactError && err.kind !== "failed" ? err.message : "Couldn't mark the lead Not a fit. Check your connection and try again.");
+      setProblem(refusedWords(err) ?? "Couldn't mark the lead Not a fit. Check your connection and try again.");
       setSaving(false);
     }
   };

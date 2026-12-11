@@ -29,6 +29,7 @@ import {
   type ReviewState,
 } from "@/data/advisor";
 
+import { isEndedSession, SESSION_ENDED } from "@/lib/refusal";
 import { downloadName } from "../../supabase/functions/_shared/fileSignature.ts";
 import { functionErrorReply } from "@/lib/functionError";
 import { z } from "zod";
@@ -63,17 +64,13 @@ export class AdvisorApiError extends Error {
   }
 }
 
-// The API reports a lapsed or unusable token as PostgREST's PGRST301-303; storage words it differently.
-const isEndedSession = (error: { message: string; code?: string }) =>
-  ["PGRST301", "PGRST302", "PGRST303"].includes(error.code ?? "") || /\bjwt\b|exp claim/i.test(error.message);
-
 /**
  * The error to throw for a failed call, classified the way `LoadFailed` reads it: an ended session is `unauthenticated`
  * (it signs the person out), a refusal (42501) is `forbidden`. Anything else keeps `message`.
  */
 export const classifyApiError = (error: { message: string; code?: string }, message: string): AdvisorApiError =>
-  error.code !== "42501" && isEndedSession(error)
-    ? new AdvisorApiError("Your session has expired. Sign in again to continue.", error.code, true)
+  isEndedSession(error)
+    ? new AdvisorApiError(SESSION_ENDED, error.code, true)
     : new AdvisorApiError(message, error.code);
 
 const fail = (error: { message: string; code?: string } | null, fallback: string): never => {

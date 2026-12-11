@@ -5,12 +5,10 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { FormActions, SaveRefused, useWorkspaceForm, WorkspaceForm } from "@/components/workspace/form";
-import {
-  ACCOUNT_MERGE_FIELDS, CONTACT_MERGE_FIELDS, LEAD_MERGE_FIELDS, MERGE_FIELD_LABELS, mergeWarning, type AccountMergeField, type ContactMergeField, type LeadMergeField,
-  type MergeChoice, type MergeSubject,
-} from "@/data/merge";
+import { ACCOUNT_MERGE_FIELDS, CONTACT_MERGE_FIELDS, LEAD_MERGE_FIELDS, MERGE_FIELD_LABELS, mergeWarning, type AccountMergeField, type ContactMergeField, type LeadMergeField, type MergeChoice, type MergeSubject } from "@/data/merge";
 import { defaultMergeChoice, mergedWords, mergeMovesWords, mergeRecordName, mergeValueWords } from "@/data/mergeWords";
-import { MergeError, mergeAccounts, mergeContacts, mergeLeads, previewLeadMerge, previewMerge, type MergePreview } from "@/lib/mergeApi";
+import { mergeAccounts, mergeContacts, mergeLeads, previewLeadMerge, previewMerge, type MergePreview } from "@/lib/mergeApi";
+import { Refusal } from "@/lib/refusal";
 
 // Merging two records on screen (story CRM-S4.3a, screen 37; D-203, D-210, D-640 to D-649, D-660 to D-669), the dialog for two accounts and for two contacts of one
 // account. It asks the database's own preview (`merge_preview`) for both records with their versions, the fields that differ and what would move, shows them side by
@@ -68,14 +66,14 @@ export function MergeDialog({ firmId, kind, keptId, removedId, onClose, onMerged
         const done = await mergeContacts(firmId, data.kept.id, data.removed.id, choices, versions);
         return { done, words: mergedWords(kind, keptName, removedName, { activities: done.moved.activities }) };
       } catch (e) {
-        if (e instanceof MergeError && e.kind === "changed") {
+        if (e instanceof Refusal && e.kind === "changed") {
           // Nothing was merged. Both are asked again, and the choices start over from what they hold now.
           setReloaded("Both are shown again as they are now. Check your choices before merging.");
           api.form.reset({ choices: {} });
           void queryClient.invalidateQueries({ queryKey: key });
           throw new SaveRefused(e.message);
         }
-        if (e instanceof MergeError) throw new SaveRefused(e.message);
+        if (e instanceof Refusal && e.kind !== "ended") throw new SaveRefused(e.message);
         throw e;
       }
     },

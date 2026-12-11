@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -15,7 +16,7 @@ vi.mock("@/lib/opportunityCreateApi", async () => {
 });
 
 const { NewOpportunityDialog } = await import("./NewOpportunityDialog");
-const { OpportunityError } = await import("@/lib/opportunityCreateApi");
+
 
 // The words of opportunity_create's owner rule (20261120130000), the one 42501 that is about the Owner field.
 const OWNER_RULE_MESSAGE = "You can make an opportunity only for yourself and, as a lead, for people on your teams.";
@@ -180,14 +181,14 @@ describe("the New opportunity form (screen 25)", () => {
 
   // Catches: a refusal of the database shown nowhere, or an owner the person may not choose not shown beside Owner, or what was typed lost.
   it("shows the database's refusal in words, under the field it is about, and keeps what was typed", async () => {
-    createOpportunity.mockRejectedValueOnce(new OpportunityError("notAllowed", "You can make an opportunity only for yourself and, as a lead, for people on your teams.", "42501"));
+    createOpportunity.mockRejectedValueOnce(new Refusal("notAllowed", "You can make an opportunity only for yourself and, as a lead, for people on your teams.", "42501"));
     const { user, dialog } = await open();
     await user.type(field(dialog, "Next step"), "Call back");
     await user.click(within(dialog).getByRole("button", { name: "Save opportunity" }));
     expect(await within(dialog).findByText("You can make an opportunity only for yourself and, as a lead, for people on your teams.")).toBeInTheDocument();
     expect(field(dialog, "Next step")).toHaveValue("Call back");
     expect(onCreated).not.toHaveBeenCalled();
-    createOpportunity.mockRejectedValueOnce(new OpportunityError("archived", "This account is archived. Nothing can be added to it.", "55000"));
+    createOpportunity.mockRejectedValueOnce(new Refusal("archived", "This account is archived. Nothing can be added to it.", "55000"));
     await user.click(within(dialog).getByRole("button", { name: "Save opportunity" }));
     expect(await within(dialog).findByText("This account is archived. Nothing can be added to it.")).toBeInTheDocument();
   });
@@ -196,12 +197,12 @@ describe("the New opportunity form (screen 25)", () => {
   // they cannot fix. Only the owner rule's words belong beside Owner.
   it("shows a 42501 that is not the owner rule for the whole form, not under Owner", async () => {
     const { user, dialog } = await open();
-    createOpportunity.mockRejectedValueOnce(new OpportunityError("notAllowed", "Not a member of that firm", "42501"));
+    createOpportunity.mockRejectedValueOnce(new Refusal("notAllowed", "Not a member of that firm", "42501"));
     await user.click(within(dialog).getByRole("button", { name: "Save opportunity" }));
     expect(await within(dialog).findByText("Not a member of that firm")).toBeInTheDocument();
     expect(field(dialog, "Owner")).not.toHaveAttribute("aria-invalid", "true");
     expect(field(dialog, "Owner")).not.toHaveAccessibleDescription(/Not a member/);
-    createOpportunity.mockRejectedValueOnce(new OpportunityError("notAllowed", OWNER_RULE_MESSAGE, "42501"));
+    createOpportunity.mockRejectedValueOnce(new Refusal("notAllowed", OWNER_RULE_MESSAGE, "42501"));
     await user.click(within(dialog).getByRole("button", { name: "Save opportunity" }));
     await waitFor(() => expect(field(dialog, "Owner")).toHaveAttribute("aria-invalid", "true"));
     expect(field(dialog, "Owner")).toHaveAccessibleDescription(OWNER_RULE_MESSAGE);
@@ -209,7 +210,7 @@ describe("the New opportunity form (screen 25)", () => {
 
   // Catches: a form over an account that cannot be read (it would save to nothing), or one that does not say an archived account takes none.
   it("does not show the form when the account can't be read, or says an archived account takes none", async () => {
-    getNewOpportunityContext.mockRejectedValueOnce(new OpportunityError("failed", "Couldn't load the account."));
+    getNewOpportunityContext.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the account."));
     const user = userEvent.setup();
     const { unmount } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><NewOpportunityDialog firmId="f1" accountId="a1" onClose={onClose} onCreated={onCreated} /></QueryClientProvider>);
     const dialog = await screen.findByRole("dialog", { name: "New opportunity" });
@@ -332,7 +333,7 @@ describe("Start the renewal (the form filled in, D-449)", () => {
 
   // Catches: a renewal someone else started meanwhile refused with a generic failure, or the form closed (the person then loses what they typed).
   it("says the database's words when the renewal is already being worked, and stays open", async () => {
-    createOpportunity.mockRejectedValue(new OpportunityError("renewalTaken", "Its renewal is being worked by January 2027 renewal", "PT409"));
+    createOpportunity.mockRejectedValue(new Refusal("renewalTaken", "Its renewal is being worked by January 2027 renewal", "PT409"));
     const { user, dialog } = await openRenewal();
     await user.click(within(dialog).getByRole("button", { name: "Save opportunity" }));
     expect(await within(dialog).findByText("Its renewal is being worked by January 2027 renewal")).toBeInTheDocument();

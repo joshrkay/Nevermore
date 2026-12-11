@@ -11,6 +11,7 @@ import { EMPTY_CHAMBER_DATA } from "@/data/chamberTypes";
 import { toast } from "sonner";
 import { allStatuses, expectStatusesOutsideBusy, spoken } from "@/test/loading";
 import { OPPORTUNITY_SOURCES } from "@/data/opportunityFields";
+import { Refusal } from "@/lib/refusal";
 
 // The opportunity's page through a faked client (story CRM-O1.1b, screen 19): what a person sees and does. The database's own rules (who may see an opportunity,
 // who may change it, the version, the stage) are tested in supabase/tests/opportunity_page.sql; here the client answers and the page draws it.
@@ -56,7 +57,7 @@ vi.mock("@/lib/peoCatalog", async () => {
 });
 
 const { default: OpportunityPage } = await import("./OpportunityPage");
-const { OpportunityError } = await import("@/lib/opportunityPageApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -282,7 +283,7 @@ describe("OpportunityPage: the page states", () => {
 
   // Catches: an address that is no id at all (22P02) offered a "Try again" that can't work.
   it("says an address that is no id at all is not available either", async () => {
-    client.getOpportunityPage.mockRejectedValue(new OpportunityError("failed", "Couldn't load the opportunity. Try again.", "22P02"));
+    client.getOpportunityPage.mockRejectedValue(new Refusal("failed", "Couldn't load the opportunity. Try again.", "22P02"));
     renderPage("/opportunities/nope");
     expect(await screen.findByRole("heading", { name: "This opportunity isn't available." })).toBeInTheDocument();
   });
@@ -290,7 +291,7 @@ describe("OpportunityPage: the page states", () => {
   // Catches: a failed load that leaves a blank page, or no way to ask again.
   it("says the page failed, with Try again, when the opportunity could not be read at all", async () => {
     const user = userEvent.setup();
-    client.getOpportunityPage.mockRejectedValueOnce(new OpportunityError("failed", "Couldn't load the opportunity. Try again.")).mockResolvedValue(page());
+    client.getOpportunityPage.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the opportunity. Try again.")).mockResolvedValue(page());
     renderPage();
     expect(await screen.findByText(/We couldn.t load this opportunity/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -743,7 +744,7 @@ describe("OpportunityPage: the activity", () => {
   // Catches: the activity failing taking the rest of the page with it, or with no way to ask again (D-423: its failure shows in its own panel with Try again).
   it("says the activity failed on its own, with Try again, and the rest of the page stays", async () => {
     const user = userEvent.setup();
-    client.listOpportunityActivity.mockRejectedValueOnce(new OpportunityError("failed", "Couldn't load the activity. Try again.")).mockResolvedValue({ count: 1, rows: [note] });
+    client.listOpportunityActivity.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the activity. Try again.")).mockResolvedValue({ count: 1, rows: [note] });
     renderPage();
     const alert = await within(await screen.findByRole("region", { name: /^Activity/ })).findByRole("alert");
     expect(alert).toHaveTextContent("We couldn't load the activity");
@@ -940,7 +941,7 @@ describe("OpportunityPage: the details", () => {
 
     // Catches: the database's refusal (the level rule, a closing firm, an archived account) lost, or shown as a failure to try again; what was typed lost with it.
     it("shows the database's refusal in its own words and keeps what was typed", async () => {
-      client.updateOpportunity.mockRejectedValue(new OpportunityError("notAllowed", "Only the opportunity's owner, a lead of the owner's team or an owner of the firm can change it.", "42501"));
+      client.updateOpportunity.mockRejectedValue(new Refusal("notAllowed", "Only the opportunity's owner, a lead of the owner's team or an owner of the firm can change it.", "42501"));
       renderPage();
       const user = await open();
       await user.selectOptions(screen.getByLabelText("Source"), "Inbound");
@@ -993,7 +994,7 @@ describe("OpportunityPage: the details", () => {
 
     // Catches: the database's "Choose a source from the list." (22023) lost or shown as a failure to retry, or what was chosen lost with it (the same way as the other refusals here).
     it("shows the database's refusal of a source in its own words and keeps what was chosen", async () => {
-      client.updateOpportunity.mockRejectedValue(new OpportunityError("invalid", "Choose a source from the list.", "22023"));
+      client.updateOpportunity.mockRejectedValue(new Refusal("invalid", "Choose a source from the list.", "22023"));
       renderPage();
       const user = await open();
       await user.selectOptions(screen.getByLabelText("Source"), "Event");
@@ -1414,7 +1415,7 @@ describe("OpportunityPage: marking won (D-464 to D-466)", () => {
   // Catches: the database's refusal lost: it is said in its own words beside Mark won, and what was typed stays.
   it("says the database's refusal in its own words and keeps what was typed", async () => {
     const d = await openWon();
-    client.markOpportunityWon.mockRejectedValue(new OpportunityError("invalid", "The renewal must come after the start."));
+    client.markOpportunityWon.mockRejectedValue(new Refusal("invalid", "The renewal must come after the start."));
     await userEvent.click(d.getByRole("radio", { name: /PEO A/ }));
     await userEvent.click(d.getByRole("button", { name: "Mark won" }));
     expect(await d.findByText("The renewal must come after the start.")).toBeInTheDocument();
@@ -1596,7 +1597,7 @@ describe("OpportunityPage: the won or lost banner (D-426, D-472)", () => {
   it("says why a reopen was refused, in the database's words", async () => {
     client.getOpportunityPage.mockResolvedValue(wonPage());
     client.getOpportunityOutcome.mockResolvedValue(wonOutcome);
-    client.reopenOpportunity.mockRejectedValue(new OpportunityError("invalid", "Delete its payments first", "PT409"));
+    client.reopenOpportunity.mockRejectedValue(new Refusal("invalid", "Delete its payments first", "PT409"));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Reopen" }));
     await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reopen" }));
@@ -1653,7 +1654,7 @@ describe("OpportunityPage: Record a payment (D-467)", () => {
   // Catches: the database's refusal (a level rule, an archived account) lost.
   it("says the database's refusal in its own words", async () => {
     const d = await openPayment();
-    client.recordCommissionPayment.mockRejectedValue(new OpportunityError("notAllowed", "Only the opportunity's owner can record commission."));
+    client.recordCommissionPayment.mockRejectedValue(new Refusal("notAllowed", "Only the opportunity's owner can record commission."));
     await userEvent.type(d.getByLabelText("Amount"), "1000");
     await userEvent.click(d.getByRole("button", { name: "Record payment" }));
     expect(await d.findByText("Only the opportunity's owner can record commission.")).toBeInTheDocument();
@@ -1832,7 +1833,7 @@ describe("OpportunityPage: payments can be edited and deleted (D-467)", () => {
   it("says the database's refusal of a delete in its own words", async () => {
     const banner = await openBanner();
     await userEvent.click(banner.getByRole("button", { name: /Delete the payment of \$1,500/ }));
-    client.deleteCommissionPayment.mockRejectedValue(new OpportunityError("notAllowed", "Only the opportunity's owner can change its payments."));
+    client.deleteCommissionPayment.mockRejectedValue(new Refusal("notAllowed", "Only the opportunity's owner can change its payments."));
     await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete payment" }));
     expect(await screen.findByText("Only the opportunity's owner can change its payments.")).toBeInTheDocument();
   });

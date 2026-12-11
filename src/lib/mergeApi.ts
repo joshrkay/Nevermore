@@ -1,37 +1,24 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { classifyApiError } from "@/lib/advisorApi";
 import type { AccountMergeField, ContactMergeField, LeadMergeField, MergeChoices, MergeKind, MergeSubject } from "@/data/merge";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What merging asks the database (story CRM-S4.3b; 20261121100000_merge_records.sql). Five calls: the preview a person chooses from, merging two accounts, merging two
 // contacts of one account, "keep separate", and where a merged-away record's old address leads. The database decides every rule (who may see and who may change both,
 // a closing firm, Nevermore support, an archived account, the versions chosen from); this puts its answers and refusals into the page's shape and words and checks
 // that an answer is exactly the agreed shape. The screens are CRM-S4.3a's.
 
-export type MergeFailure = "invalid" | "notAllowed" | "notFound" | "readOnly" | "archived" | "changed" | "failed";
-
-export class MergeError extends Error {
-  constructor(readonly kind: MergeFailure, message: string, readonly code?: string) {
-    super(message);
-  }
-}
-
-type DbError = { code?: string; message?: string };
-
-function refusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "PT404": return new MergeError("notFound", "This record isn't available.", error.code);
-    case "PT423": return new MergeError("readOnly", error.message || "This can't be changed right now.", error.code);
-    case "22023": return new MergeError("invalid", error.message || fallback, error.code);
-    case "42501": return new MergeError("notAllowed", error.message || "You can't merge these.", error.code);
-    case "55000": return new MergeError("archived", error.message || "This account is archived.", error.code);
-    // A record changed while the person was choosing: the page reloads both and asks again.
-    case "40001": return new MergeError("changed", error.message || "One of these was changed while you were choosing. Reload and choose again.", error.code);
-    default: return new MergeError("failed", fallback, error.code);
-  }
-}
+const refusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    fallback,
+    notFound: "This record isn't available.",
+    notAllowed: "You can't merge these.",
+    also: {
+      "55000": { kind: "archived", words: "This account is archived." },
+      // A record changed while the person was choosing: the page reloads both and asks again.
+      "40001": { kind: "changed", words: "One of these was changed while you were choosing. Reload and choose again." },
+    },
+  });
 
 const FAILED = "Couldn't merge. Try again.";
 const person = z.object({ id: z.string().min(1), name: z.string() }).nullable();
@@ -65,7 +52,7 @@ export async function previewMerge(firmId: string, kind: MergeKind, keptId: stri
   const { data, error } = await supabase.rpc("merge_preview", { p_firm_id: firmId, p_kind: kind, p_kept_id: keptId, p_removed_id: removedId });
   if (error) throw refusal(error, "Couldn't load the records to merge. Try again.");
   const parsed = previewSchema.safeParse(data);
-  if (!parsed.success) throw new MergeError("failed", "Couldn't load the records to merge. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't load the records to merge. Try again.");
   return parsed.data as MergePreview;
 }
 
@@ -104,7 +91,7 @@ export async function mergeAccounts(
   });
   if (error) throw refusal(error, FAILED);
   const parsed = accountMergedSchema.safeParse(data);
-  if (!parsed.success) throw new MergeError("failed", FAILED);
+  if (!parsed.success) throw new Refusal("failed", FAILED);
   const d = parsed.data;
   return {
     record: d.record as AccountMerged["record"], removed: named(d.removed),
@@ -136,7 +123,7 @@ export async function mergeContacts(
   });
   if (error) throw refusal(error, FAILED);
   const parsed = contactMergedSchema.safeParse(data);
-  if (!parsed.success) throw new MergeError("failed", FAILED);
+  if (!parsed.success) throw new Refusal("failed", FAILED);
   const d = parsed.data;
   return { record: d.record as ContactMerged["record"], removed: named(d.removed), moved: { activities: d.moved.activities_moved, opportunities: d.moved.opportunities_repointed } };
 }
@@ -151,7 +138,7 @@ export async function previewLeadMerge(firmId: string, keptId: string, removedId
   const { data, error } = await supabase.rpc("merge_leads_preview", { p_firm_id: firmId, p_kept_id: keptId, p_removed_id: removedId });
   if (error) throw refusal(error, "Couldn't load the leads to merge. Try again.");
   const parsed = leadPreviewSchema.safeParse(data);
-  if (!parsed.success) throw new MergeError("failed", "Couldn't load the leads to merge. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't load the leads to merge. Try again.");
   const d = parsed.data;
   return { kind: "lead", problem: d.problem, differs: d.differs, kept: d.kept as MergePreview["kept"], removed: d.removed as MergePreview["removed"], moves: d.moves };
 }
@@ -176,7 +163,7 @@ export async function mergeLeads(
   });
   if (error) throw refusal(error, FAILED);
   const parsed = leadMergedSchema.safeParse(data);
-  if (!parsed.success) throw new MergeError("failed", FAILED);
+  if (!parsed.success) throw new Refusal("failed", FAILED);
   const d = parsed.data;
   return { record: d.record as LeadMerged["record"], removed: named(d.removed), moved: { activities: d.moved.activities, emails: d.moved.emails, labels: d.moved.labels } };
 }
@@ -187,7 +174,7 @@ export async function resolveMergedLead(firmId: string, id: string): Promise<{ i
   if (error) throw refusal(error, "Couldn't look that lead up. Try again.");
   if (data === null) return null;
   const parsed = removedSchema.safeParse(data);
-  if (!parsed.success) throw new MergeError("failed", "Couldn't look that lead up. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't look that lead up. Try again.");
   return named(parsed.data);
 }
 
@@ -198,7 +185,7 @@ export async function keepAccountSeparate(firmId: string, accountId: string): Pr
   const { data, error } = await supabase.rpc("account_keep_separate", { p_account_id: accountId, p_firm_id: firmId });
   if (error) throw refusal(error, "Couldn't keep these separate. Try again.");
   const parsed = separateSchema.safeParse(data);
-  if (!parsed.success) throw new MergeError("failed", "Couldn't keep these separate. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't keep these separate. Try again.");
   return { record: parsed.data.record as Record<string, unknown> & { id: string; version: number }, wasDuplicateOf: parsed.data.was_duplicate_of ? named(parsed.data.was_duplicate_of) : null };
 }
 
@@ -221,6 +208,6 @@ export async function resolveMergedRecord(firmId: string, kind: MergeKind, id: s
   if (error) throw refusal(error, "Couldn't look that record up. Try again.");
   if (data === null) return null;
   const parsed = resolvedSchema.safeParse(data);
-  if (!parsed.success) throw new MergeError("failed", "Couldn't look that record up. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't look that record up. Try again.");
   return { kind: parsed.data.kind, id: parsed.data.id, name: parsed.data.name, accountId: parsed.data.account_id ?? null };
 }

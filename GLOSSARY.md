@@ -1250,6 +1250,10 @@ _Avoid_: source tag, approval
 How far reading an uploaded document has got, from uploaded through read to unreadable or failed.
 _Avoid_: status, extraction status
 
+**Refusal** (code: `Refusal`, `refusalOf`, `refusedWords` in `src/lib/refusal.ts`):
+A call the database did not answer, with why and the words to show a person. Every call reads the database's codes the same way: an ended session (the person signs in again), not found (PT404, in our words), read-only (PT423: a closing firm, Nevermore support), invalid (22023, in the database's words, which say what to change), not allowed (42501), and anything else a plain failure, which shows the screen's own "couldn't do that" and never the database's or the network's text. A call names only the codes it reads its own way, such as "this account has opportunities".
+_Avoid_: an error class per screen or per record; showing a failure's raw text
+
 ## Relationships
 
 - An **Intake** holds one answer per **Field**, a **Census**, and for every captured field one **Field status** and one **Field source**

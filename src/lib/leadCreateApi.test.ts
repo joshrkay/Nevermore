@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
 const { createLead } = await import("./leadCreateApi");
-const { AccountError } = await import("./accountPageApi");
+
 type NewLead = import("./leadCreateApi").NewLead;
 
 // What create_lead answers (20261121095500_create_lead.sql, crm_lead_fields).
@@ -47,7 +48,7 @@ describe("createLead", () => {
   it("fails when the answer is not a lead", async () => {
     rpc.mockResolvedValue({ data: { id: "l9" }, error: null });
     const e = await createLead("f1", input).catch((x: unknown) => x);
-    expect(e).toBeInstanceOf(AccountError);
-    expect((e as InstanceType<typeof AccountError>).kind).toBe("failed");
+    expect(e).toBeInstanceOf(Refusal);
+    expect((e as InstanceType<typeof Refusal>).kind).toBe("failed");
   });
 });
