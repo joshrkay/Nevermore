@@ -46,7 +46,7 @@ import { BROWSER_ACTIVITY, ENTRY_KIND_VALUES, RECORD_TYPE_VALUES } from "@/data/
 import { EXTRA_ANSWER_LIMITS } from "@/data/extraAnswers";
 import { TEMPLATE_WORKBOOK_STATUSES } from "@/lib/templateWorkbooks";
 import { DOCUMENT_CATEGORIES } from "@/data/documentCategories";
-import { PROSPECT_KINDS } from "../../supabase/functions/dispatch-outbox/messages";
+import { KINDS, OUTBOX_KINDS } from "../../supabase/functions/dispatch-outbox/kinds";
 import { FIELD_TYPES as CHAT_FIELD_TYPES } from "../../supabase/functions/chamber-extract/schema";
 import { CHAT_CANNOT_TAKE } from "../../supabase/functions/_shared/followUp";
 import { MAX_MESSAGE_CHARS, MAX_MESSAGE_ID_CHARS, MAX_TIMESTAMP_CHARS, TRANSCRIPT_SENDERS } from "@/data/chat";
@@ -278,7 +278,15 @@ describe("server and client intake rules agree", () => {
 
   it("knows every kind of email the outbox holds, and which of them go to the prospect", () => {
     expect(quoted(blocks("outbox_kinds").join("\n")).sort()).toEqual(Object.keys(OUTBOX_KIND_LABELS).sort());
-    expect(quoted(blocks("prospect_outbox_kinds").join("\n")).sort()).toEqual([...PROSPECT_KINDS].sort());
+    expect(quoted(blocks("prospect_outbox_kinds").join("\n")).sort()).toEqual(OUTBOX_KINDS.filter((kind) => KINDS[kind].to === "prospect").sort());
+  });
+
+  // Break caught: the database queues a kind that nothing sends. The dispatcher only claims the kinds in its table, so that email would
+  // wait in the queue for good, with no attempt spent and nothing in a log. The send-mail function claims its own two kinds through its
+  // own queues (claim_conversation_mail and claim_peo_mail), so they have no entry in the dispatcher's table.
+  it("has a sender for every kind the database can queue", () => {
+    const sentBySendMail = ["conversation_message", "peo_message"];
+    expect([...OUTBOX_KINDS, ...sentBySendMail].sort()).toEqual(quoted(blocks("outbox_kinds").join("\n")).sort());
   });
 
   // What an advisor can review is whatever the database knows as an answer (20261112091000): the SQL test

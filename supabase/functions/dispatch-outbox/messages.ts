@@ -10,9 +10,6 @@
 
 export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert" | "lead_from_link" | "firm_waiting" | "firm_decision" | "market_request" | "market_answer" | "daily_summary" | "mailbox_reminder" | "peo_request";
 
-/** The kinds sent to the prospect's own address; the database's public.outbox_kind_reaches_prospect agrees. */
-export const PROSPECT_KINDS: readonly OutboxKind[] = ["prospect_confirmation", "information_request", "draft_expiry_reminder"];
-
 export interface AdvisorNotification {
   /** The intake's File ID. Named `reference` in the queued payload, which rows already queued keep. */
   reference: string;
