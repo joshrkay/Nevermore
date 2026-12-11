@@ -209,6 +209,37 @@ describe("LeadPage: the Converted banner", () => {
   });
 });
 
+describe("LeadPage: Start a quote on a converted lead", () => {
+  const converted = () => page({
+    canChange: false, canAdd: false, stages: { ...page().stages, converted: "2026-11-15T10:00:00+00:00" },
+    converted: { account: { id: "a1", name: "Reyes Bakery" }, contact: { id: "c1", name: "Lucia Reyes" }, opportunity: { id: "o1", name: "Reyes Bakery – PEO search" } },
+  }, { status: "converted" });
+
+  // Catches: a lead converted in one click whose only way to its quote was the toast's Start a quote, gone in a few seconds (#242: a lead's own start a quote).
+  it("offers Start a quote on the banner, which opens New quote at the opportunity it became, over the lead", async () => {
+    client.getLeadPage.mockResolvedValue(converted());
+    renderPage();
+    const banner = await screen.findByRole("note", { name: "Converted" });
+    await userEvent.click(within(banner).getByRole("button", { name: "Start a quote" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o1 over /leads/l1"));
+  });
+
+  // Catches: a button the database would refuse (ADR 0024), or one with nothing to open.
+  it("offers no Start a quote in a support session", async () => {
+    client.getLeadPage.mockResolvedValue(converted());
+    renderPage("/leads/l1", workspace({ isSupport: true }));
+    const banner = await screen.findByRole("note", { name: "Converted" });
+    expect(within(banner).queryByRole("button", { name: "Start a quote" })).toBeNull();
+  });
+
+  it("offers no Start a quote when the lead made no opportunity the person can open", async () => {
+    client.getLeadPage.mockResolvedValue({ ...converted(), converted: { account: { id: "a1", name: "Reyes Bakery" }, contact: null, opportunity: null } });
+    renderPage();
+    const banner = await screen.findByRole("note", { name: "Converted" });
+    expect(within(banner).queryByRole("button", { name: "Start a quote" })).toBeNull();
+  });
+});
+
 describe("LeadPage: the emails and the place to write", () => {
   // Catches: a lead's page with no emails or no place to write (CRM-L2.1, D-603), or one that reads or writes another record's conversation.
   it("says No emails yet and writes to the lead from the place to write", async () => {

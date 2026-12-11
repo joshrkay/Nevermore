@@ -288,6 +288,7 @@
 \i supabase/migrations/20261210100000_firm_signup_source.sql
 \i supabase/migrations/20261210110000_peo_request_alert.sql
 \i supabase/migrations/20261210120000_comparison_basis.sql
+\i supabase/migrations/20261211090000_convert_matches_without_a_state.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of

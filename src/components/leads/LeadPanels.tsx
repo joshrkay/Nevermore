@@ -114,7 +114,16 @@ const bannerLink = "text-primary underline underline-offset-2 hover:text-primary
  * The Converted banner (CRM-L2.1): when, and links to the account, contact and opportunity converting made, each where the person may see it. The opportunity
  * opens its own page, /opportunities/<id> (D-1655, now that it exists). The page is read-only.
  */
-export function ConvertedBanner({ on, made }: { on: string | null; made: NonNullable<LeadPage["converted"]> }) {
+/**
+ * The Converted banner (CRM-L2.1): what the lead became, each linked. Where the lead became an opportunity and the person can act, it also offers Start a quote,
+ * which opens New quote at that opportunity (#242: a lead's own way into New quote). A one-click convert's toast offers the same, but a toast is gone in seconds.
+ */
+export function ConvertedBanner({ on, made, onStartQuote }: {
+  on: string | null;
+  made: NonNullable<LeadPage["converted"]>;
+  /** Opens New quote at the opportunity the lead became; left out where the person can't act (a support session). */
+  onStartQuote?: (opportunityId: string) => void;
+}) {
   const parts = [
     made.account && <Link key="a" to={`/accounts/${made.account.id}`} className={bannerLink}>{made.account.name}</Link>,
     made.contact && <Link key="c" to={`/contacts/${made.contact.id}`} className={bannerLink}>{made.contact.name}</Link>,
@@ -128,6 +137,9 @@ export function ConvertedBanner({ on, made }: { on: string | null; made: NonNull
         {parts.length > 0 ? <>It became {parts.map((p, i) => <span key={i}>{i > 0 ? (i === parts.length - 1 ? " and " : ", ") : ""}{p}</span>)}.</> : "What it became isn't one you can open."}
         {" "}This lead can be read, not changed.
       </p>
+      {made.opportunity && onStartQuote && (
+        <Button type="button" size="sm" className="mt-3" onClick={() => onStartQuote(made.opportunity!.id)}>Start a quote</Button>
+      )}
     </div>
   );
 }
