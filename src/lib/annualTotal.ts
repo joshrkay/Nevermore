@@ -1,18 +1,11 @@
-import type { QuoteLine } from "@/data/lines";
+import type { QuoteArea, QuoteLine } from "@/data/lines";
+import { CENSUS_TIER, QUOTE_TIERS, QUOTE_TIER_WORDS, type QuoteTier } from "@/data/quoteRequests";
 import type { ComparedQuote } from "@/lib/quoteComparisonApi";
 
 // The annual total of a quote and the current costs (N-3.1's second and third criteria, D-778 built; docs/BROKER_CRM_BUILD.md "The annual total"). Every figure is
 // worked out from what the intake's current certification says (its census and its payroll, summed by the database in `basis`) and what the quote says, and each comes
 // with its arithmetic in words, so a broker can check it and a client can follow it. Nothing here guesses: an area that cannot be worked out is named with its reason
 // and left out of the total, never counted as 0 (D-721), and the total says what it counts.
-
-/** The tiers of a census row, as the intake holds them, and the quote's name for each (a quote's medical rate is for one tier of one plan). */
-const TIERS = [
-  { census: "EE", quote: "employee_only", words: "employee only" },
-  { census: "EE+SP", quote: "employee_spouse", words: "employee and spouse" },
-  { census: "EE+CH", quote: "employee_children", words: "employee and children" },
-  { census: "FAM", quote: "family", words: "family" },
-] as const;
 
 /** The certified intake, summed by the database (public.quote_comparison_basis): no name, no date of birth, nobody's pay on its own. */
 export interface ComparisonBasis {
@@ -47,10 +40,10 @@ export interface CurrentPlan {
   rateFam: number | null;
 }
 
-/** One cost area counted in a total: what it comes to and the arithmetic behind it. */
-export interface CountedPart { label: string; amount: number; working: string }
+/** One cost area counted in a total: what it comes to and the arithmetic behind it. Named by its area, never by words: a screen finds it by area and labels it with AREA_LABELS. */
+export interface CountedPart { area: QuoteArea; amount: number; working: string }
 /** One cost area not counted in a total, and why. */
-export interface UncountedPart { label: string; why: string }
+export interface UncountedPart { area: QuoteArea; why: string }
 
 export interface AnnualTotal {
   /** null when nothing could be counted: it reads "Not worked out", never 0. */
@@ -60,7 +53,8 @@ export interface AnnualTotal {
 }
 
 const cents = (n: number) => Math.round(n * 100) / 100;
-const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Dollars to the cent, as every figure of a comparison is written: in a cell and in the arithmetic alike. */
+export const dollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const sumOf = (parts: CountedPart[]) => (parts.length === 0 ? null : cents(parts.reduce((s, p) => s + p.amount, 0)));
 
@@ -75,32 +69,32 @@ function payrollOrWhy(basis: ComparisonBasis): { payroll: number } | { why: stri
 
 function adminFee(quote: ComparedQuote, basis: ComparisonBasis): CountedPart | UncountedPart | null {
   if (quote.adminFee == null) return null;
-  const label = "Administrative fee";
+  const area = "admin_fee" as const;
   if (quote.adminFeeBasis === "percent_of_payroll") {
     const p = payrollOrWhy(basis);
-    if ("why" in p) return { label, why: p.why };
-    return { label, amount: cents((quote.adminFee / 100) * p.payroll), working: `${quote.adminFee}% of ${usd(p.payroll)} payroll = ${usd(cents((quote.adminFee / 100) * p.payroll))}` };
+    if ("why" in p) return { area, why: p.why };
+    return { area, amount: cents((quote.adminFee / 100) * p.payroll), working: `${quote.adminFee}% of ${dollars(p.payroll)} payroll = ${dollars(cents((quote.adminFee / 100) * p.payroll))}` };
   }
-  if (basis.employees === 0) return { label, why: "the census has no W-2 employees to charge it on" };
+  if (basis.employees === 0) return { area, why: "the census has no W-2 employees to charge it on" };
   const amount = cents(quote.adminFee * basis.employees * 12);
-  return { label, amount, working: `${usd(quote.adminFee)} × ${plural(basis.employees, "employee")} × 12 months = ${usd(amount)}` };
+  return { area, amount, working: `${dollars(quote.adminFee)} × ${plural(basis.employees, "employee")} × 12 months = ${dollars(amount)}` };
 }
 
 function oneOffFees(quote: ComparedQuote): CountedPart | null {
   if (!quote.oneOffFees) return null;
   if (quote.oneOffFees.length === 0) return null;
   const amount = cents(quote.oneOffFees.reduce((s, f) => s + f.amount, 0));
-  return { label: "One-off fees", amount, working: `${quote.oneOffFees.map((f) => `${f.name} ${usd(f.amount)}`).join(" + ")} = ${usd(amount)}` };
+  return { area: "one_off_fees", amount, working: `${quote.oneOffFees.map((f) => `${f.name} ${dollars(f.amount)}`).join(" + ")} = ${dollars(amount)}` };
 }
 
 /** Workers' comp from the quote's rates (each is dollars per $100 of payroll for a state and class code) and the census's payroll for each. All of it or none: a class with no rate is named. */
 function workersCompFromRates(quote: ComparedQuote, basis: ComparisonBasis): CountedPart | UncountedPart | null {
   if (!quote.workersComp) return null;
-  const label = "Workers' comp";
+  const area = "workers_comp" as const;
   const p = payrollOrWhy(basis);
-  if ("why" in p) return { label, why: p.why };
+  if ("why" in p) return { area, why: p.why };
   const blank = basis.byClass.filter((c) => (c.state === "" || c.classCode === "") && c.payroll > 0);
-  if (blank.length > 0) return { label, why: `${plural(blank.reduce((s, c) => s + c.employees, 0), "employee")} in the census ${blank.reduce((s, c) => s + c.employees, 0) === 1 ? "has" : "have"} no state or class code` };
+  if (blank.length > 0) return { area, why: `${plural(blank.reduce((s, c) => s + c.employees, 0), "employee")} in the census ${blank.reduce((s, c) => s + c.employees, 0) === 1 ? "has" : "have"} no state or class code` };
   const lines: string[] = [];
   const missing: string[] = [];
   let amount = 0;
@@ -109,40 +103,41 @@ function workersCompFromRates(quote: ComparedQuote, basis: ComparisonBasis): Cou
     if (!rate) { missing.push(`${c.state} ${c.classCode}`); continue; }
     const part = cents((c.payroll / 100) * rate.rate);
     amount += part;
-    lines.push(`${c.state} ${c.classCode}: ${usd(c.payroll)} ÷ 100 × ${usd(rate.rate)} = ${usd(part)}`);
+    lines.push(`${c.state} ${c.classCode}: ${dollars(c.payroll)} ÷ 100 × ${dollars(rate.rate)} = ${dollars(part)}`);
   }
-  if (missing.length > 0) return { label, why: `the quote has no rate for ${missing.join(", ")}` };
+  if (missing.length > 0) return { area, why: `the quote has no rate for ${missing.join(", ")}` };
   amount = cents(amount);
-  return { label, amount, working: lines.length === 1 ? lines[0] : `${lines.join("; ")}; together ${usd(amount)}` };
+  return { area, amount, working: lines.length === 1 ? lines[0] : `${lines.join("; ")}; together ${dollars(amount)}` };
 }
 
-/** What one plan costs in a year for the census's tiers, or why it can't be worked out. `rates` are dollars a month for each of the four tiers (null when not given). */
-function planYear(name: string, rates: Record<(typeof TIERS)[number]["census"], number | null>, basis: ComparisonBasis): { amount: number; working: string } | { why: string } {
+/** What one plan costs in a year for the census's tiers, or why it can't be worked out. `rates` are dollars a month for each tier (null when not given). */
+function planYear(name: string, rates: Record<QuoteTier, number | null>, basis: ComparisonBasis): { amount: number; working: string } | { why: string } {
   if (basis.tiers.unknown > 0) return { why: `${plural(basis.tiers.unknown, "employee")} in the census ${basis.tiers.unknown === 1 ? "has" : "have"} no coverage tier` };
-  const used = TIERS.filter((t) => basis.tiers[t.census] > 0);
+  const on = (t: QuoteTier) => basis.tiers[CENSUS_TIER[t]];
+  const used = QUOTE_TIERS.filter((t) => on(t) > 0);
   if (used.length === 0) return { why: "nobody in the census is enrolled" };
-  const gone = used.filter((t) => rates[t.census] == null);
-  if (gone.length > 0) return { why: `${name} has no rate for ${gone.map((t) => t.words).join(" or ")}` };
-  const monthly = cents(used.reduce((s, t) => s + basis.tiers[t.census] * (rates[t.census] as number), 0));
+  const gone = used.filter((t) => rates[t] == null);
+  if (gone.length > 0) return { why: `${name} has no rate for ${gone.map((t) => QUOTE_TIER_WORDS[t]).join(" or ")}` };
+  const monthly = cents(used.reduce((s, t) => s + on(t) * (rates[t] as number), 0));
   const amount = cents(monthly * 12);
-  const terms = used.map((t) => `${basis.tiers[t.census]} × ${usd(rates[t.census] as number)} ${t.words}`).join(" + ");
-  return { amount, working: `${name}: 12 months × (${terms}) = ${usd(amount)}` };
+  const terms = used.map((t) => `${on(t)} × ${dollars(rates[t] as number)} ${QUOTE_TIER_WORDS[t]}`).join(" + ");
+  return { amount, working: `${name}: 12 months × (${terms}) = ${dollars(amount)}` };
 }
 
 function medicalFromQuote(quote: ComparedQuote, basis: ComparisonBasis): CountedPart | UncountedPart | null {
   if (!quote.medical) return null;
-  const label = "Medical";
+  const area = "medical" as const;
   const plans = [...new Set(quote.medical.map((m) => m.plan))];
   const worked = plans.map((plan) => {
-    const rate = (tier: string) => quote.medical!.find((m) => m.plan === plan && m.tier === tier)?.monthly ?? null;
-    return { plan, result: planYear(plan, { EE: rate("employee_only"), "EE+SP": rate("employee_spouse"), "EE+CH": rate("employee_children"), FAM: rate("family") }, basis) };
+    const rate = (tier: QuoteTier) => quote.medical!.find((m) => m.plan === plan && m.tier === tier)?.monthly ?? null;
+    return { plan, result: planYear(plan, { employee_only: rate("employee_only"), employee_spouse: rate("employee_spouse"), employee_children: rate("employee_children"), family: rate("family") }, basis) };
   });
   const ok = worked.flatMap((w) => ("amount" in w.result ? [{ plan: w.plan, ...w.result }] : []));
-  if (ok.length === 0) return { label, why: (worked[0].result as { why: string }).why };
+  if (ok.length === 0) return { area, why: (worked[0].result as { why: string }).why };
   const cheapest = ok.reduce((a, b) => (b.amount < a.amount ? b : a));
   const several = plans.length > 1;
   return {
-    label, amount: cheapest.amount,
+    area, amount: cheapest.amount,
     working: several ? `${cheapest.working}, the lowest of the ${plans.length} plans quoted (${ok.length === plans.length ? "each worked out" : `${ok.length} of ${plans.length} could be worked out`})` : cheapest.working,
   };
 }
@@ -164,7 +159,7 @@ export function annualTotal(quote: ComparedQuote, line: QuoteLine, basis: Compar
     if (quote.annualPremium != null) {
       const floor = quote.minimumPremium != null && quote.minimumPremium > quote.annualPremium;
       const amount = floor ? (quote.minimumPremium as number) : quote.annualPremium;
-      counted.push({ label: "Annual premium", amount, working: floor ? `The minimum premium, ${usd(amount)}, is more than the estimated premium, ${usd(quote.annualPremium)}` : `The quote's estimated annual premium, ${usd(amount)}` });
+      counted.push({ area: "annual_premium", amount, working: floor ? `The minimum premium, ${dollars(amount)}, is more than the estimated premium, ${dollars(quote.annualPremium)}` : `The quote's estimated annual premium, ${dollars(amount)}` });
     } else {
       take(workersCompFromRates(quote, basis));
     }
@@ -175,28 +170,36 @@ export function annualTotal(quote: ComparedQuote, line: QuoteLine, basis: Compar
   take(oneOffFees(quote));
   take(workersCompFromRates(quote, basis));
   if (quote.unemployment?.some((u) => u.charge === "peo_rate")) {
-    uncounted.push({ label: "Unemployment tax", why: "the PEO charges it at its own rate, on the state's taxable wage base, which the intake does not hold" });
+    uncounted.push({ area: "unemployment", why: "the PEO charges it at its own rate, on the state's taxable wage base, which the intake does not hold" });
   }
   take(medicalFromQuote(quote, basis));
   return count(counted, uncounted);
 }
 
 /**
- * What the employer pays now, from the certified intake: the workers' comp annual premium it gives, and the medical plan's rates for the census's tiers. With more than
- * one plan there is no way to say who is on which, so medical is not counted and says so. null when the intake holds neither figure: there is no current column.
+ * What the employer pays now, from the certified intake, on the rows of the line being compared. A PEO search: the workers' comp annual premium the intake gives, and
+ * the medical plan's rates for the census's tiers (with more than one plan nothing says who is on which, so medical is not counted and says so). A workers' comp search:
+ * the premium alone, on the Annual premium row a carrier's quote is compared on; no carrier quotes medical. null when the intake holds nothing for the line: there is no
+ * current column.
  */
-export function currentCosts(basis: ComparisonBasis): AnnualTotal | null {
+export function currentCosts(basis: ComparisonBasis, line: QuoteLine): AnnualTotal | null {
   const counted: CountedPart[] = [];
   const uncounted: UncountedPart[] = [];
-  const { medicalPlans, wcAnnualPremium } = basis.current;
+  const { wcAnnualPremium } = basis.current;
+  const medicalPlans = line === "peo" ? basis.current.medicalPlans : [];
   if (wcAnnualPremium == null && medicalPlans.length === 0) return null;
-  if (wcAnnualPremium != null) counted.push({ label: "Workers' comp", amount: cents(wcAnnualPremium), working: `The annual premium the intake gives${basis.current.wcCarrier ? ` for ${basis.current.wcCarrier}` : ""}, ${usd(wcAnnualPremium)}` });
+  if (wcAnnualPremium != null) {
+    counted.push({
+      area: line === "workers_comp" ? "annual_premium" : "workers_comp", amount: cents(wcAnnualPremium),
+      working: `The annual premium the intake gives${basis.current.wcCarrier ? ` for ${basis.current.wcCarrier}` : ""}, ${dollars(wcAnnualPremium)}`,
+    });
+  }
   if (medicalPlans.length === 1) {
     const p = medicalPlans[0];
-    const r = planYear(p.name, { EE: p.rateEe, "EE+SP": p.rateEeSp, "EE+CH": p.rateEeCh, FAM: p.rateFam }, basis);
-    if ("amount" in r) counted.push({ label: "Medical", amount: r.amount, working: r.working }); else uncounted.push({ label: "Medical", why: r.why });
+    const r = planYear(p.name, { employee_only: p.rateEe, employee_spouse: p.rateEeSp, employee_children: p.rateEeCh, family: p.rateFam }, basis);
+    if ("amount" in r) counted.push({ area: "medical", amount: r.amount, working: r.working }); else uncounted.push({ area: "medical", why: r.why });
   } else if (medicalPlans.length > 1) {
-    uncounted.push({ label: "Medical", why: `the intake lists ${medicalPlans.length} plans and does not say who is on which` });
+    uncounted.push({ area: "medical", why: `the intake lists ${medicalPlans.length} plans and does not say who is on which` });
   }
   return count(counted, uncounted);
 }

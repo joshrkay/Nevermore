@@ -20,7 +20,7 @@ const quote = (over: Partial<ComparedQuote> = {}): ComparedQuote => ({
   id: 1, kind: "firm_offer", receivedOn: null, expiresOn: null, proposedStartOn: null, adminFee: null, adminFeeBasis: null, oneOffFees: null, workersComp: null,
   unemployment: null, medical: null, note: null, annualPremium: null, experienceMod: null, minimumPremium: null, ...over,
 });
-const labels = (r: { counted: { label: string }[] }) => r.counted.map((p) => p.label);
+const areas = (r: { counted: { area: string }[] }) => r.counted.map((p) => p.area);
 
 describe("the administrative fee", () => {
   // Catches: a percentage taken of the wrong base, or a per-employee fee charged for 11 months or on contractors.
@@ -37,14 +37,14 @@ describe("the administrative fee", () => {
   it("counts a waived fee as 0 dollars, because the quote says so", () => {
     const r = annualTotal(quote({ adminFee: 0, adminFeeBasis: "per_employee_per_month" }), "peo", basis());
     expect(r.total).toBe(0);
-    expect(labels(r)).toEqual(["Administrative fee"]);
+    expect(areas(r)).toEqual(["admin_fee"]);
   });
 
   // Catches: a percentage worked out on a payroll that is short by the people with no salary, which understates the cost.
   it("is not counted when the payroll is not complete, and says why", () => {
     const r = annualTotal(quote({ adminFee: 1.5, adminFeeBasis: "percent_of_payroll" }), "peo", basis({ withoutSalary: 3 }));
     expect(r.total).toBeNull();
-    expect(r.uncounted).toEqual([{ label: "Administrative fee", why: "3 employees in the census have no salary, so the payroll is not complete" }]);
+    expect(r.uncounted).toEqual([{ area: "admin_fee", why: "3 employees in the census have no salary, so the payroll is not complete" }]);
   });
 
   it("is not counted when the census gives no payroll or no employees", () => {
@@ -77,7 +77,7 @@ describe("workers' comp worked out from the quote's rates", () => {
   it("is not counted at all when any class has no rate, naming it", () => {
     const r = annualTotal(quote({ workersComp: [rates[0]] }), "peo", basis());
     expect(r.total).toBeNull();
-    expect(r.uncounted).toEqual([{ label: "Workers' comp", why: "the quote has no rate for WA 8742" }]);
+    expect(r.uncounted).toEqual([{ area: "workers_comp", why: "the quote has no rate for WA 8742" }]);
   });
 
   // Catches: pay with no class code quietly left out of the base.
@@ -94,7 +94,7 @@ describe("unemployment tax", () => {
     expect(own.uncounted).toEqual([]);
     const peo = annualTotal(quote({ adminFee: 85, adminFeeBasis: "per_employee_per_month", unemployment: [{ state: "OR", charge: "peo_rate", rate: 2.4 }] }), "peo", basis());
     expect(peo.total).toBe(40_800);
-    expect(peo.uncounted).toEqual([{ label: "Unemployment tax", why: "the PEO charges it at its own rate, on the state's taxable wage base, which the intake does not hold" }]);
+    expect(peo.uncounted).toEqual([{ area: "unemployment", why: "the PEO charges it at its own rate, on the state's taxable wage base, which the intake does not hold" }]);
   });
 });
 
@@ -115,7 +115,7 @@ describe("medical", () => {
   // Catches: people with no tier counted as employee-only (the cheapest guess), which understates the cost.
   it("is not counted when the census gives some people no coverage tier", () => {
     const r = annualTotal(quote({ medical: one }), "peo", basis({ tiers: { EE: 20, "EE+SP": 5, "EE+CH": 5, FAM: 2, WAIVE: 8, unknown: 1 } }));
-    expect(r.uncounted).toEqual([{ label: "Medical", why: "1 employee in the census has no coverage tier" }]);
+    expect(r.uncounted).toEqual([{ area: "medical", why: "1 employee in the census has no coverage tier" }]);
   });
 
   // Catches: a plan with no rate for a tier somebody is on counted at 0 for that tier.
@@ -139,7 +139,7 @@ describe("what a total counts", () => {
   it("is null when nothing could be worked out, and counts only the areas a quote gives", () => {
     expect(annualTotal(quote(), "peo", basis()).total).toBeNull();
     const r = annualTotal(quote({ adminFee: 85, adminFeeBasis: "per_employee_per_month", oneOffFees: [{ name: "Setup", amount: 500 }] }), "peo", basis());
-    expect(labels(r)).toEqual(["Administrative fee", "One-off fees"]);
+    expect(areas(r)).toEqual(["admin_fee", "one_off_fees"]);
     expect(r.total).toBe(41_300);
   });
 
@@ -168,7 +168,7 @@ describe("a workers' comp quote's total", () => {
   // Catches: admin fee and medical of a PEO quote leaking into a carrier's total.
   it("holds no administrative fee or medical", () => {
     const r = annualTotal(quote({ annualPremium: 5_000, adminFee: 99, adminFeeBasis: "percent_of_payroll", medical: [] }), "workers_comp", basis());
-    expect(labels(r)).toEqual(["Annual premium"]);
+    expect(areas(r)).toEqual(["annual_premium"]);
   });
 });
 
@@ -177,28 +177,36 @@ describe("the current costs", () => {
 
   // Catches: a current column drawn with nothing in it when the intake gives no current cost.
   it("is null when the intake holds no workers' comp premium and no medical plan", () => {
-    expect(currentCosts(basis())).toBeNull();
+    expect(currentCosts(basis(), "peo")).toBeNull();
   });
 
   // Catches: the current premium and the current plan not added as a quote's are.
   it("adds the workers' comp premium the intake gives and the one plan's cost for the census's tiers", () => {
-    const r = currentCosts(basis({ current: { carrier: "BlueCross", medicalPlans: [plan], wcCarrier: "Hartford", wcAnnualPremium: 60_000 } }));
+    const r = currentCosts(basis({ current: { carrier: "BlueCross", medicalPlans: [plan], wcCarrier: "Hartford", wcAnnualPremium: 60_000 } }), "peo");
     // 20 × 500 + 5 × 1000 + 5 × 900 + 2 × 1500 = 10000 + 5000 + 4500 + 3000 = 22500 a month
-    expect(r?.counted.map((p) => [p.label, p.amount])).toEqual([["Workers' comp", 60_000], ["Medical", 270_000]]);
+    expect(r?.counted.map((p) => [p.area, p.amount])).toEqual([["workers_comp", 60_000], ["medical", 270_000]]);
     expect(r?.total).toBe(330_000);
     expect(r?.counted[0].working).toBe("The annual premium the intake gives for Hartford, $60,000.00");
   });
 
   // Catches: several current plans costed as if everyone were on the first, or on all of them.
   it("does not count medical when there are several plans, because nothing says who is on which", () => {
-    const r = currentCosts(basis({ current: { carrier: null, medicalPlans: [plan, { ...plan, name: "Kaiser" }], wcCarrier: null, wcAnnualPremium: 60_000 } }));
+    const r = currentCosts(basis({ current: { carrier: null, medicalPlans: [plan, { ...plan, name: "Kaiser" }], wcCarrier: null, wcAnnualPremium: 60_000 } }), "peo");
     expect(r?.total).toBe(60_000);
-    expect(r?.uncounted).toEqual([{ label: "Medical", why: "the intake lists 2 plans and does not say who is on which" }]);
+    expect(r?.uncounted).toEqual([{ area: "medical", why: "the intake lists 2 plans and does not say who is on which" }]);
   });
 
   it("does not count a current plan that lacks a rate for a tier somebody is on", () => {
-    const r = currentCosts(basis({ current: { carrier: null, medicalPlans: [{ ...plan, rateFam: null }], wcCarrier: null, wcAnnualPremium: null } }));
+    const r = currentCosts(basis({ current: { carrier: null, medicalPlans: [{ ...plan, rateFam: null }], wcCarrier: null, wcAnnualPremium: null } }), "peo");
     expect(r?.total).toBeNull();
     expect(r?.uncounted[0].why).toBe("BlueCross PPO has no rate for family");
+  });
+
+  // Catches: a carrier search's current column holding medical, which no carrier quotes, or its premium put on a row the search does not have.
+  it("on a workers' comp search is the premium alone, on the Annual premium row a carrier's quote is compared on", () => {
+    const r = currentCosts(basis({ current: { carrier: "BlueCross", medicalPlans: [plan], wcCarrier: "Hartford", wcAnnualPremium: 60_000 } }), "workers_comp");
+    expect(r?.counted.map((p) => [p.area, p.amount])).toEqual([["annual_premium", 60_000]]);
+    expect(r?.uncounted).toEqual([]);
+    expect(currentCosts(basis({ current: { carrier: null, medicalPlans: [plan], wcCarrier: null, wcAnnualPremium: null } }), "workers_comp")).toBeNull();
   });
 });
