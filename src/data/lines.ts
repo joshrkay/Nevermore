@@ -21,6 +21,12 @@ export const QUOTE_LINE_AREAS: Record<QuoteLine, readonly QuoteArea[]> = {
   workers_comp: ["annual_premium", "workers_comp", "experience_mod", "minimum_premium", "one_off_fees"],
 };
 
+/** What each cost area is called on a screen: a comparison's row, a note's choice, a line of an annual total. Lower-cased where it sits inside a sentence. */
+export const AREA_LABELS: Record<QuoteArea, string> = {
+  admin_fee: "Administrative fee", one_off_fees: "One-off fees", workers_comp: "Workers' comp", unemployment: "Unemployment tax", medical: "Medical",
+  annual_premium: "Annual premium", experience_mod: "Experience modification", minimum_premium: "Minimum premium",
+};
+
 /** The most a workers' comp quote's annual premium or minimum premium can be, in dollars: the intake's own limit for a premium. */
 export const QUOTE_PREMIUM_MAX = DOLLARS_MAX;
 /** The most an experience modification can be: the intake's own limit for one. */

@@ -2,10 +2,10 @@ import { useState } from "react";
 import { EmptyLine, ListPanel } from "@/components/accounts/accountLists";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { quoteKindLabel } from "@/data/quoteRequests";
+import { QUOTE_TIER_WORDS, quoteKindLabel, type QuoteTier } from "@/data/quoteRequests";
 import { formatDay, quoteStatusLabel, today } from "@/data/accountPage";
-import { lineOf, MARKET_WORDS, QUOTE_LINE_AREAS, type QuoteLine } from "@/data/lines";
-import { annualTotal, currentCosts, type AnnualTotal } from "@/lib/annualTotal";
+import { AREA_LABELS, lineOf, MARKET_WORDS, QUOTE_LINE_AREAS, type QuoteLine } from "@/data/lines";
+import { annualTotal, currentCosts, dollars, type AnnualTotal } from "@/lib/annualTotal";
 import { type ComparisonArea, ComparisonColumn, ComparisonNote, NewComparisonNote, QuoteComparison as Comparison } from "@/lib/quoteComparisonApi";
 
 // The broker's comparison of an opportunity's quotes (N-3.1, slice 7.7): one column for each PEO (each carrier, on a workers' comp search), one row for each cost
@@ -14,34 +14,21 @@ import { type ComparisonArea, ComparisonColumn, ComparisonNote, NewComparisonNot
 /** What a quote leaves out reads this, never 0 or blank (D-721). */
 const NOT_QUOTED = <span className="text-muted-foreground">Not quoted</span>;
 
-const dollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
 /** The administrative fee with the basis it is charged on (D-723). A waived fee is a real 0. */
 const feeWords = (fee: number, basis: string | null) => (basis === "percent_of_payroll" ? `${fee}% of payroll` : `${dollars(fee)} per employee per month`);
-
-const TIER_WORDS: Record<string, string> = { employee_only: "employee only", employee_spouse: "employee and spouse", employee_children: "employee and children", family: "family" };
 
 /** A list of lines in one cell, or Not quoted when the quote leaves the area out (null, never an empty list). */
 const lines = <T,>(items: T[] | null | undefined, words: (item: T) => string) =>
   items ? <ul className="space-y-1">{items.map((item) => <li key={words(item)}>{words(item)}</li>)}</ul> : NOT_QUOTED;
 
-const AREA_WORDS: Record<ComparisonArea, string> = {
-  admin_fee: "administrative fee", one_off_fees: "one-off fees", workers_comp: "workers' comp", unemployment: "unemployment tax", medical: "medical",
-  annual_premium: "annual premium", experience_mod: "experience modification", minimum_premium: "minimum premium",
-};
-
-const AREA_LABELS: Record<ComparisonArea, string> = {
-  admin_fee: "Administrative fee", one_off_fees: "One-off fees", workers_comp: "Workers' comp", unemployment: "Unemployment tax", medical: "Medical",
-  annual_premium: "Annual premium", experience_mod: "Experience modification", minimum_premium: "Minimum premium",
-};
-
 /** What a note is about: a PEO, and within it a cost area, or the comparison as a whole. */
 const aboutWords = (n: ComparisonNote, columns: ComparisonColumn[]) => {
   const peo = columns.find((c) => c.quoteRequestId === n.quoteRequestId)?.peoName;
-  return [peo ?? (n.area ? null : "The comparison"), n.area ? AREA_WORDS[n.area] : null].filter(Boolean).join(", ");
+  return [peo ?? (n.area ? null : "The comparison"), n.area ? AREA_LABELS[n.area].toLowerCase() : null].filter(Boolean).join(", ");
 };
 
-type Row = { label: string; cell: (c: ComparisonColumn) => React.ReactNode };
+/** A row of the comparison. `area` is its cost area; the rows that say where a column stands have none. */
+type Row = { label: string; area?: ComparisonArea; cell: (c: ComparisonColumn) => React.ReactNode };
 
 /** What every comparison starts with, whatever its line: where each column stands and when its quote expires. */
 const STANDING_ROWS: Row[] = [
@@ -63,26 +50,22 @@ const AREA_CELLS: Record<ComparisonArea, (c: ComparisonColumn) => React.ReactNod
   one_off_fees: (c) => lines(c.quote?.oneOffFees, (f) => `${f.name}: ${dollars(f.amount)}`),
   workers_comp: (c) => lines(c.quote?.workersComp, (w) => `${w.state} ${w.classCode}: ${dollars(w.rate)} per $100 of payroll`),
   unemployment: (c) => lines(c.quote?.unemployment, (u) => (u.charge === "peo_rate" ? `${u.state}: the PEO's rate, ${u.rate}% of taxable wages` : `${u.state}: the employer's own rate`)),
-  medical: (c) => lines(c.quote?.medical, (m) => `${m.plan}, ${TIER_WORDS[m.tier] ?? m.tier}: ${dollars(m.monthly)} a month`),
+  medical: (c) => lines(c.quote?.medical, (m) => `${m.plan}, ${QUOTE_TIER_WORDS[m.tier as QuoteTier] ?? m.tier}: ${dollars(m.monthly)} a month`),
   annual_premium: (c) => (c.quote?.annualPremium != null ? `${dollars(c.quote.annualPremium)} a year` : NOT_QUOTED),
   experience_mod: (c) => (c.quote?.experienceMod != null ? String(c.quote.experienceMod) : NOT_QUOTED),
   minimum_premium: (c) => (c.quote?.minimumPremium != null ? dollars(c.quote.minimumPremium) : NOT_QUOTED),
 };
 
 /** The rows of a comparison: where each column stands, then one row for each cost area of the line, in the line's order. */
-const rowsOf = (line: QuoteLine): Row[] => [...STANDING_ROWS, ...QUOTE_LINE_AREAS[line].map((area) => ({ label: AREA_LABELS[area], cell: AREA_CELLS[area] }))];
-
-/** Which of the current costs a row shows, by the area's label: the workers' comp premium sits on a PEO search's Workers' comp row and a carrier search's Annual premium row. */
-const CURRENT_PART: Record<string, string> = { "Workers' comp": "Workers' comp", "Annual premium": "Workers' comp", Medical: "Medical" };
+const rowsOf = (line: QuoteLine): Row[] => [...STANDING_ROWS, ...QUOTE_LINE_AREAS[line].map((area) => ({ label: AREA_LABELS[area], area, cell: AREA_CELLS[area] }))];
 
 const NOT_WORKED_OUT = <span className="text-muted-foreground">Not worked out</span>;
 
-/** The current column's cell for one row: what the intake gives for that area, why it can't be worked out, or a dash when the intake holds no current cost of that kind. */
-function currentCell(current: AnnualTotal, areaLabel: string) {
-  const label = CURRENT_PART[areaLabel];
-  const part = label ? current.counted.find((p) => p.label === label) : undefined;
+/** The current column's cell for one row: what the intake gives for that row's area, why it can't be worked out, or a dash when the intake holds no current cost of that kind. */
+function currentCell(current: AnnualTotal, area: ComparisonArea | undefined) {
+  const part = current.counted.find((p) => p.area === area);
   if (part) return `${dollars(part.amount)} a year`;
-  const why = label ? current.uncounted.find((p) => p.label === label) : undefined;
+  const why = current.uncounted.find((p) => p.area === area);
   return why ? <span className="text-muted-foreground">Not worked out: {why.why}</span> : <span className="text-muted-foreground" aria-label="Not given">—</span>;
 }
 
@@ -91,8 +74,8 @@ function TotalCell({ result }: { result: AnnualTotal }) {
   return (
     <div>
       <p className="font-medium">{result.total === null ? NOT_WORKED_OUT : dollars(result.total)}</p>
-      {result.counted.length > 0 && <p className="text-xs text-muted-foreground">Counts: {result.counted.map((p) => p.label).join(", ")}</p>}
-      {result.uncounted.length > 0 && <p className="text-xs text-muted-foreground">Not counted: {result.uncounted.map((p) => p.label).join(", ")}</p>}
+      {result.counted.length > 0 && <p className="text-xs text-muted-foreground">Counts: {result.counted.map((p) => AREA_LABELS[p.area]).join(", ")}</p>}
+      {result.uncounted.length > 0 && <p className="text-xs text-muted-foreground">Not counted: {result.uncounted.map((p) => AREA_LABELS[p.area]).join(", ")}</p>}
     </div>
   );
 }
@@ -104,8 +87,8 @@ function Arithmetic({ result }: { result: AnnualTotal }) {
     <details>
       <summary className="cursor-pointer text-muted-foreground">Show the arithmetic</summary>
       <ul className="mt-1 space-y-1">
-        {result.counted.map((p) => <li key={p.label}><span className="font-medium">{p.label}:</span> {p.working}</li>)}
-        {result.uncounted.map((p) => <li key={p.label} className="text-muted-foreground"><span className="font-medium">{p.label}</span> is not counted: {p.why}.</li>)}
+        {result.counted.map((p) => <li key={p.area}><span className="font-medium">{AREA_LABELS[p.area]}:</span> {p.working}</li>)}
+        {result.uncounted.map((p) => <li key={p.area} className="text-muted-foreground"><span className="font-medium">{AREA_LABELS[p.area]}</span> is not counted: {p.why}.</li>)}
       </ul>
     </details>
   );
@@ -175,7 +158,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
   const line = lineOf(comparison.line);
   // The annual total and the current costs come from the intake's certification in force; before it there is nothing to work them out from.
   const basis = comparison.basis;
-  const current = basis ? currentCosts(basis) : null;
+  const current = basis ? currentCosts(basis, line) : null;
   const totalOf = (c: ComparisonColumn) => (c.quote && basis ? annualTotal(c.quote, line, basis) : null);
   return (
     <ListPanel id="quote-comparison" heading="Compare quotes">
@@ -199,7 +182,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
             {rowsOf(line).map((row) => (
               <tr key={row.label} className="border-t border-border/60 align-top">
                 <th scope="row" className="py-2 pr-4 text-left font-normal text-muted-foreground">{row.label}</th>
-                {current && <td className="py-2 pr-4">{currentCell(current, row.label)}</td>}
+                {current && <td className="py-2 pr-4">{currentCell(current, row.area)}</td>}
                 {comparison.columns.map((c) => <td key={c.quoteRequestId} className="py-2 pr-4">{row.cell(c)}</td>)}
               </tr>
             ))}

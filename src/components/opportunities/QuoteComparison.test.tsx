@@ -401,3 +401,19 @@ describe("Mark the one chosen (CRM-Q4.2, D-2472)", () => {
     expect(within(row[1]).getByRole("button", { name: "Mark Insperity as the one chosen" })).toBeInTheDocument();
   });
 });
+
+describe("the current costs column on a workers' comp search", () => {
+  // Catches: the employer's current premium put on the rates row (where a PEO search has it) instead of beside the carriers' premiums, or current medical counted
+  // in a comparison no carrier quotes medical on.
+  it("puts the current premium on the Annual premium row and counts nothing else", () => {
+    const plan = { name: "BlueCross PPO", carrier: "BlueCross", rateEe: 500, rateEeSp: 1000, rateEeCh: 900, rateFam: 1500 };
+    draw(comparison({
+      line: "workers_comp",
+      basis: basis({ current: { carrier: "BlueCross", medicalPlans: [plan], wcCarrier: "Hartford", wcAnnualPremium: 61_000 } }),
+      columns: [{ quoteRequestId: 5, peoName: "Granite Ridge Mutual", status: "quoted", quote: quote({ adminFee: null, adminFeeBasis: null, annualPremium: 18_450 }) }],
+    }));
+    expect(cells("Annual premium").map((c) => c.textContent)).toEqual(["$61,000.00 a year", "$18,450.00 a year"]);
+    expect(cells("Workers' comp")[0].textContent).toBe("—");
+    expect(cells("Annual total").map((c) => c.textContent)).toEqual(["$61,000.00Counts: Annual premium", "$18,450.00Counts: Annual premium"]);
+  });
+});
