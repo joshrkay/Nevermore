@@ -50,6 +50,8 @@ const OpportunityPage = () => {
   // How it ended, what the win made and each quote's close reason (CRM-O1.3b). Read beside the page, so a failure of it never hides the page.
   const outcome = useOpportunityOutcomeQuery(firmId, id, query.data != null && query.data.opportunity.id === id);
   const [closing, setClosing] = useState<"won" | "lost" | "" | null>(null);
+  // The quote picked by the comparison's Mark the one chosen (D-2472), for Mark won to open with.
+  const [chosenQuote, setChosenQuote] = useState<number | undefined>(undefined);
   // The submission is read once, for the quotes' "Still needs" and for the close's withdrawal (D-1726): when there are quotes.
   const [choosingPeos, setChoosingPeos] = useState(false);
   // The markets asked for are those of the opportunity's own line (ADR 0029): PEOs, or carriers for a workers' comp search.
@@ -126,7 +128,7 @@ const OpportunityPage = () => {
             returnTo={(contactId) => `/opportunities/${opportunity.id}?email=${contactId}`}
           />
         ) : undefined}
-        onMarkWonOrLost={canClose ? () => setClosing("") : undefined}
+        onMarkWonOrLost={canClose ? () => { setChosenQuote(undefined); setClosing(""); } : undefined}
       />
       {isClosed && firmId && (
         <OutcomeBanner
@@ -151,6 +153,7 @@ const OpportunityPage = () => {
           proposedStarts={Object.fromEntries(Object.entries(outcome.data?.quotes ?? {}).map(([k, v]) => [k, v.proposedStart]))}
           brokerDefault={workspace.firm?.name ?? ""}
           initial={closing}
+          initialQuote={chosenQuote}
           mail={needs.status === "ready" ? { status: "ready", messages: needs.messages } : { status: needs.status }}
           onClose={() => setClosing(null)}
           onDone={closed}
@@ -170,7 +173,8 @@ const OpportunityPage = () => {
                 {!isClosed && lineOf(opportunity.line) === "peo" && needs.detail && <ReadQuoteFiles detail={needs.detail} onRecorded={closed} />}
               </div>
             ) : undefined} closeReasons={Object.fromEntries(Object.entries(outcome.data?.quotes ?? {}).map(([k, v]) => [k, v.closeReason]))} />}
-          {firmId && page.quotes.length > 0 && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined} />}
+          {firmId && page.quotes.length > 0 && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined}
+            onChoose={canClose ? (quoteRequestId) => { setChosenQuote(quoteRequestId); setClosing("won"); } : undefined} />}
           <IntakePanel page={page} startQuote={canAct && !isClosed ? <StartTheQuote opportunityId={opportunity.id} /> : undefined}
             continueIntake={canAct && !isClosed && page.intake && !page.intake.certifiedAt && page.intake.startedByFirm ? <ContinueTheIntake opportunityId={opportunity.id} /> : undefined} />
           {firmId && <AccountEmails key={`emails-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} contactName={(cid) => page.contacts.find((c) => c.id === cid)?.name ?? null} />}

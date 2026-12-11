@@ -104,7 +104,7 @@ const LeadPage = () => {
         onConvert={canAct && page.canChange && (lead.status === "new" || lead.status === "working") && !page.inBin ? () => void convert(lead) : null}
         converting={converting}
       />
-      {lead.status === "converted" && page.converted && <ConvertedBanner on={page.stages.converted} made={page.converted} />}
+      {lead.status === "converted" && page.converted && <ConvertedBanner on={page.stages.converted} made={page.converted} onStartQuote={firmId !== null && !isSupport ? (opportunityId) => openNewQuoteAt(navigate, opportunityId, location) : undefined} />}
       {lead.status === "not_fit" && (
         <NotFitBanner since={page.stages.notFit} reason={lead.notFitReason} onReopen={canAct && page.canReopen ? () => void reopen() : null} reopening={reopening} />
       )}

@@ -375,6 +375,30 @@ describe("OpportunityPage: Compare quotes", () => {
     expect(screen.queryByRole("button", { name: "Add note" })).not.toBeInTheDocument();
     expect(screen.getByText("Notes can't be added during a Nevermore support session.")).toBeInTheDocument();
   });
+  // Catches: Mark the one chosen opening Mark won with no quote picked (the person picks it again) or the wrong one, or offered where Mark won or lost is not (D-2472).
+  it("opens Mark won with the chosen PEO's quote picked from Mark the one chosen", async () => {
+    vi.useRealTimers();
+    client.getOpportunityPage.mockResolvedValue(quotedPage());
+    comparison.getQuoteComparison.mockResolvedValue({ canAdd: true, columns: [column(12, "PEO A", "quoted", firm), column(13, "PEO B", "quoted", { ...firm, id: 4 }), column(14, "PEO C", "sent", null)], notes: [] });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Mark PEO B as the one chosen" }));
+    const d = within(screen.getByRole("dialog"));
+    expect(d.getByRole("radio", { name: /Won/ })).toBeChecked();
+    expect(d.getByRole("radio", { name: /PEO B/ })).toBeChecked();
+    expect(d.getByRole("radio", { name: /PEO A/ })).not.toBeChecked();
+  });
+
+  it.each([
+    ["a Nevermore support session", () => quotedPage(), workspace({ isSupport: true })],
+    ["a won opportunity", () => quotedPage({}, { stage: "won" }), workspace()],
+    ["a person who may not change it", () => quotedPage({ canChange: false }), workspace()],
+  ])("offers no Mark the one chosen in %s", async (_who, pageOf, ws) => {
+    client.getOpportunityPage.mockResolvedValue(pageOf());
+    comparison.getQuoteComparison.mockResolvedValue({ canAdd: true, columns: [column(12, "PEO A", "quoted", firm)], notes: [] });
+    renderPage("/opportunities/o1", ws);
+    await screen.findByRole("table", { name: "Quotes side by side" });
+    expect(screen.queryByRole("button", { name: /as the one chosen$/ })).not.toBeInTheDocument();
+  });
   // END compare
 });
 

@@ -190,7 +190,7 @@ test("a workers' comp search is made, sent to a carrier, quoted with a premium a
     await test.step("the comparison has a workers' comp quote's rows, with the carrier's premium", async () => {
       await page.goto(`${firmUrl(ADDRESS)}/opportunities/${opportunityId}`);
       const table = page.getByRole("table", { name: "Quotes side by side" });
-      await expect(table.getByRole("rowheader")).toHaveText(["Status", "Expires", "Annual premium", "Workers' comp", "Experience modification", "Minimum premium", "One-off fees", "Annual total", "How it is worked out"]);
+      await expect(table.getByRole("rowheader")).toHaveText(["Status", "Expires", "Annual premium", "Workers' comp", "Experience modification", "Minimum premium", "One-off fees", "Annual total", "How it is worked out", "Chosen"]);
       await expect(table.getByRole("row", { name: /^Annual premium/ }).getByRole("cell")).toHaveText(["$18,450.00 a year"]);
       // The intake is certified, so the carrier's total is worked out: its premium, which is above the $1,500 minimum (N-3.1).
       await expect(table.getByRole("row", { name: /^Annual total/ }).getByRole("cell")).toHaveText(["$18,450.00Counts: Annual premium"]);
