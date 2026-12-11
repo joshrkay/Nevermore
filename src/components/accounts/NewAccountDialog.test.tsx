@@ -1,46 +1,87 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
-const auth = { user: { id: "u1" } as { id: string } | null };
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: auth.user }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
-const listAccountOwners = vi.fn();
-vi.mock("@/lib/accountCreateApi", () => ({ createAccount: vi.fn(), listAccountOwners: (...a: unknown[]) => listAccountOwners(...a) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const createAccount = vi.fn();
+vi.mock("@/lib/accountCreateApi", () => ({ createAccount: (...a: unknown[]) => createAccount(...a), listAccountOwners: vi.fn() }));
 
 const { NewAccountDialog } = await import("./NewAccountDialog");
 
-const show = (client: QueryClient) =>
+const onCreated = vi.fn();
+const open = async (props: { initialName?: string } = {}) => {
+  const user = userEvent.setup();
   render(
-    <QueryClientProvider client={client}>
-      <NewAccountDialog firmId="f1" person="Someone" onClose={() => {}} onCreated={() => {}} />
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <NewAccountDialog firmId="f1" onClose={() => {}} onCreated={onCreated} {...props} />
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
+  const dialog = await screen.findByRole("dialog", { name: "New account" });
+  return { user, dialog };
+};
 
-describe("NewAccountDialog: the owner choices", () => {
-  // Catches: the choices of one person (a lead's teams) served from the cache to the next person who signs in on the same page (an agent's own list).
-  it("asks again for the next person to sign in, and never serves one person's choices to another", async () => {
-    const client = new QueryClient();
-    listAccountOwners.mockReset().mockResolvedValueOnce([{ value: "u1", label: "Dana Reyes" }, { value: "u2", label: "Marcus Hale" }]);
-    auth.user = { id: "u1" };
-    const first = show(client);
-    expect(await screen.findByRole("option", { name: "Marcus Hale" })).toBeInTheDocument();
-    first.unmount();
+beforeEach(() => {
+  createAccount.mockReset().mockResolvedValue({ id: "a9", name: "Harbor Dental East" });
+  onCreated.mockReset();
+});
 
-    listAccountOwners.mockResolvedValueOnce([{ value: "u3", label: "Ines Park" }]);
-    auth.user = { id: "u3" };
-    show(client);
-    await waitFor(() => expect(listAccountOwners).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole("option", { name: "Ines Park" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "Marcus Hale" })).not.toBeInTheDocument();
+describe("New account asks for a name and nothing else", () => {
+  // Catches: the long form coming back (13 fields to make an account), so that adding one is slow again.
+  it("shows the account name as the only field", async () => {
+    const { dialog } = await open();
+    expect(within(dialog).getAllByRole("textbox")).toHaveLength(1);
+    expect(within(dialog).getByLabelText("Account name")).toBeInTheDocument();
+    for (const label of ["Website", "Phone", "State", "Employees", "Owner", "Industry"]) expect(within(dialog).queryByLabelText(label)).not.toBeInTheDocument();
   });
 
-  // Catches: the choices asked for before it is known who is asking.
-  it("does not ask before the person is known", async () => {
-    listAccountOwners.mockReset();
-    auth.user = null;
-    show(new QueryClient());
-    await new Promise((r) => setTimeout(r, 30));
-    expect(listAccountOwners).not.toHaveBeenCalled();
+  // Catches: an account made from the name alone being refused for the fields it no longer shows, or made with an owner the form never chose.
+  it("makes the account from the name alone, with no owner named so the database makes the person saving it the owner", async () => {
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Account name"), "Harbor Dental East");
+    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
+    await waitFor(() => expect(createAccount).toHaveBeenCalledTimes(1));
+    expect(createAccount).toHaveBeenCalledWith("f1", {
+      name: "Harbor Dental East", tradeName: "", website: "", phone: "", street: "", city: "", state: "", postalCode: "", industry: "", employees: null, statesOfOperation: [], currentProvider: "", ownerId: null,
+    });
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "a9", name: "Harbor Dental East" }, false));
+  });
+
+  // Catches: the name the menu's search typed being lost when New account opens from it.
+  it("opens with the name the search typed", async () => {
+    const { dialog } = await open({ initialName: "Acme Bakery" });
+    expect(within(dialog).getByLabelText("Account name")).toHaveValue("Acme Bakery");
+  });
+
+  // Catches: an empty name reaching the database.
+  it("makes nothing and says so when the name is empty", async () => {
+    const { user, dialog } = await open();
+    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
+    expect(await within(dialog).findByText("Enter the account's name.")).toBeInTheDocument();
+    expect(createAccount).not.toHaveBeenCalled();
+  });
+
+  // Catches: the way on to a contact lost with the contact's fields: Save and add a contact still opens the new account with the Add a contact form open.
+  it("still offers Save and add a contact, which hands the account over with the contact form to open", async () => {
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Account name"), "Harbor Dental East");
+    await user.click(within(dialog).getByRole("button", { name: "Save and add a contact" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "a9", name: "Harbor Dental East" }, true));
+  });
+
+  // Catches: the database's refusal (a closing firm, Nevermore support) shown as a generic failure, or swallowed.
+  it("shows the database's own words when it refuses", async () => {
+    createAccount.mockRejectedValue(new Refusal("notAllowed", "You can't add accounts to this firm."));
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Account name"), "Harbor Dental East");
+    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
+    expect(await screen.findByText("You can't add accounts to this firm.")).toBeInTheDocument();
+    expect(onCreated).not.toHaveBeenCalled();
   });
 });

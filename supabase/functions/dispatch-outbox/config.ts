@@ -1,8 +1,9 @@
 // Reads and validates the dispatcher's function secrets, per kind of email. A kind whose
 // configuration is incomplete is simply not sent (its events stay queued and no attempts are
-// spent), so finishing setup later releases them. No imports, so it runs under Deno and Vitest
-// alike.
+// spent), so finishing setup later releases them. Which settings a kind needs is in kinds.ts.
+// Imports sibling modules only, so it runs under Deno and Vitest alike.
 
+import { KINDS, OUTBOX_KINDS } from "./kinds.ts";
 import { EMAIL_PATTERN, oneLine, type OutboxKind } from "./messages.ts";
 
 export type Readiness<T> = ({ ok: true } & T) | { ok: false; problems: string[] };
@@ -75,18 +76,9 @@ export function readDispatchConfig(env: Env): DispatchConfig {
   };
 }
 
-/** Each kind's readiness. */
+/** Each kind's readiness, in the order of the table of kinds. */
 export function kindReadiness(config: DispatchConfig): [OutboxKind, Readiness<object>][] {
-  return [
-    ["advisor_notification", config.advisor],
-    ["peo_mail_arrived", config.advisor],
-    ["member_left", config.firmNotice],
-    ["firm_closing", config.firmNotice],
-    ["export_alert", config.firmNotice],
-    ["prospect_confirmation", config.prospect],
-    ["information_request", config.prospectLink],
-    ["draft_expiry_reminder", config.prospectLink],
-  ];
+  return OUTBOX_KINDS.map((kind) => [kind, config[KINDS[kind].needs]]);
 }
 
 export interface BlockedKind {
@@ -103,7 +95,8 @@ export interface BlockedKind {
 export function blockedKinds(config: DispatchConfig, providerProblem: string | null): BlockedKind[] {
   const out: BlockedKind[] = [];
   for (const [kind, readiness] of kindReadiness(config)) {
-    const problems = [...(providerProblem ? [providerProblem] : []), ...(readiness.ok ? [] : readiness.problems)];
+    // Compared with false, not tested for truth: that also narrows where strict null checks are off, as in the app's type check, which reads this file through the sync test.
+    const problems = [...(providerProblem ? [providerProblem] : []), ...(readiness.ok === false ? readiness.problems : [])];
     if (problems.length > 0) out.push({ kind, problem: problems.join("; ") });
   }
   return out;

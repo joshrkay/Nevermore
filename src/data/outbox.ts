@@ -39,6 +39,16 @@ export const OUTBOX_KIND_LABELS: Record<string, string> = {
   member_left: "Member left the firm",
   firm_closing: "Request to close the firm",
   export_alert: "A large or repeated export",
+  lead_from_link: "A visitor asked the firm to contact them",
+  firm_waiting: "A new firm is waiting for approval",
+  peo_request: "A PEO asked to be listed",
+  firm_decision: "A firm's approval or refusal",
+  market_request: "A firm asked for a PEO or carrier",
+  market_answer: "The answer to a request for a PEO or carrier",
+  daily_summary: "A member's daily summary",
+  mailbox_reminder: "A reminder to connect a mailbox",
+  conversation_message: "Email to a contact or lead",
+  peo_message: "Bundle sent to a PEO",
 };
 
 export const outboxKindLabel = (kind: string) => OUTBOX_KIND_LABELS[kind] ?? kind;

@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import type { QuoteRequestAddressRow, QuoteRequestEventRow, QuoteRequestNoteRow, QuoteRequestRow } from "@/lib/advisorApi";
 import type { PipelineStatus } from "@/data/advisor";
 import { goOffline, goOnline, restoreConnection } from "@/test/connection";
 import { EMPTY_CHAMBER_DATA, type ChamberData } from "@/data/chamberTypes";
 import type { PeoRecord } from "@/data/peoCatalog";
 import { parsePeoCatalog } from "@/data/peoProfiles";
+import { WorkspaceContext } from "@/components/workspace/workspaceContext";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const api = {
   recordQuoteSend: vi.fn(),
   updateQuoteRequest: vi.fn(),
+  setQuoteRequestStatus: vi.fn(),
   addQuoteRequestNote: vi.fn(),
   correctQuoteRequestNote: vi.fn(),
   reissueQuoteRequestAddress: vi.fn(),
@@ -32,6 +35,7 @@ const request = (over: Partial<QuoteRequestRow> = {}): QuoteRequestRow => ({
   proposed_start_on: null,
   admin_fee_pepm: null,
   note: null,
+  quoted_version: null,
   ...over,
 });
 
@@ -69,12 +73,14 @@ const panel = (
   over: {
     status?: PipelineStatus; requests?: QuoteRequestRow[]; events?: QuoteRequestEventRow[]; notes?: QuoteRequestNoteRow[]; addresses?: QuoteRequestAddressRow[];
     replyDomain?: string | null; currentVersion?: number | null;
-    data?: ChamberData; catalog?: PeoRecord[]; onAskProspect?: (question: string) => void;
+    data?: ChamberData; catalog?: PeoRecord[]; onAskProspect?: (question: string) => void; support?: boolean;
   } = {},
 ) => {
   const onChanged = vi.fn();
+  const shell = { firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Nevermore support" as const, isOwner: false, isSupport: true, supportEndsAt: null, supportSessionId: null, isPlatformAdmin: true, person: "Sam" };
+  const Shell = ({ children }: { children: React.ReactNode }) => (over.support ? <WorkspaceContext.Provider value={shell}>{children}</WorkspaceContext.Provider> : <>{children}</>);
   render(
-    <QuoteRequestsPanel
+    <MemoryRouter><Shell><QuoteRequestsPanel
       sessionId="s1"
       prospectUserId="p1"
       status={over.status ?? "sent_to_carrier"}
@@ -88,7 +94,7 @@ const panel = (
       catalog={over.catalog ?? CATALOG}
       onAskProspect={over.onAskProspect ?? vi.fn()}
       onChanged={onChanged}
-    />,
+    /></Shell></MemoryRouter>,
   );
   return onChanged;
 };
@@ -112,7 +118,7 @@ describe("QuoteRequestsPanel", () => {
     });
     const trinet = screen.getByTestId("quote-request-7");
     expect(within(trinet).getByText("TriNet")).toBeInTheDocument();
-    expect(within(trinet).getByText("Waiting")).toBeInTheDocument();
+    expect(within(trinet).getByText("Sent")).toBeInTheDocument();
     expect(within(trinet).getByText("Sent Nov 10, 2026 · version 1")).toBeInTheDocument();
     const justworks = screen.getByTestId("quote-request-8");
     expect(within(justworks).getByText("Quoted")).toBeInTheDocument();
@@ -128,6 +134,18 @@ describe("QuoteRequestsPanel", () => {
     expect(within(screen.getByTestId("quote-request-7")).getByText("Sent v1, current v2")).toBeInTheDocument();
     expect(within(screen.getByTestId("quote-request-8")).queryByText(/current v/)).not.toBeInTheDocument();
     expect(within(screen.getByTestId("quote-request-9")).queryByText(/current v/)).not.toBeInTheDocument();
+  });
+
+  // M-2.3. Break caught: a quote given on the version the PEO held read as answering the newer version sent since, or the mark left on once the
+  // advisor recorded the PEO's new answer.
+  it("marks a quote as given on the older version until the advisor records a new answer", () => {
+    const quoted = { status: "quoted", quote_received_on: "2026-11-14", admin_fee_pepm: 120 } as const;
+    panel({
+      currentVersion: 2,
+      requests: [request({ ...quoted, sent_version: 2, quoted_version: 1 }), request({ ...quoted, id: 8, peo_name: "Justworks", sent_version: 2, quoted_version: 2 })],
+    });
+    expect(within(screen.getByTestId("quote-request-7")).getByText("Quote given on version 1; version 2 sent since")).toBeInTheDocument();
+    expect(within(screen.getByTestId("quote-request-8")).queryByText(/Quote given on version/)).not.toBeInTheDocument();
   });
 
   it("records a send to a PEO from the catalog, or one typed in, on the date given", async () => {
@@ -224,20 +242,87 @@ describe("QuoteRequestsPanel", () => {
     expect(api.setStatus).not.toHaveBeenCalled();
   });
 
-  it("records a decline with only a note: a decline has no dates or fee", async () => {
+  it("records a decline with a reason and a note: a decline has no dates or fee", async () => {
     panel({ status: "sent_to_carrier" });
     const row = screen.getByTestId("quote-request-7");
     fireEvent.click(within(row).getByRole("button", { name: "Record answer" }));
     fireEvent.change(within(row).getByLabelText("Answer"), { target: { value: "declined" } });
     expect(within(row).queryByLabelText("Expires on")).not.toBeInTheDocument();
+    fireEvent.change(within(row).getByLabelText("Why they declined"), { target: { value: "industry" } });
     fireEvent.change(within(row).getByLabelText("Note"), { target: { value: "Outside their appetite." } });
     fireEvent.click(within(row).getByRole("button", { name: "Save answer" }));
     await waitFor(() =>
       expect(api.updateQuoteRequest).toHaveBeenCalledWith(7, {
         status: "declined", receivedOn: null, expiresOn: null, startOn: null, adminFeePepm: null, note: "Outside their appetite.",
+        declineReason: "industry", declineWords: null,
       }),
     );
     expect(screen.queryByRole("button", { name: /^Move to/ })).not.toBeInTheDocument();
+  });
+
+  // N-1.4. Break caught: a decline form with no way to say why, so a decline keeps nothing but its status.
+  it("asks why a PEO declined, from a short list, with room for the PEO's own words", () => {
+    panel({ status: "sent_to_carrier" });
+    const row = screen.getByTestId("quote-request-7");
+    fireEvent.click(within(row).getByRole("button", { name: "Record answer" }));
+    expect(within(row).queryByLabelText("Why they declined")).not.toBeInTheDocument();
+    fireEvent.change(within(row).getByLabelText("Answer"), { target: { value: "declined" } });
+    const why = within(row).getByLabelText("Why they declined");
+    expect(within(why).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Choose a reason", "Outside their appetite (industry)", "Too small", "Too large", "Claims history", "A state they don't cover",
+      "Missing information", "Won't price it competitively", "Other",
+    ]);
+    expect(within(row).getByLabelText("What the PEO said")).toHaveAttribute("maxlength", "500");
+  });
+
+  // N-1.4. Break caught: a reason picked and words typed that never reach the database, so the form looks done and the decline is bare.
+  it("records a decline with the reason chosen and the PEO's words", async () => {
+    panel({ status: "sent_to_carrier" });
+    const row = screen.getByTestId("quote-request-7");
+    fireEvent.click(within(row).getByRole("button", { name: "Record answer" }));
+    fireEvent.change(within(row).getByLabelText("Answer"), { target: { value: "declined" } });
+    fireEvent.change(within(row).getByLabelText("Why they declined"), { target: { value: "pricing" } });
+    fireEvent.change(within(row).getByLabelText("What the PEO said"), { target: { value: "  Below our floor  " } });
+    fireEvent.click(within(row).getByRole("button", { name: "Save answer" }));
+    await waitFor(() => expect(api.updateQuoteRequest).toHaveBeenCalledWith(7, expect.objectContaining({ status: "declined", declineReason: "pricing", declineWords: "Below our floor" })));
+  });
+
+  // N-1.4. Break caught: a decline saved with no reason, which the database refuses with words the broker can't act on.
+  it("won't save a decline until a reason is chosen, and keeps what was typed", () => {
+    panel({ status: "sent_to_carrier" });
+    const row = screen.getByTestId("quote-request-7");
+    fireEvent.click(within(row).getByRole("button", { name: "Record answer" }));
+    fireEvent.change(within(row).getByLabelText("Answer"), { target: { value: "declined" } });
+    fireEvent.change(within(row).getByLabelText("What the PEO said"), { target: { value: "Not this year" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Save answer" }));
+    expect(within(row).getByRole("alert")).toHaveTextContent("Choose why the PEO declined.");
+    expect(api.updateQuoteRequest).not.toHaveBeenCalled();
+    expect(within(row).getByLabelText("What the PEO said")).toHaveValue("Not this year");
+  });
+
+  // N-1.4. Break caught: a declined card that says Declined and nothing more, the story's whole gap.
+  it("shows a declined request's reason and the PEO's words on its card, and nothing for one that has none", () => {
+    panel({
+      requests: [
+        request({ id: 8, peo_name: "Justworks", status: "declined", decline_reason: "pricing", decline_words: "Below our floor" }),
+        request({ id: 9, peo_name: "Insperity", status: "declined" }),
+        request({ id: 7, status: "quoted", decline_reason: "states", decline_words: "Kept from an earlier decline" }),
+      ],
+    });
+    const declined = screen.getByTestId("quote-request-8");
+    expect(within(declined).getByText("Declined: Won't price it competitively")).toBeInTheDocument();
+    expect(within(declined).getByText("\u201cBelow our floor\u201d")).toBeInTheDocument();
+    expect(within(screen.getByTestId("quote-request-9")).queryByText(/^Declined:/)).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("quote-request-7")).queryByText(/^Declined:/)).not.toBeInTheDocument();
+  });
+
+  // N-1.4. Break caught: correcting a recorded decline starts the reason from blank, so saving the correction asks again or loses what was kept.
+  it("opens a declined request's answer with its reason and the PEO's words in place", () => {
+    panel({ requests: [request({ status: "declined", decline_reason: "too_large", decline_words: "Over 500 employees" })] });
+    const row = screen.getByTestId("quote-request-7");
+    fireEvent.click(within(row).getByRole("button", { name: "Record answer" }));
+    expect(within(row).getByLabelText("Why they declined")).toHaveValue("too_large");
+    expect(within(row).getByLabelText("What the PEO said")).toHaveValue("Over 500 employees");
   });
 
   it("adds a note of a call, with the day it happened", async () => {
@@ -317,9 +402,18 @@ describe("QuoteRequestsPanel", () => {
     expect(within(history).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       expect.stringContaining("Note kind: Call → Portal entry"),
       expect.stringContaining("Admin fee per employee per month: 145.50 → 150.00"),
-      expect.stringContaining("Status: — → Waiting"),
+      expect.stringContaining("Status: — → Sent"),
     ]);
     expect(within(history).getAllByText(/adv@example\.com/)).toHaveLength(3);
+  });
+
+  // Break caught (M-2.4): a withdrawal's reason, which only advisors see, shown as its stored code, or not shown at all.
+  it("shows why a PEO was withdrawn in the change log, in words", () => {
+    panel({ events: [event({ id: 6, field: "withdrawn_reason", old_value: null, new_value: "employer_went_elsewhere" })] });
+    const history = within(screen.getByTestId("quote-request-7")).getByRole("list", { name: "TriNet history" });
+    expect(within(history).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect.stringContaining("Why withdrawn: — → The employer went elsewhere"),
+    ]);
   });
 
   it("drops the fee and dates typed for a quote when the answer is changed to a decline", async () => {
@@ -329,8 +423,110 @@ describe("QuoteRequestsPanel", () => {
     fireEvent.change(within(row).getByLabelText("Admin fee per employee per month ($)"), { target: { value: "99" } });
     fireEvent.change(within(row).getByLabelText("Expires on"), { target: { value: "2026-12-01" } });
     fireEvent.change(within(row).getByLabelText("Answer"), { target: { value: "declined" } });
+    fireEvent.change(within(row).getByLabelText("Why they declined"), { target: { value: "other" } });
     fireEvent.click(within(row).getByRole("button", { name: "Save answer" }));
     await waitFor(() => expect(api.updateQuoteRequest).toHaveBeenCalledWith(7, expect.objectContaining({ adminFeePepm: null, expiresOn: null })));
+  });
+
+  // N-1.2, CRM-Q3.1. Break caught: the Acknowledged status with no way to record it, so the board shows what no one can set.
+  it("records that a PEO acknowledged with one click on a Sent request", async () => {
+    panel({ requests: [request()] });
+    fireEvent.click(within(screen.getByTestId("quote-request-7")).getByRole("button", { name: "Mark TriNet acknowledged" }));
+    await waitFor(() => expect(api.setQuoteRequestStatus).toHaveBeenCalledWith(7, "acknowledged"));
+  });
+
+  // Break caught: a status recorded but the page never told, so the card keeps showing the old status until a reload.
+  it("tells the page once a status is recorded, so the card shows the new one", async () => {
+    const onChanged = panel({ requests: [request()] });
+    fireEvent.click(within(screen.getByTestId("quote-request-7")).getByRole("button", { name: "Mark TriNet acknowledged" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  // Break caught: a PEO's open question with no way to record it.
+  it("records that a PEO has a question open with one click on a Sent request", async () => {
+    panel({ requests: [request()] });
+    fireEvent.click(within(screen.getByTestId("quote-request-7")).getByRole("button", { name: "Mark TriNet question open" }));
+    await waitFor(() => expect(api.setQuoteRequestStatus).toHaveBeenCalledWith(7, "question_open"));
+  });
+
+  // Break caught: a button for the status a PEO is already in, which the database refuses.
+  it("does not offer Acknowledged on a request that is already Acknowledged", () => {
+    panel({ requests: [request({ status: "acknowledged" })] });
+    const row = screen.getByTestId("quote-request-7");
+    expect(within(row).queryByRole("button", { name: "Mark TriNet acknowledged" })).toBeNull();
+    expect(within(row).getByRole("button", { name: "Mark TriNet question open" })).toBeInTheDocument();
+  });
+
+  // Break caught: no way back once a question is answered or an acknowledgement was a mistake.
+  it("records Back to Sent from Acknowledged or Question open", async () => {
+    panel({ requests: [request({ id: 1, status: "acknowledged" }), request({ id: 2, peo_name: "Justworks", status: "question_open" })] });
+    fireEvent.click(within(screen.getByTestId("quote-request-1")).getByRole("button", { name: "Mark TriNet back to Sent" }));
+    await waitFor(() => expect(api.setQuoteRequestStatus).toHaveBeenLastCalledWith(1, "sent"));
+    fireEvent.click(within(screen.getByTestId("quote-request-2")).getByRole("button", { name: "Mark Justworks back to Sent" }));
+    await waitFor(() => expect(api.setQuoteRequestStatus).toHaveBeenLastCalledWith(2, "sent"));
+  });
+
+  // Break caught: status buttons on a quote, a decline or a closed request, where the database refuses every one.
+  it("offers none on a quoted, declined or closed quote request", () => {
+    panel({ requests: [request({ id: 1, status: "quoted" }), request({ id: 2, peo_name: "Justworks", status: "declined" }), request({ id: 3, peo_name: "Insperity", status: "closed" })] });
+    for (const id of [1, 2, 3]) expect(within(screen.getByTestId(`quote-request-${id}`)).queryAllByRole("button", { name: /^Mark / })).toHaveLength(0);
+  });
+
+  // Break caught: a status the database refused (someone else changed it a minute ago) shown as recorded, or the page told to refresh as if it had been.
+  it("shows the database's words when a status is refused, and does not tell the page it changed", async () => {
+    api.setQuoteRequestStatus.mockRejectedValueOnce(Object.assign(new Error("TriNet is already Acknowledged."), { code: "22023" }));
+    const onChanged = panel({ requests: [request()] });
+    const row = screen.getByTestId("quote-request-7");
+    fireEvent.click(within(row).getByRole("button", { name: "Mark TriNet acknowledged" }));
+    expect(await within(row).findByRole("alert")).toHaveTextContent("TriNet is already Acknowledged.");
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  // Break caught: a dropped connection shown as the browser's own words, or as recorded.
+  it("says the status wasn't recorded when the connection failed", async () => {
+    api.setQuoteRequestStatus.mockRejectedValueOnce(new Error("TypeError: Failed to fetch"));
+    panel({ requests: [request()] });
+    const row = screen.getByTestId("quote-request-7");
+    fireEvent.click(within(row).getByRole("button", { name: "Mark TriNet acknowledged" }));
+    expect(await within(row).findByRole("alert")).toHaveTextContent("The status wasn't recorded. Check your connection and try again.");
+  });
+
+  // Break caught: a double click recording the same status twice (the second is refused by the database as "already").
+  it("holds the status buttons while one is being recorded", async () => {
+    let finish: () => void = () => {};
+    api.setQuoteRequestStatus.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    panel({ requests: [request()] });
+    const row = screen.getByTestId("quote-request-7");
+    fireEvent.click(within(row).getByRole("button", { name: "Mark TriNet acknowledged" }));
+    await waitFor(() => expect(within(row).getByRole("button", { name: "Mark TriNet question open" })).toBeDisabled());
+    finish();
+    await waitFor(() => expect(within(row).getByRole("button", { name: "Mark TriNet question open" })).toBeEnabled());
+  });
+
+  // Break caught: a status click with no connection that fails with the browser's words instead of being held with the reason.
+  it("holds the status buttons with the reason when there is no connection, and records nothing", () => {
+    panel({ requests: [request()] });
+    goOffline();
+    const button = within(screen.getByTestId("quote-request-7")).getByRole("button", { name: "Mark TriNet acknowledged" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription("You're offline. Saving is back when you are.");
+    fireEvent.click(button);
+    expect(api.setQuoteRequestStatus).not.toHaveBeenCalled();
+    goOnline();
+    restoreConnection();
+  });
+
+  // Break caught: status buttons offered to Nevermore support, whose every change the database refuses (they can look, not change).
+  it("offers no status buttons to Nevermore support", () => {
+    panel({ requests: [request()], support: true });
+    expect(within(screen.getByTestId("quote-request-7")).queryAllByRole("button", { name: /^Mark / })).toHaveLength(0);
+  });
+
+  // Break caught: an acknowledgement or an open question shown with no days, so an agent can't see how long the PEO has been sitting on it.
+  it("shows Acknowledged and Question open in words with their days", () => {
+    panel({ requests: [request({ id: 1, status: "acknowledged" }), request({ id: 2, peo_name: "Justworks", status: "question_open", sent_on: "2026-11-01" })] });
+    expect(within(screen.getByTestId("quote-request-1")).getByText("Acknowledged · 1 day")).toBeInTheDocument();
+    expect(within(screen.getByTestId("quote-request-2")).getByText("Question open · 10 days")).toBeInTheDocument();
   });
 
   it("offers no answer on a closed quote request: only a new send reopens it", () => {
@@ -404,17 +600,24 @@ describe("QuoteRequestsPanel", () => {
       body_text: "Hi", body_truncated: false, headers: {}, held_at: null, moved_by: null, moved_by_email: null, moved_from_quote_request_id: null, moved_note: null,  sent_at: null, recorded_at: "2026-11-10T15:00:05+00:00", ...over,
     });
     const { unmount } = render(
-      <QuoteRequestsPanel sessionId="s1" prospectUserId="p1" status="sent_to_carrier" currentVersion={1} requests={[request()]} events={[]} notes={[]}
-        addresses={[]} mail={[mail()]} threadReads={[]} data={EMPTY_CHAMBER_DATA} catalog={[]} onAskProspect={vi.fn()} onChanged={vi.fn()} />,
+      <MemoryRouter><QuoteRequestsPanel sessionId="s1" prospectUserId="p1" status="sent_to_carrier" currentVersion={1} requests={[request()]} events={[]} notes={[]}
+        addresses={[]} mail={[mail()]} threadReads={[]} data={EMPTY_CHAMBER_DATA} catalog={[]} onAskProspect={vi.fn()} onChanged={vi.fn()} /></MemoryRouter>,
     );
     expect(within(screen.getByTestId("quote-request-7")).getByText("New PEO mail")).toBeInTheDocument();
     unmount();
     render(
-      <QuoteRequestsPanel sessionId="s1" prospectUserId="p1" status="sent_to_carrier" currentVersion={1} requests={[request()]} events={[]} notes={[]}
+      <MemoryRouter><QuoteRequestsPanel sessionId="s1" prospectUserId="p1" status="sent_to_carrier" currentVersion={1} requests={[request()]} events={[]} notes={[]}
         addresses={[]} mail={[mail()]} threadReads={[{ quote_request_id: 7, last_opened_at: "2026-11-10T15:00:05+00:00", last_opened_by: null, last_opened_by_email: null }]}
-        data={EMPTY_CHAMBER_DATA} catalog={[]} onAskProspect={vi.fn()} onChanged={vi.fn()} />,
+        data={EMPTY_CHAMBER_DATA} catalog={[]} onAskProspect={vi.fn()} onChanged={vi.fn()} /></MemoryRouter>,
     );
     expect(within(screen.getByTestId("quote-request-7")).queryByText("New PEO mail")).not.toBeInTheDocument();
+  });
+
+  // Catches: a quote request on the submission's page with no way to its own page (CRM-Q3.2: the thread, the figures and what was sent are there), or one to another's.
+  it("links each quote request to its own page", () => {
+    panel({ requests: [request(), request({ id: 8, peo_name: "Justworks" })] });
+    expect(within(screen.getByTestId("quote-request-7")).getByRole("link", { name: "Open TriNet's quote page" })).toHaveAttribute("href", "/quotes/7");
+    expect(within(screen.getByTestId("quote-request-8")).getByRole("link", { name: "Open Justworks's quote page" })).toHaveAttribute("href", "/quotes/8");
   });
 
   it("shows each quote request's reply address to copy, on the receiving subdomain", async () => {
@@ -488,6 +691,16 @@ describe("QuoteRequestsPanel", () => {
     expect(asks).toHaveLength(1);
     fireEvent.click(asks[0]);
     expect(onAskProspect).toHaveBeenCalledWith("Can they send loss runs?");
+  });
+
+  // N-1.3. Break caught: no way from a PEO's open question to the employer (the agent retypes it elsewhere), or a draft that arrives already holding the PEO's own words.
+  it("offers to ask the prospect about an open question, with an empty draft for the agent's own words, and only on a question open", () => {
+    const onAskProspect = vi.fn();
+    panel({ onAskProspect, requests: [request({ id: 1, status: "acknowledged" }), request({ id: 2, peo_name: "Justworks", status: "question_open" })] });
+    const asks = screen.getAllByRole("button", { name: "Ask the prospect about this question" });
+    expect(asks).toHaveLength(1);
+    fireEvent.click(asks[0]);
+    expect(onAskProspect).toHaveBeenCalledWith("", 2);
   });
 
   // K-1.3: the employer says which PEO it is in now, so an advisor isn't left to submit it to its own PEO unawares.

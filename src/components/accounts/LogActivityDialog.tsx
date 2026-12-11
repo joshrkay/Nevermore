@@ -6,11 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  ActivityError, CALL_OUTCOMES, getActivityOptions, logActivity, OUTCOME_LABELS, updateActivity,
-  type ActivityItem, type ActivityType, type CallOutcome, type Logged,
-} from "@/lib/activityApi";
+import { CALL_OUTCOMES, getActivityOptions, getLeadActivityOptions, logActivity, logLeadActivity, OUTCOME_LABELS, updateActivity, type ActivityItem, type ActivityType, type CallOutcome, type Logged } from "@/lib/activityApi";
 import { accountKey } from "./useAccountQueries";
+import { refusedWords } from "@/lib/refusal";
 
 // Log a call, a note or a task on an account (story CRM-E1.5, screen 27), or change a call or a task, or a note's text (D-200). The form checks nothing the
 // database checks: it sends what was typed and says in the database's own words what is wrong, so the two can never disagree.
@@ -35,24 +33,33 @@ const KIND_TITLES: Record<ActivityType, { log: string; edit: string }> = {
 };
 
 const failureWords = (err: unknown): string =>
-  err instanceof ActivityError ? err.message : "Couldn't save that. Check your connection and try again.";
+  refusedWords(err, true) ?? "Couldn't save that. Check your connection and try again.";
 
 /**
  * The form in a dialog. `item` makes it an edit of that call, task or note (its kind cannot change, and a call has no follow-up); otherwise it logs a new
- * one of `kind`, with `contactId` already chosen when it was opened from a contact. `userId` is the person, who is who a task is for unless they choose.
+ * one of `kind`, with `contactId` already chosen when it was opened from a contact and `opportunityId` when it was opened from an opportunity. `userId` is the person, who is who a task is for unless they choose.
  */
-export function LogActivityDialog({ firmId, accountId, accountName, kind, contactId, item, userId, onClose, onSaved }: {
+export function LogActivityDialog({ firmId, accountId, leadId, accountName, kind, contactId, opportunityId, item, userId, onClose, onSaved }: {
   firmId: string;
-  accountId: string;
+  /** The account it is on, or, on a lead's page (slice 8.5, D-807), the lead: a lead's call, note or task names no contact or opportunity. */
+  accountId?: string;
+  leadId?: string;
+  /** The account's or the lead's name, for "On <name>". */
   accountName: string;
   kind: ActivityType;
   contactId?: string | null;
+  /** Already chosen as what it is about, when the form was opened from an opportunity (CRM-O1.1b). */
+  opportunityId?: string | null;
   item?: ActivityItem;
   userId: string | null;
   onClose: () => void;
   onSaved: (logged: Logged | { activity: ActivityItem; followUp: null }) => void;
 }) {
-  const options = useQuery({ queryKey: [...accountKey(firmId, accountId), "options"], queryFn: () => getActivityOptions(firmId, accountId), retry: false });
+  const options = useQuery({
+    queryKey: leadId ? ["lead", firmId, leadId, "options"] : [...accountKey(firmId, accountId ?? ""), "options"],
+    queryFn: () => (leadId ? getLeadActivityOptions(firmId, leadId) : getActivityOptions(firmId, accountId ?? "")),
+    retry: false,
+  });
   const current = useMemo(() => options.data?.people ?? [], [options.data]);
   // The person a task is for, when they have left the firm: kept as the choice, named as having left, unless the editor picks someone else. Never quietly the editor.
   const departed = options.data && item?.type === "task" && item.assignee && !current.some((p) => p.id === item.assignee?.id) ? item.assignee : null;
@@ -63,7 +70,7 @@ export function LogActivityDialog({ firmId, accountId, accountName, kind, contac
   const [form, setForm] = useState<Form>(() => ({
     kind: item?.type ?? kind,
     contactId: item?.contact?.id ?? contactId ?? "",
-    opportunityId: item?.opportunity?.id ?? "",
+    opportunityId: item?.opportunity?.id ?? opportunityId ?? "",
     when: localInput(item?.type === "call" ? new Date(item.at) : new Date()),
     outcome: item?.outcome ?? "spoke",
     body: item?.body ?? "",
@@ -97,11 +104,14 @@ export function LogActivityDialog({ firmId, accountId, accountName, kind, contac
         });
         onSaved({ activity: saved, followUp: null });
       } else {
-        onSaved(await logActivity(firmId, {
-          kind: k, accountId, contactId: form.contactId || null, opportunityId: form.opportunityId || null, at, outcome: k === "call" ? form.outcome : null,
-          body: form.body, title: form.title, dueOn: form.due || null, forId: k === "task" ? form.forId || null : null,
+        const common = {
+          kind: k, at, outcome: k === "call" ? form.outcome : null, body: form.body, title: form.title, dueOn: form.due || null,
+          forId: k === "task" ? form.forId || null : null,
           followUp: k === "call" && form.followUp ? { title: form.followTitle, dueOn: form.followDue || null, forId: form.followFor || null } : null,
-        }));
+        };
+        onSaved(leadId
+          ? await logLeadActivity(firmId, { ...common, leadId })
+          : await logActivity(firmId, { ...common, accountId: accountId ?? "", contactId: form.contactId || null, opportunityId: form.opportunityId || null }));
       }
     } catch (err) {
       setProblem(failureWords(err));
@@ -134,7 +144,7 @@ export function LogActivityDialog({ firmId, accountId, accountName, kind, contac
               ))}
             </div>
           )}
-          {!noteEdit && (
+          {!noteEdit && !leadId && (
             <div className="grid gap-4 sm:grid-cols-2">
               <Choice label="With" value={form.contactId} onChange={(v) => set("contactId", v)} none="No one in particular" loading={options.isPending}
                 choices={(options.data?.contacts ?? []).map((c) => ({ id: c.id, name: c.title ? `${c.name}, ${c.title}` : c.name }))} />

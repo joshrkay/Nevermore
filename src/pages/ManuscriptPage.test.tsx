@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { EMPTY_CHAMBER_DATA } from "@/data/chamberTypes";
-import { rowProvenance } from "@/data/manuscript";
+import { MANUSCRIPT_SECTIONS, rowProvenance } from "@/data/manuscript";
 import { blobBytes, blobText } from "@/test/blob";
 import { unzip } from "@/test/zip";
 
@@ -258,13 +258,10 @@ describe("ManuscriptPage", () => {
     row = certified();
     renderAt("/manuscript/EAA-2026-0042");
     expect(await screen.findByText("Underwriting packet")).toBeInTheDocument();
-    for (const name of [
-      "1 — Company Profile", "2 — Workforce Summary", "3 — Employee Census", "4 — Dependent Summary", "5 — Locations",
-      "6 — Payroll & Time", "7 — Current Benefits", "8 — Workers' Compensation", "9 — Operations & HR", "10 — Documents",
-      "11 — Underwriting Readiness",
-    ]) {
-      expect(screen.getByRole("heading", { name })).toBeInTheDocument();
-    }
+    // All twelve sections, in order, as the PDF prints them: both take their headings from MANUSCRIPT_SECTIONS (US-2.1c).
+    const sections = Object.values(MANUSCRIPT_SECTIONS) as string[];
+    const headings = screen.getAllByRole("heading").map((h) => h.textContent ?? "").filter((h) => sections.includes(h));
+    expect(headings).toEqual(sections);
     const payroll = screen.getByRole("heading", { name: "6 — Payroll & Time" }).closest("section")!;
     expect(payroll).toHaveTextContent("weekly");
     const documents = screen.getByRole("heading", { name: "10 — Documents" }).closest("section")!;

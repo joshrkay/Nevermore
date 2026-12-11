@@ -1,4 +1,8 @@
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { quotePath } from "@/data/quotePage";
+import { quoteStatusWords } from "@/data/opportunityPage";
+import { WorkspaceContext } from "@/components/workspace/workspaceContext";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { actorName, formatDateTime } from "./format";
 import { toast } from "sonner";
@@ -9,14 +13,15 @@ import { cleanPeoName, findPeo, listedPeos, PEO_NAME_MAX, peoFit, type PeoRecord
 import type { ChamberData } from "@/data/chamberTypes";
 import { localToday, staleProfileWarning } from "@/data/peoProfiles";
 import EligibilityChecks from "@/components/peo/EligibilityChecks";
+import { DeclineReason } from "@/components/quotes/DeclineReason";
 import {
-  canRecordSend, describeQuote, describeQuoteRequestEvent, formatDay, isChangeLogEvent, isQuoteNoteKind, isQuoteRequestStatus, olderVersionNote,
-  QUOTE_NOTE_KIND_LABELS, QUOTE_NOTE_KINDS, QUOTE_NOTE_MAX, QUOTE_REQUEST_LABELS, quoteNoteKindLabel, quoteReplyDomain, replyAddress,
+  canRecordSend, describeQuote, describeQuoteRequestEvent, formatDay, isChangeLogEvent, isOpenQuoteRequest, isQuoteNoteKind, isQuoteRequestStatus, olderVersionNote, quotedOnOlderNote,
+  DECLINE_REASON_LABELS, DECLINE_REASONS, DECLINE_WORDS_MAX, QUOTE_NOTE_KIND_LABELS, QUOTE_NOTE_KINDS, QUOTE_NOTE_MAX, QUOTE_REQUEST_LABELS, quoteNoteKindLabel, quoteReplyDomain, replyAddress,
   type QuoteNoteKind,
 } from "@/data/quoteRequests";
 import {
-  addQuoteRequestNote, correctQuoteRequestNote, recordQuoteSend, reissueQuoteRequestAddress, updateQuoteRequest,
-  type QuoteAnswer, type QuoteRequestAddressRow, type QuoteRequestEventRow, type QuoteRequestMessageRow, type QuoteRequestNoteRow, type QuoteRequestRow,
+  addQuoteRequestNote, correctQuoteRequestNote, recordQuoteSend, reissueQuoteRequestAddress, setQuoteRequestStatus, updateQuoteRequest,
+  type OpenQuoteStatus, type QuoteAnswer, type QuoteRequestAddressRow, type QuoteRequestEventRow, type QuoteRequestMessageRow, type QuoteRequestNoteRow, type QuoteRequestRow,
   type QuoteRequestThreadReadRow,
 } from "@/lib/advisorApi";
 
@@ -42,7 +47,8 @@ interface QuoteRequestsPanelProps {
   /** The PEOs the database holds, alphabetically, with their profiles in use (usePeoCatalog); only listed ones are offered. */
   catalog: readonly PeoRecord[];
   /** Opens Ask the prospect with an underwriter's question in it, for the advisor to edit and send as their own. */
-  onAskProspect: (question: string) => void;
+  /** Opens Ask the prospect. With `aboutQuestionOf`, the request is about that quote request's open question (N-1.3). */
+  onAskProspect: (question: string, aboutQuestionOf?: number) => void;
   onChanged: () => void;
 }
 
@@ -55,21 +61,36 @@ const ANSWERS: { value: QuoteAnswer["status"]; label: string }[] = [
 ];
 
 /** Records what one PEO answered. A quote has dates and a fee; a decline or a closure has only a note. */
-const AnswerForm = ({ request, onSaved, onCancel }: { request: QuoteRequestRow; onSaved: (status: QuoteAnswer["status"]) => void; onCancel: () => void }) => {
+export const AnswerForm = ({ request, only, onSaved, onCancel }: {
+  request: QuoteRequestRow;
+  /** Offers this one answer and no choice (the quote's page records a decline with it; a quote has its own form, 7.8). */
+  only?: QuoteAnswer["status"];
+  onSaved: (status: QuoteAnswer["status"]) => void;
+  onCancel: () => void;
+}) => {
   const id = `answer-${request.id}`;
-  const [status, setStatusValue] = useState<QuoteAnswer["status"]>(request.status === "declined" ? "declined" : "quoted");
+  const [status, setStatusValue] = useState<QuoteAnswer["status"]>(only ?? (request.status === "declined" ? "declined" : "quoted"));
   const [fee, setFee] = useState(request.admin_fee_pepm === null ? "" : String(request.admin_fee_pepm));
   const [receivedOn, setReceivedOn] = useState(request.quote_received_on ?? "");
   const [expiresOn, setExpiresOn] = useState(request.quote_expires_on ?? "");
   const [startOn, setStartOn] = useState(request.proposed_start_on ?? "");
   const [note, setNote] = useState(request.note ?? "");
+  const [declineReason, setDeclineReason] = useState(request.decline_reason ?? "");
+  const [declineWords, setDeclineWords] = useState(request.decline_words ?? "");
   const [saving, setSaving] = useState(false);
+  const [missingReason, setMissingReason] = useState(false);
   const failure = useSaveFailure("The answer wasn't saved. Check your connection and try again. What you typed is still here.");
   const offlineSave = useOfflineSave();
   const answerButton = useRef<HTMLButtonElement>(null);
   const quoted = status === "quoted";
+  const declined = status === "declined";
 
   const save = async () => {
+    if (declined && !declineReason) {
+      setMissingReason(true);
+      return;
+    }
+    setMissingReason(false);
     setSaving(true);
     failure.clear();
     try {
@@ -80,6 +101,7 @@ const AnswerForm = ({ request, onSaved, onCancel }: { request: QuoteRequestRow; 
         startOn: quoted ? startOn || null : null,
         adminFeePepm: quoted && fee.trim() !== "" ? Number(fee) : null,
         note: note.trim() || null,
+        ...(declined ? { declineReason: declineReason || null, declineWords: declineWords.trim() || null } : {}),
       });
       toast.success(`Recorded ${request.peo_name}'s answer.`);
       onSaved(status);
@@ -92,12 +114,16 @@ const AnswerForm = ({ request, onSaved, onCancel }: { request: QuoteRequestRow; 
 
   return (
     <div className="space-y-2 pt-2">
-      <label htmlFor={`${id}-status`} className="block text-xs text-muted-foreground">Answer</label>
-      <select id={`${id}-status`} value={status} onChange={(e) => setStatusValue(e.target.value as QuoteAnswer["status"])} className={inputClass}>
-        {ANSWERS.map((a) => (
-          <option key={a.value} value={a.value}>{a.label}</option>
-        ))}
-      </select>
+      {only === undefined && (
+        <>
+          <label htmlFor={`${id}-status`} className="block text-xs text-muted-foreground">Answer</label>
+          <select id={`${id}-status`} value={status} onChange={(e) => setStatusValue(e.target.value as QuoteAnswer["status"])} className={inputClass}>
+            {ANSWERS.map((a) => (
+              <option key={a.value} value={a.value}>{a.label}</option>
+            ))}
+          </select>
+        </>
+      )}
       {quoted && (
         <>
           <label htmlFor={`${id}-fee`} className="block text-xs text-muted-foreground">Admin fee per employee per month ($)</label>
@@ -108,6 +134,20 @@ const AnswerForm = ({ request, onSaved, onCancel }: { request: QuoteRequestRow; 
           <input id={`${id}-expires`} type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} className={inputClass} />
           <label htmlFor={`${id}-start`} className="block text-xs text-muted-foreground">Proposed start</label>
           <input id={`${id}-start`} type="date" value={startOn} onChange={(e) => setStartOn(e.target.value)} className={inputClass} />
+        </>
+      )}
+      {declined && (
+        <>
+          <label htmlFor={`${id}-why`} className="block text-xs text-muted-foreground">Why they declined</label>
+          <select id={`${id}-why`} value={declineReason} onChange={(e) => setDeclineReason(e.target.value)} className={inputClass}>
+            <option value="">Choose a reason</option>
+            {DECLINE_REASONS.map((r) => (
+              <option key={r} value={r}>{DECLINE_REASON_LABELS[r]}</option>
+            ))}
+          </select>
+          <label htmlFor={`${id}-words`} className="block text-xs text-muted-foreground">What the PEO said</label>
+          <textarea id={`${id}-words`} value={declineWords} onChange={(e) => setDeclineWords(e.target.value)} maxLength={DECLINE_WORDS_MAX} rows={2} className={inputClass} />
+          {missingReason && <p role="alert" className="text-xs text-destructive">Choose why the PEO declined.</p>}
         </>
       )}
       <label htmlFor={`${id}-note`} className="block text-xs text-muted-foreground">Note</label>
@@ -124,11 +164,48 @@ const AnswerForm = ({ request, onSaved, onCancel }: { request: QuoteRequestRow; 
   );
 };
 
+const MARKS: { value: OpenQuoteStatus; label: string; words: string }[] = [
+  { value: "acknowledged", label: "Acknowledged", words: "acknowledged" },
+  { value: "question_open", label: "Question open", words: "question open" },
+  { value: "sent", label: "Back to Sent", words: "back to Sent" },
+];
+
+/** What a PEO has said short of a quote or a decline (CRM-Q3.1): one click records Acknowledged, Question open, or back to Sent. */
+export const OpenStatusButtons = ({ request, onChanged }: { request: QuoteRequestRow; onChanged: () => void }) => {
+  const [saving, setSaving] = useState(false);
+  const offlineSave = useOfflineSave();
+  // A support session reads the firm's data and changes none of it (ADR 0024).
+  const isSupport = useContext(WorkspaceContext)?.isSupport ?? false;
+  const failure = useSaveFailure("The status wasn't recorded. Check your connection and try again.");
+  const mark = async (status: OpenQuoteStatus) => {
+    setSaving(true);
+    failure.clear();
+    try {
+      await setQuoteRequestStatus(request.id, status);
+      onChanged();
+    } catch (err) {
+      failure.failed(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (isSupport) return null;
+  return (
+    <>
+      {MARKS.filter((m) => m.value !== request.status).map((m) => (
+        <button key={m.value} onClick={offlineSave.guard(() => mark(m.value))} {...offlineSave.buttonProps} disabled={saving} aria-label={`Mark ${request.peo_name} ${m.words}`} className="text-xs text-primary underline">{m.label}</button>
+      ))}
+      {offlineSave.reason}
+      <SaveFailed message={failure.message} className="text-xs w-full" />
+    </>
+  );
+};
+
 /**
  * The address to put in CC when emailing a PEO from one's own mail, so the message and the PEO's replies reach
  * this quote request. An advisor can revoke it and issue a new one, after which the old one stops working.
  */
-const ReplyAddress = ({ request, address, onChanged }: { request: QuoteRequestRow; address: string; onChanged: () => void }) => {
+export const ReplyAddress = ({ request, address, onChanged }: { request: QuoteRequestRow; address: string; onChanged: () => void }) => {
   const id = `reply-address-${request.id}`;
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -292,6 +369,7 @@ const QuoteRequestsPanel = ({ sessionId, prospectUserId, status, requests, event
         {requests.map((r) => {
           const quote = r.status === "quoted" ? describeQuote(r) : "";
           const older = olderVersionNote(r, currentVersion);
+          const quotedOn = quotedOnOlderNote(r);
           // The same checks the prospect saw on PEO Match, for a PEO the catalog holds.
           const listed = findPeo(catalog, r.peo_name);
           // A stale profile is still read, with when it was last checked (src/data/peoProfiles.ts).
@@ -307,7 +385,7 @@ const QuoteRequestsPanel = ({ sessionId, prospectUserId, status, requests, event
                     <span className="text-xs px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground font-semibold whitespace-nowrap">New PEO mail</span>
                   )}
                   <span className="text-xs px-2 py-0.5 rounded-full bg-muted">
-                    {isQuoteRequestStatus(r.status) ? QUOTE_REQUEST_LABELS[r.status] : r.status}
+                    {isQuoteRequestStatus(r.status) ? (r.status === "acknowledged" || r.status === "question_open" ? quoteStatusWords(r.status, QUOTE_REQUEST_LABELS[r.status], r.sent_on, localToday()) : QUOTE_REQUEST_LABELS[r.status]) : r.status}
                   </span>
                 </span>
               </div>
@@ -327,8 +405,11 @@ const QuoteRequestsPanel = ({ sessionId, prospectUserId, status, requests, event
                 </p>
               )}
               {quote && <p className="text-sm">{quote}</p>}
+              <DeclineReason request={r} />
+              {quotedOn && <p className="text-xs text-muted-foreground">{quotedOn}</p>}
               {local && replyDomain && <ReplyAddress request={r} address={replyAddress(local, replyDomain)} onChanged={onChanged} />}
               {r.note && <p className="text-xs text-muted-foreground italic">{r.note}</p>}
+              <Link to={quotePath(r.id)} className="inline-block text-xs text-primary underline underline-offset-2 py-1">{`Open ${r.peo_name}'s quote page`}</Link>
               {answering === r.id ? (
                 <AnswerForm
                   request={r}
@@ -351,6 +432,11 @@ const QuoteRequestsPanel = ({ sessionId, prospectUserId, status, requests, event
                 <div className="flex gap-3">
                   {r.status !== "closed" && (
                     <button onClick={() => setAnswering(r.id)} className="text-xs text-primary underline">Record answer</button>
+                  )}
+                  {isOpenQuoteRequest(r.status) && <OpenStatusButtons request={r} onChanged={onChanged} />}
+                  {r.status === "question_open" && (
+                    // Never filled with the PEO's own words: the agent writes what the employer reads (N-1.3, D-751).
+                    <button onClick={() => onAskProspect("", r.id)} className="text-xs text-primary underline">Ask the prospect about this question</button>
                   )}
                   <button onClick={() => setNoting(r.id)} className="text-xs text-primary underline">Add a note</button>
                 </div>

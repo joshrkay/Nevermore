@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { ownerChoices } from "@/components/accounts/ownerChoices";
 import { CheckField } from "@/components/accounts/CheckField";
 import { Input } from "@/components/ui/input";
 import { Field, FormActions, SaveConflict, SaveRefused, SelectInput, useWorkspaceForm, WorkspaceForm } from "@/components/workspace/form";
@@ -9,8 +10,8 @@ import { contactEditSchemaFor, editOf, formOfContact, formOfEditable, yesNo, typ
 import { formatDay, NOT_GIVEN } from "@/data/accountPage";
 import { listAccountOwners } from "@/lib/accountCreateApi";
 import { listFirmMembers } from "@/lib/accountsApi";
-import { ContactError } from "@/lib/contactApi";
 import { updateContact, type ContactFields, type ContactDetails as Details } from "@/lib/contactPageApi";
+import { Refusal } from "@/lib/refusal";
 
 // The contact's own fields, down one side of its page (story CRM-C1.1, screen 18): shown as they are, and edited in place (CRM-S4.1) from the version the person
 // started from. Edit is offered only when the database says the person may change the contact (`canChange`, the level rule on the contact's own owner, D-209), and
@@ -88,7 +89,7 @@ export function ContactDetailsPanel({ firmId, contact, canChange, onSaved }: {
         if (!("contact" in answer)) throw new SaveConflict({ conflict: true, currentVersion: answer.currentVersion, current: formOfEditable(answer.current), changed: answer.changed });
         return { contact: answer.contact, previousMain: answer.previousMain };
       } catch (e) {
-        if (e instanceof ContactError && (e.kind === "invalid" || e.kind === "notAllowed" || e.kind === "readOnly" || e.kind === "notFound")) {
+        if (e instanceof Refusal && (e.kind === "invalid" || e.kind === "notAllowed" || e.kind === "readOnly" || e.kind === "notFound")) {
           // Only a refusal about the owner chosen belongs under Owner; the refusal to replace the main contact is the form's own.
           const field = /the owner\b|give a contact only/i.test(e.message) ? "owner_id" : e.message.startsWith("Enter an email") ? "email" : undefined;
           throw new SaveRefused(e.message, field);
@@ -118,10 +119,8 @@ export function ContactDetailsPanel({ firmId, contact, canChange, onSaved }: {
   };
 
   // The owner choice: the contact's present owner first (even one the person could not choose, so nothing changes by leaving it), then the people the database lets them give it to.
-  const owners = useMemo(() => {
-    const present = contact.owner ? [{ value: contact.owner.id, label: contact.owner.name }] : [];
-    return [...present, ...(choosable.data ?? []).filter((m) => m.value !== contact.owner?.id)];
-  }, [contact.owner, choosable.data]);
+  const ownerNow = api.form.watch("owner_id") as string;
+  const owners = useMemo(() => ownerChoices(contact.owner, choosable.data ?? [], people.data ?? [], ownerNow), [contact.owner, choosable.data, people.data, ownerNow]);
   const ticked = api.form.watch("is_main") === true;
 
   return (

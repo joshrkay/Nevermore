@@ -1,7 +1,9 @@
+import { lineOf } from "@/data/lines";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, BellRing, MailWarning } from "lucide-react";
+import { ACCOUNTS_TABLE } from "@/components/accounts/accountsTable";
 import AuditTrail from "@/components/advisor/AuditTrail";
 import DocumentsPanel from "@/components/advisor/DocumentsPanel";
 import FieldReviewPanel from "@/components/advisor/FieldReviewPanel";
@@ -10,6 +12,7 @@ import ManuscriptPanel from "@/components/advisor/ManuscriptPanel";
 import NeedsActionPanel from "@/components/advisor/NeedsActionPanel";
 import NotesPanel from "@/components/advisor/NotesPanel";
 import PeoNeedsPanel from "@/components/advisor/PeoNeedsPanel";
+import PacketRecipientsPanel from "@/components/advisor/PacketRecipientsPanel";
 import PeoThreadPanel from "@/components/advisor/PeoThreadPanel";
 import QuoteRequestsPanel from "@/components/advisor/QuoteRequestsPanel";
 import CensusDownload from "@/components/CensusDownload";
@@ -63,8 +66,10 @@ function useSubmissionAccount(submissionId: string, attempt: number): { id: stri
   return read?.key === key ? read.account : null;
 }
 
-const AdvisorSubmissionPage = () => {
-  const { id = "" } = useParams();
+/** `submissionId` and `embedded` are for New quote's step 3, which draws this page for an opportunity's intake (CRM-Q2.4, D-1770); the route gives neither. */
+const AdvisorSubmissionPage = ({ submissionId, embedded = false }: { submissionId?: string; embedded?: boolean } = {}) => {
+  const params = useParams();
+  const id = submissionId ?? params.id ?? "";
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   // The submission whose opening has been SENT to the database (not only answered), so neither a reload after a change nor "Try again" on
@@ -120,9 +125,11 @@ const AdvisorSubmissionPage = () => {
   return (
     <div className="bg-background">
       <main className="container mx-auto px-6 py-8">
-        <Link to="/advisor" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4">
-          <ArrowLeft className="w-4 h-4" /> All submissions
-        </Link>
+        {!embedded && (
+          <Link to="/advisor" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4">
+            <ArrowLeft className="w-4 h-4" /> All submissions
+          </Link>
+        )}
 
         {load.kind === "loading" && <SubmissionLoading slow={slowLoad.slow} onTryAgain={slowLoad.tryAgain} />}
 
@@ -193,7 +200,8 @@ const Detail = ({
 }) => {
   // The PEOs and their profiles in use, from the database: the quote requests' fit checks, the packet's checks and
   // the census layouts read them.
-  const peoCatalog = usePeoCatalog();
+  // Those of the intake's own line (ADR 0029): PEOs for a PEO intake, carriers for a workers' comp intake.
+  const peoCatalog = usePeoCatalog(true, lineOf(detail.line));
   // A thread marked read clears the mark on the queue; the menu's Inbox count follows at once, not at its next refresh (story CRM-S1.1c).
   const queryClient = useQueryClient();
   const refreshMenuCounts = useCallback(() => void queryClient.invalidateQueries({ queryKey: [...MENU_COUNTS_KEY] }), [queryClient]);
@@ -201,14 +209,21 @@ const Detail = ({
   // A change to a quote request or to the status (a send recorded, a quote received or declined, Won or Lost closing the rest) moves the
   // Quotes count, so the menu is told at once too, not at its next refresh.
   const quotesChanged = useCallback(() => { reload(); refreshMenuCounts(); }, [reload, refreshMenuCounts]);
+  // Won or Lost made here is the opportunity's (D-470): what holds its outcome elsewhere in the app is asked again for the firm: the accounts table (status, renewals),
+  // the opportunity's own page and the submission read its Quotes panel uses.
+  const outcomeChanged = useCallback((firmId: string) => {
+    void queryClient.invalidateQueries({ queryKey: ["table", firmId, ACCOUNTS_TABLE.id] });
+    void queryClient.invalidateQueries({ queryKey: ["opportunity", firmId] });
+    void queryClient.invalidateQueries({ queryKey: ["opportunity-needs", firmId] });
+  }, [queryClient]);
   // An underwriter's question the advisor chose to ask the prospect: it opens Ask the prospect with the text in it,
   // as a fresh draft each time, for the advisor to edit and send as their own request.
   // What a PEO still needs comes the same way, with the answers the request names. Once a request is sent the
   // draft is spent: the next one starts afresh, from the fields marked Needs follow-up. `n` only ever grows, so each
   // draft, and each send, starts the panel anew.
-  const [askDraft, setAskDraft] = useState<{ message?: string; fields?: FieldKey[]; questions?: ExtraQuestionRef[]; n: number }>({ n: 0 });
-  const askProspect = (message: string, fields?: FieldKey[], questions?: ExtraQuestionRef[]) => {
-    setAskDraft((current) => ({ message, fields, questions, n: current.n + 1 }));
+  const [askDraft, setAskDraft] = useState<{ message?: string; fields?: FieldKey[]; questions?: ExtraQuestionRef[]; aboutQuestionOf?: number; n: number }>({ n: 0 });
+  const askProspect = (message: string, fields?: FieldKey[], questions?: ExtraQuestionRef[], aboutQuestionOf?: number) => {
+    setAskDraft((current) => ({ message, fields, questions, aboutQuestionOf, n: current.n + 1 }));
     window.requestAnimationFrame?.(() => document.getElementById("information-request-message")?.focus());
   };
   const requestSent = () => {
@@ -245,7 +260,7 @@ const Detail = ({
         <p className="text-sm text-muted-foreground font-mono">{detail.fileId ?? "File ID assigned when the prospect certifies"}</p>
         <p className="text-sm text-muted-foreground mt-1">
           {detail.certified && sub
-            ? `Certified by ${sub.signer_name}${sub.signer_title ? `, ${sub.signer_title}` : ""} · ${formatDateTime(sub.certified_at ?? sub.signed_at)}${sub.peo ? ` · Prepared for ${sub.peo}` : ""}`
+            ? `Certified by ${sub.signer_name}${sub.signer_title ? `, ${sub.signer_title}` : ""} · ${formatDateTime(sub.certified_at ?? sub.signed_at)}${detail.currentVersion !== null ? ` · version ${detail.currentVersion}` : ""}${sub.peo ? ` · Prepared for ${sub.peo}` : ""}`
             : sub?.signer_name
               ? `Certification withdrawn: the prospect changed their answers after signing. Showing their current answers${detail.signed ? "; what changed is listed below" : ""}.`
               : "Not certified yet. Showing the prospect's answers so far."}
@@ -264,6 +279,7 @@ const Detail = ({
         <div className="space-y-6 min-w-0">
           {detail.signed && <ChangedSinceSigning detail={detail} signed={detail.signed} />}
           <PeoNeedsPanel
+            line={lineOf(detail.line)}
             certified={certifiedVersion}
             catalog={peoCatalog.peos}
             catalogStatus={peoCatalog.status}
@@ -279,6 +295,7 @@ const Detail = ({
             stage={detail.pipelineStatus}
             onSendRecorded={quotesChanged}
             companyName={certifiedVersion?.intake.data.company_name ?? "Company not provided"}
+            mail={detail.quoteRequestMessages}
           />
           <PeoThreadPanel
             prospectUserId={detail.userId}
@@ -288,6 +305,8 @@ const Detail = ({
             notes={detail.quoteRequestNotes}
             events={detail.quoteRequestEvents}
             reads={detail.quoteRequestThreadReads}
+            informationRequests={detail.informationRequests}
+            pipelineStatus={detail.pipelineStatus}
             onOpened={threadOpened}
           />
           <FieldReviewPanel
@@ -315,6 +334,8 @@ const Detail = ({
             needsAction={detail.needsAction}
             onChanged={reload}
           />
+          {/* M-1.1: which PEOs the employer authorized; another is asked for through Ask the prospect, naming no answers (D-608). */}
+          <PacketRecipientsPanel sessionId={detail.id} onAsk={(message) => askProspect(message, [])} />
           <InformationRequestPanel
             // A sent request starts the next one afresh, from the fields marked Needs follow-up; until then the
             // panel follows the marks as they change.
@@ -322,6 +343,7 @@ const Detail = ({
             initialMessage={askDraft.message}
             initialFields={askDraft.fields}
             initialQuestions={askDraft.questions}
+            aboutQuestionOf={askDraft.aboutQuestionOf}
             sessionId={detail.id}
             prospectUserId={detail.userId}
             status={detail.pipelineStatus}
@@ -344,7 +366,7 @@ const Detail = ({
             threadReads={detail.quoteRequestThreadReads}
             data={detail.data}
             catalog={peoCatalog.peos}
-            onAskProspect={(message) => askProspect(message)}
+            onAskProspect={(message, aboutQuestionOf) => askProspect(message, undefined, undefined, aboutQuestionOf)}
             onChanged={quotesChanged}
           />
           <StatusPanel
@@ -356,7 +378,10 @@ const Detail = ({
             certifiedOnce={!!detail.submission?.signer_name}
             history={detail.history}
             quoteRequests={detail.quoteRequests}
+            mail={detail.quoteRequestMessages}
+            companyName={detail.data.company_name ?? "this employer"}
             onChanged={quotesChanged}
+            onOutcomeChanged={outcomeChanged}
           />
           <ManuscriptPanel detail={detail} catalog={peoCatalog.peos} catalogStatus={peoCatalog.status} onRetryCatalog={peoCatalog.retry} onChanged={reload} announceCatalog={!needsShowsCatalog} />
           <DocumentsPanel documents={detail.documents} events={detail.documentEvents} prospectUserId={detail.userId} />

@@ -1,22 +1,29 @@
 import { Link } from "react-router-dom";
+import { quotePath } from "@/data/quotePage";
 import type { ActivityRow, ContactRow, OpportunityRow, QuoteRow } from "@/lib/accountPageApi";
 import { contactName, formatDay, formatWhen, KIND_LABELS, NOT_GIVEN, quoteStatusLabel, STAGE_LABELS } from "@/data/accountPage";
 import { ActivityActions, ActivityWhat, ContactActions } from "./ActivityEntry";
 import { Pill, type Column } from "./accountLists";
 
 // What each of an account's lists shows and where each name goes (story CRM-A2.1b), drawn once for the Overview's first five and for each tab's whole list.
-// Every name opens its record (D-187): an opportunity and a quote open their submission's page until the opportunity has a page of its own; a contact's name
-// opens the contact's page (CRM-C1.1, `/contacts/:id`).
+// Every name opens its record: an opportunity's name opens its own page (CRM-O1.1b, `/opportunities/:id`, D-430, which replaces D-187); a quote's PEO opens its
+// submission's page until the quote has a page of its own (Epic 5); a contact's name opens the contact's page (CRM-C1.1, `/contacts/:id`).
 
-export const submissionPath = (submissionId: string) => `/advisor/submissions/${submissionId}`;
+export const submissionPath = (submissionId: string) => `/advisor/submissions/${encodeURIComponent(submissionId)}`;
+
+/** An account's own page. */
+export const accountPath = (accountId: string) => `/accounts/${encodeURIComponent(accountId)}`;
+
+/** An opportunity's own page (CRM-O1.1b). */
+export const opportunityPath = (opportunityId: string) => `/opportunities/${encodeURIComponent(opportunityId)}`;
 
 /** A contact's own page (CRM-C1.1). */
 export const contactPath = (contactId: string) => `/contacts/${encodeURIComponent(contactId)}`;
 
-export const TAB_IDS = ["overview", "contacts", "opportunities", "quotes", "activity", "files"] as const;
+export const TAB_IDS = ["overview", "contacts", "opportunities", "quotes", "renewals", "activity", "files"] as const;
 export type TabId = (typeof TAB_IDS)[number];
 export const TAB_LABELS: Record<TabId, string> = {
-  overview: "Overview", contacts: "Contacts", opportunities: "Opportunities", quotes: "Quotes", activity: "Activity", files: "Files",
+  overview: "Overview", contacts: "Contacts", opportunities: "Opportunities", quotes: "Quotes", renewals: "Renewals", activity: "Activity", files: "Files",
 };
 export const tabAddress = (tab: TabId) => (tab === "overview" ? "?" : `?tab=${tab}`);
 
@@ -42,8 +49,7 @@ export const contactColumns: Column<ContactRow>[] = [
 export const opportunityColumns: Column<OpportunityRow>[] = [
   {
     header: "Opportunity",
-    // The opportunity's own page is Epic 4's (D-187): its submission's page opens until then, and a name with none is plain text.
-    cell: (o) => (o.submissionId ? <Link to={submissionPath(o.submissionId)} className={linkClass}>{o.name}</Link> : <span className="font-medium">{o.name}</span>),
+    cell: (o) => <Link to={opportunityPath(o.id)} className={linkClass}>{o.name}</Link>,
   },
   { header: "Stage", cell: (o) => <Pill>{STAGE_LABELS[o.stage]}</Pill> },
   { header: "Target start", cell: (o) => (o.targetStart ? formatDay(o.targetStart) : muted(NOT_GIVEN)), className: "whitespace-nowrap" },
@@ -51,7 +57,7 @@ export const opportunityColumns: Column<OpportunityRow>[] = [
 
 const notYet = muted("Not yet");
 export const quoteColumns: Column<QuoteRow>[] = [
-  { header: "PEO", cell: (q) => <Link to={submissionPath(q.submissionId)} className={linkClass}>{q.peoName}</Link> },
+  { header: "PEO", cell: (q) => <Link to={quotePath(q.id)} className={linkClass}>{q.peoName}</Link> },
   { header: "Opportunity", cell: (q) => q.opportunityName },
   { header: "Status", cell: (q) => <Pill>{quoteStatusLabel(q.status)}</Pill> },
   { header: "Sent", cell: (q) => (q.sentOn ? formatDay(q.sentOn) : notYet), className: "whitespace-nowrap" },
@@ -69,8 +75,8 @@ export const activityColumns: Column<ActivityRow>[] = [
 
 
 /**
- * What a list with nothing in it says, in the story's words. An action that does not exist yet (New opportunity and New quote are later) is left out and its words
- * kept. "Add a contact" (CRM-A2.2) is drawn beside "No contacts yet." by `ContactsEmpty`, where a contact can be added.
+ * What a list with nothing in it says, in the story's words. "Add a contact" (CRM-A2.2) is drawn beside "No contacts yet." by `ContactsEmpty`, and "New opportunity or
+ * Start a quote" (#242) beside "No opportunities yet." by `OpportunitiesEmpty`, where each can be done.
  */
 export const EMPTY_WORDS = {
   contacts: "No contacts yet.",

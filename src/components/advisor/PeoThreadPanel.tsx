@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BellRing, Loader2, Paperclip } from "lucide-react";
 import { toast } from "sonner";
 import { actorName, formatDateTime } from "./format";
@@ -9,10 +9,11 @@ import {
 } from "@/data/mailThread";
 import {
   mailAttachmentUrl, moveMessageOffThread, openQuoteRequestThread, recordActivity,
-  type QuoteRequestEventRow, type QuoteRequestMailAttachmentRow, type QuoteRequestMessageRow, type QuoteRequestNoteRow, type QuoteRequestRow,
+  type InformationRequestRow, type QuoteRequestEventRow, type QuoteRequestMailAttachmentRow, type QuoteRequestMessageRow, type QuoteRequestNoteRow, type QuoteRequestRow,
   type QuoteRequestThreadReadRow,
 } from "@/lib/advisorApi";
 import { failureWords, DID_NOT_GO_THROUGH } from "@/components/workspace/form";
+import { ReplySuggestion } from "./ReplySuggestion";
 
 interface PeoThreadPanelProps {
   prospectUserId: string;
@@ -24,6 +25,13 @@ interface PeoThreadPanelProps {
   reads: readonly QuoteRequestThreadReadRow[];
   /** After a thread is marked opened, so the page can reload the marks the rest of the console shows. */
   onOpened?: () => void;
+  /** A quote's own page (CRM-Q3.2): the one quote request this panel is about. Its thread is open at once (and marked read), with no chooser. */
+  ofRequest?: number;
+  /** Under the thread: what a quote's page says of the wait (CRM-Q3.2). */
+  footer?: React.ReactNode;
+  /** The submission's information requests and where its pipeline stands: what the employer was asked about a PEO's open question, and whether it still waits (N-1.3). */
+  informationRequests?: readonly InformationRequestRow[];
+  pipelineStatus?: string;
 }
 
 const badge = "text-xs px-2 py-0.5 rounded-full whitespace-nowrap";
@@ -53,6 +61,8 @@ const MessageEntry = ({ entry, showPeo, onMoved }: { entry: Extract<TimelineEntr
   };
   const { visible, quoted } = splitQuotedText(m.body_text ?? "");
   const byHand = m.direction === "sent_by_hand";
+  // Sent by the product through the advisor's own mailbox (M-2.1): it shows whether it went; no delivery or bounce is reported for it (ADR 0005).
+  const sentByUs = m.direction === "sent";
 
   const open = async (a: ThreadAttachment) => {
     setOpening(a.id);
@@ -71,15 +81,21 @@ const MessageEntry = ({ entry, showPeo, onMoved }: { entry: Extract<TimelineEntr
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         {showPeo && <span className={`${badge} bg-foreground text-background font-semibold`}>{entry.peo}</span>}
-        <span className={`${badge} font-semibold ${byHand ? "bg-secondary/15 text-secondary" : m.is_automatic ? "bg-muted text-muted-foreground" : "bg-success/15 text-success"}`}>
-          {byHand ? "Sent by hand" : m.is_automatic ? "Automatic reply" : "Received"}
+        <span className={`${badge} font-semibold ${byHand || sentByUs ? "bg-secondary/15 text-secondary" : m.is_automatic ? "bg-muted text-muted-foreground" : "bg-success/15 text-success"}`}>
+          {sentByUs ? "Sent from the advisor's mailbox" : byHand ? "Sent by hand" : m.is_automatic ? "Automatic reply" : "Received"}
         </span>
+        {sentByUs && (
+          <span className={`${badge} font-semibold ${m.status === "failed" ? "bg-destructive/15 text-destructive" : "bg-muted"}`}>
+            {m.status === "failed" ? "Not sent" : m.status === "queued" ? "Queued" : "Sent"}
+          </span>
+        )}
         <span className="font-medium text-sm">{m.from_name ?? m.from_address}</span>
         {m.from_name && <span className="font-mono text-xs text-muted-foreground">{m.from_address}</span>}
         {m.new_sender && <span className={`${badge} bg-warning/15 text-warning font-semibold`}>New sender</span>}
         <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(entry.at)}</span>
       </div>
-      {byHand && m.to_addresses.length > 0 && <p className="text-xs text-muted-foreground">to {m.to_addresses.join(", ")}</p>}
+      {(byHand || sentByUs) && m.to_addresses.length > 0 && <p className="text-xs text-muted-foreground">to {m.to_addresses.join(", ")}</p>}
+      {sentByUs && m.status === "failed" && m.failure_reason && <p role="alert" className="text-xs text-destructive">{m.failure_reason}</p>}
       {m.subject && <p className="text-sm font-semibold">{m.subject}</p>}
       <p className="text-sm whitespace-pre-wrap break-words">{visible || "(no text)"}</p>
       {m.body_truncated && <p className="text-xs text-muted-foreground">This message was long, so only its first part is kept.</p>}
@@ -91,6 +107,7 @@ const MessageEntry = ({ entry, showPeo, onMoved }: { entry: Extract<TimelineEntr
           {showQuoted && <p className="text-xs text-muted-foreground whitespace-pre-wrap break-words border-l-2 border-border pl-2">{quoted}</p>}
         </div>
       )}
+      <ReplySuggestion message={m} onSettled={onMoved} />
       {attachments.length > 0 && downloadsOff && <DownloadsOffNotice />}
       {attachments.length > 0 && (
         <ul aria-label="Attachments" className="space-y-1.5">
@@ -111,7 +128,7 @@ const MessageEntry = ({ entry, showPeo, onMoved }: { entry: Extract<TimelineEntr
           })}
         </ul>
       )}
-      {moving === "closed" ? (
+      {sentByUs ? null : moving === "closed" ? (
         <button onClick={() => setMoving("asking")} className="text-xs text-muted-foreground underline py-2">Not for this quote request? Move it off this thread</button>
       ) : (
         <div className="border border-border rounded-md p-3 space-y-2 text-sm">
@@ -155,6 +172,16 @@ const Entry = ({ entry, showPeo, prospectUserId, corrected, onMoved }: { entry: 
       </div>
     );
   }
+  if (entry.kind === "download") {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {peo}
+        <span className={`${badge} bg-muted font-semibold`}>Download</span>
+        <span>{`Downloaded ${entry.file}, by the bundle link.`}</span>
+        <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(entry.at)}</span>
+      </div>
+    );
+  }
   const who = actorName(entry.by.id, entry.by.email, prospectUserId);
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -180,12 +207,10 @@ const Entry = ({ entry, showPeo, prospectUserId, corrected, onMoved }: { entry: 
  * timeline, newest first (story M-3.4). Choosing a thread opens it, which clears its "new PEO mail" mark for the
  * whole team, through the latest message this page showed. The prospect never sees any of it.
  */
-const PeoThreadPanel = ({ prospectUserId, requests, messages, attachments, notes, events, reads, onOpened }: PeoThreadPanelProps) => {
-  const [selected, setSelected] = useState<number | "all" | null>(null);
+const PeoThreadPanel = ({ prospectUserId, requests, messages, attachments, notes, events, reads, onOpened, ofRequest, footer, informationRequests = [], pipelineStatus }: PeoThreadPanelProps) => {
+  const [selected, setSelected] = useState<number | "all" | null>(ofRequest ?? null);
   // Threads opened since the page loaded, through the time shown: the mark clears at once, not on the next load.
   const [opened, setOpened] = useState<Record<number, string>>({});
-
-  if (requests.length === 0) return null;
 
   const effectiveReads = [
     ...reads.filter((r) => !(r.quote_request_id in opened)),
@@ -210,6 +235,17 @@ const PeoThreadPanel = ({ prospectUserId, requests, messages, attachments, notes
     }
   };
 
+  // A quote's own page shows its thread at once, so showing it is opening it: mail that arrives while it is on screen is marked read when the page next reads it.
+  const throughNow = ofRequest === undefined ? null : latestRecordedAt(ofRequest, messages);
+  const askedThrough = useRef<string | null>(null);
+  useEffect(() => {
+    if (ofRequest === undefined || throughNow === null || askedThrough.current === throughNow) return;
+    askedThrough.current = throughNow;
+    void choose(ofRequest);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- choose is rebuilt every render; what it reads is named here.
+  }, [ofRequest, throughNow]);
+  if (requests.length === 0) return null;
+
   const shown = selected === null ? [] : selected === "all" ? requests : requests.filter((r) => r.id === selected);
   const entries = buildTimeline({ requests: shown, messages, attachments, notes, events });
   const correctedNotes = new Set(events.filter((e) => e.note_id !== null).map((e) => e.note_id));
@@ -219,12 +255,12 @@ const PeoThreadPanel = ({ prospectUserId, requests, messages, attachments, notes
   return (
     <section aria-labelledby="peo-threads-heading" className="border border-border rounded-xl p-5 space-y-4">
       <div>
-        <h2 id="peo-threads-heading" className="font-display text-lg font-bold">PEO threads</h2>
+        <h2 id="peo-threads-heading" className="font-display text-lg font-bold">{ofRequest === undefined ? "PEO threads" : "Emails"}</h2>
         <p className="text-xs text-muted-foreground">
-          Mail sent to each quote request's reply address, with your notes, sends and status changes, newest first. The prospect never sees it.
+          {ofRequest === undefined ? "Mail sent to each quote request's reply address" : "Mail sent to this quote request's reply address"}, with your notes, sends and status changes, newest first. The prospect never sees it.
         </p>
       </div>
-      <div role="group" aria-label="Choose a thread" className="flex flex-wrap gap-2">
+      {ofRequest === undefined && <div role="group" aria-label="Choose a thread" className="flex flex-wrap gap-2">
         {requests.map((r) => (
           <button
             key={r.id}
@@ -250,7 +286,19 @@ const PeoThreadPanel = ({ prospectUserId, requests, messages, attachments, notes
             All PEOs
           </button>
         )}
-      </div>
+      </div>}
+
+      {shown.filter((r) => r.status === "question_open").map((r) => {
+        const askedId = events.filter((e) => e.quote_request_id === r.id && e.field === "asked_employer").sort((a, b) => b.id - a.id)[0]?.new_value;
+        const asked = informationRequests.find((i) => String(i.id) === askedId);
+        if (!asked) return null;
+        return (
+          <p key={r.id} role="status" className="text-sm rounded-md bg-muted px-3 py-2">
+            {`You asked the employer: \u201c${asked.message}\u201d `}
+            {pipelineStatus === "information_requested" ? "Waiting for their answer." : `The employer has answered. Write back to ${r.peo_name} to answer the question.`}
+          </p>
+        );
+      })}
 
       {selected === null ? (
         <p className="text-sm text-muted-foreground">Choose a PEO to read its thread.</p>
@@ -265,6 +313,7 @@ const PeoThreadPanel = ({ prospectUserId, requests, messages, attachments, notes
           ))}
         </ol>
       )}
+      {footer}
 
       {changeLog.length > 0 && (
         <details className="text-xs text-muted-foreground">

@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { classifyApiError } from "@/lib/advisorApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What the screens ask the database for joining a firm by organisation (story CRM-P1.4). The database decides every rule: only a current
 // owner of the firm lists or removes an organisation or decides a request; the match is on what the provider vouches for, never the
@@ -26,36 +26,23 @@ export interface JoinRequest {
   organisation: string;
 }
 
-export class JoinByOrganisationError extends Error {}
-
-type DbError = { code?: string; message?: string };
-
-function refusal(error: DbError, fallback: string): Error {
-  // A session the server no longer accepts is said in its own words.
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    // The database's own sentences for a value it will not list say what to do instead.
-    case "22023": return new JoinByOrganisationError(error.message || fallback);
-    case "23505": return new JoinByOrganisationError("That organisation is already listed.");
-    case "42501": return new JoinByOrganisationError("Only an owner of the firm can do that.");
-    case "PT403": return new JoinByOrganisationError("This firm can't do that.");
-    case "PT409": return new JoinByOrganisationError(error.message || fallback);
-    case "PT410": return new JoinByOrganisationError("Someone has already decided that request.");
-    default: return new JoinByOrganisationError(fallback);
-  }
-}
-
-/** A refused LOAD also carries `forbidden`, which the page reads to say there is nothing to retry. */
-function loadRefusal(error: DbError, fallback: string): Error {
-  const e = refusal(error, fallback);
-  return error.code === "42501" ? Object.assign(e, { forbidden: true }) : e;
-}
+// A refused load carries `forbidden` (42501), which the page reads to say there is nothing to retry.
+const refusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    fallback,
+    also: {
+      "23505": { kind: "invalid", words: () => "That organisation is already listed." },
+      "42501": { kind: "notAllowed", words: () => "Only an owner of the firm can do that." },
+      PT403: { kind: "notAllowed", words: () => "This firm can't do that." },
+      PT409: "invalid",
+      PT410: { kind: "expired", words: () => "Someone has already decided that request." },
+    },
+  });
 
 /** The organisations the firm lists, oldest first. Owners only. */
 export async function fetchOrganisations(firmId: string): Promise<ListedOrganisation[]> {
   const { data, error } = await supabase.rpc("firm_organisations", { p_firm_id: firmId });
-  if (error) throw loadRefusal(error, "Couldn't load the organisations.");
+  if (error) throw refusal(error, "Couldn't load the organisations.");
   return (data ?? []).map((o) => ({ id: o.id, provider: o.provider as OrganisationProvider, orgId: o.org_id, label: o.label, addedAt: o.added_at }));
 }
 
@@ -73,7 +60,7 @@ export async function removeOrganisation(id: string): Promise<void> {
 /** The people who asked to join, oldest first. Owners only. */
 export async function fetchJoinRequests(firmId: string): Promise<JoinRequest[]> {
   const { data, error } = await supabase.rpc("firm_join_requests", { p_firm_id: firmId });
-  if (error) throw loadRefusal(error, "Couldn't load the requests.");
+  if (error) throw refusal(error, "Couldn't load the requests.");
   return (data ?? []).map((r) => ({ id: r.request_id, email: r.email, askedAt: r.asked_at, provider: r.provider as OrganisationProvider, organisation: r.org_label }));
 }
 

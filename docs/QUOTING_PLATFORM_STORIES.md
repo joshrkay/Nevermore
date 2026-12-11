@@ -8,8 +8,9 @@
 | **Depends on** | `docs/research/2026-11-10-peo-quoting-platform.md` (the evidence), `docs/PRODUCTION_READINESS_PLAN.md` (what is built; its epics 0 and A to J, decisions D1 to D44), `docs/GO_TO_MARKET.md`, `docs/LEGAL_REVIEW.md` |
 
 Stories follow the readiness plan's rules: sizes are **S** (0.5 to 1.5 engineer-days) or **M** (2 to 4), never
-larger; owners are `FE`, `BE`, `FS`, `PM`, `DES`, `LEGAL`, `OPS`. Every story here is NOT STARTED unless it says
-what it builds on. The epics continue the readiness plan's letters from K (O is skipped, to avoid reading it as 0).
+larger; owners are `FE`, `BE`, `FS`, `PM`, `DES`, `LEGAL`, `OPS`. This file is the spec and does not track status: much of it is built, and what
+is built is recorded in `docs/BROKER_CRM_BUILD.md` (its slices and decision log) and `GLOSSARY.md`. A story's acceptance criteria say what done means, so
+read them against the code. The epics continue the readiness plan's letters from K (O is skipped, to avoid reading it as 0).
 
 Each schema or table change ships as its own migration first, with a SQL test, and keeps the browser and database
 rules equal through `src/data/schemaSync.test.ts`, as every existing story does. That is not repeated per story.
@@ -521,7 +522,7 @@ As a broker, I want proof of when I submitted an employer to a PEO.
 - AC: nobody can change or delete a registration, including admins.
 
 **Q-2.2 Warn about a second submission.** S · BE · needs Q-2.1, QP-D4
-- AC: before a send, if another firm has registered the same employer with the same PEO, the broker is told that one exists and when, and nothing about who; whether to block is a decision this story records, not assumes.
+- AC: before a send, if another firm has registered the same employer with the same PEO, the broker is told that one exists and when, and nothing about who; whether to block is a decision this story records, not assumes. Decided (D-604 in `docs/BROKER_CRM_BUILD.md`): it warns, and never blocks.
 
 **Q-3.1 An activity record per firm.** M · BE · needs P-1.1
 - AC: views of a submission, downloads, sends, shares and membership changes are recorded with who and when, without content; owners can read their firm's; kept for the period D4 sets for operational events unless counsel says longer.

@@ -310,12 +310,14 @@ describe("buildManuscript covers the whole intake", () => {
     const facts = Object.keys((INTAKE_SCHEMA.$defs as Record<string, { properties: object }>).censusRow.properties);
     const inTheCensusTable = ["first_name", "last_name", "dob", "age", "work_state", "job_title", "annual_salary", "compensation_type", "employment_type", "classification", "coverage_tier", "class_code"];
     const inTheDetailsTable = ["zip_code", "gender", "hire_date", "cobra", "home_state", "worksite", "remote", "travels"];
+    // K-2.3: each dependent is named in the Dependents table, under the dependent summary that counts them (their own
+    // facts are checked below).
+    const inTheDependentsTable = ["dependents"];
     const leftOut: Record<string, string> = {
       id: "an internal key, never shown",
-      dependents: "counted in the dependent summary; the packet names no dependent",
       assumed: "shown on the fact it qualifies, as 'Not provided' or '(est.)'",
     };
-    expect([...facts].sort()).toEqual([...inTheCensusTable, ...inTheDetailsTable, ...Object.keys(leftOut)].sort());
+    expect([...facts].sort()).toEqual([...inTheCensusTable, ...inTheDetailsTable, ...inTheDependentsTable, ...Object.keys(leftOut)].sort());
 
     const sarah = { ...DEMO_CHAMBER_DATA.census[0], gender: "F" as const, hire_date: "2019-04-01", cobra: false, home_state: "NV", worksite: "Harbor Street studio", remote: false, travels: true };
     const m = buildManuscript({ ...DEMO_CHAMBER_DATA, census: [sarah, DEMO_CHAMBER_DATA.census[3]] }, opts);
@@ -486,6 +488,21 @@ describe("buildManuscript covers the whole intake", () => {
     // An intake that never reached the questions (one certified before they existed) prints no table of blanks.
     const untouched = Object.fromEntries(Object.keys(DEMO_CHAMBER_DATA).filter((k) => k.startsWith("wcq_")).map((k) => [k, null]));
     expect(buildManuscript({ ...DEMO_CHAMBER_DATA, ...untouched }, opts).tables.map((t) => t.title)).not.toContain("ACORD 130 (2017/05): General Information");
+  });
+
+  // US-2.1c: the same rule one level down, for what a dependent holds. Each fact has its column in the Dependents table;
+  // a fact the schema gains fails here until it is printed, or left out with a reason.
+  it("prints every fact a dependent holds", () => {
+    const facts = Object.keys((INTAKE_SCHEMA.$defs as Record<string, { properties: object }>).dependent.properties);
+    const column: Record<string, string> = { first_name: "Dependent", last_name: "Dependent", relationship: "Relationship", dob: "Date of birth" };
+    expect([...facts].sort()).toEqual(Object.keys(column).sort());
+    const withChild = { ...DEMO_CHAMBER_DATA.census[0], dependents: [{ first_name: "Ada", last_name: "Byron", dob: "2015-12-10", relationship: "child" as const }] };
+    const table = buildManuscript({ ...DEMO_CHAMBER_DATA, census: [withChild] }, opts).tables.find((t) => t.title === "Dependents")!;
+    const cell = (fact: string) => table.rows[0][table.columns.indexOf(column[fact])];
+    expect(cell("first_name")).toContain("Ada");
+    expect(cell("last_name")).toContain("Byron");
+    expect(cell("relationship")).toBe("Child");
+    expect(cell("dob")).toBe("2015-12-10");
   });
 
   // K-2.3: PEOs that want dependents one by one get them. Dates of birth are masked like employees'.

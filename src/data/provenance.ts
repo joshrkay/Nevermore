@@ -31,7 +31,11 @@ export type FieldSource =
   | { kind: "transcript"; message_id: string; quote?: string; prompt_version?: number }
   // A value the prospect applied from an uploaded document (document-extract's candidates).
   | { kind: "document"; document_id: string; document_name?: string; location?: string }
-  | { kind: "prospect_edit" };
+  | { kind: "prospect_edit" }
+  // An answer a member of the firm entered in a broker-started intake (D-1710): typed on a tab, or typed or pasted to Lenore. member_id is the member (a user id); message_id and quote are
+  // set when it was told to Lenore, as a transcript source's are. It is never the employer's confirmed answer: certifying confirms it (the status), and the source stays so the broker's
+  // step can show what the employer changed. public.provenance_source_is_valid (20261123120000) keeps the same entries.
+  | { kind: "broker_entry"; member_id: string; message_id?: string; quote?: string };
 
 export interface FieldCandidate {
   value: unknown;
@@ -42,6 +46,8 @@ export interface FieldProvenance {
   status: FieldStatus;
   source: FieldSource;
   updated_at: string; // ISO timestamp
+  /** When the employer certified over a broker's entry, which confirmed it (set by the database, D-1710). */
+  employer_confirmed_at?: string;
   /** The competing values, present only while the field is conflicting. */
   candidates?: FieldCandidate[];
   /**
@@ -193,6 +199,12 @@ const sourceSchema: z.ZodType<FieldSource, z.ZodTypeDef, unknown> = z.union([
     location: z.string().optional(),
   }),
   z.object({ kind: z.literal("prospect_edit") }),
+  z.object({
+    kind: z.literal("broker_entry"),
+    member_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+    message_id: z.string().min(1).optional(),
+    quote: z.string().max(MAX_QUOTE_CHARS).optional(),
+  }),
 ]) as unknown as z.ZodType<FieldSource, z.ZodTypeDef, unknown>;
 
 const candidateSchema = z.object({ value: z.unknown(), source: sourceSchema });
@@ -202,6 +214,8 @@ const provenanceSchema = z.object({
   status: z.enum(FIELD_STATUSES),
   source: sourceSchema,
   updated_at: z.string(),
+  // Set by the database when the employer certified over a broker's entry (20261123120000): kept, so a save sends it back as it was.
+  employer_confirmed_at: z.string().optional(),
   candidates: z.array(candidateSchema).optional(),
   // Only notes, so a malformed one is dropped rather than losing the whole entry.
   also_heard: z
@@ -272,7 +286,9 @@ export function visibleAlsoHeard(entry: FieldProvenance, candidatesShown = true)
 
 // Which source stands when two disagree: the prospect's own answer, then a document they applied,
 // then the conversation. The value that loses is kept on the field as also_heard.
-const RANK: Record<FieldSource["kind"], number> = { prospect_edit: 3, document: 2, transcript: 1 };
+// A broker's entry ranks lowest (D-1710): nothing a broker entered counts as the employer's, so the employer's own word, a document they applied or their conversation with Lenore stands
+// over it, and a broker's value that disagrees with theirs is only noted.
+const RANK: Record<FieldSource["kind"], number> = { prospect_edit: 4, document: 3, transcript: 2, broker_entry: 1 };
 
 // The rank a field holds: its source's, or while it is conflicting, its highest candidate's.
 const fieldRank = (entry: FieldProvenance) =>
@@ -322,6 +338,8 @@ export interface ExtractionOptions {
    * marked unknown only while it has none, and never over the prospect's own edit or "Doesn't apply".
    */
   unknown?: FieldKey[];
+  /** AI proposals require user review; set by transcriptExtraction, never by model metadata. */
+  reviewRequired?: boolean;
   now?: Date;
 }
 
@@ -340,6 +358,7 @@ export function mergeHeard(
     source: FieldSource;
     status: ExtractedStatus;
     corrected: boolean;
+    reviewRequired?: boolean;
     updated_at: string;
     /** The heard value replaces whatever was held (the census roster). */
     replaces?: boolean;
@@ -379,9 +398,18 @@ export function mergeHeard(
     };
   }
 
-  // The prospect corrected it in chat. A value from another kind of source is noted; one from the same kind is what
-  // they corrected.
-  if (heard.corrected) return take(status, held.filter((c) => c.source.kind !== source.kind));
+  // A broker's later entry replaces their own earlier one (the same source kind, not two voices disagreeing: the firm is correcting itself), whoever the member was.
+  if (source.kind === "broker_entry" && prev.source.kind === "broker_entry" && !conflicting) return take(status);
+
+  // Trusted import corrections may replace values. AI proposals never receive this authority (ADR 0028).
+  if (heard.corrected && !heard.reviewRequired) return take(status, held.filter((c) => c.source.kind !== source.kind));
+
+  // A proposed chat replacement needs the prospect's choice, even over a document.
+  if (heard.reviewRequired && !extendsList(prevValue, value)) {
+    if (held.some((c) => same(c.value, value))) return null;
+    return { value: prevValue, entry: withNotes({ status: "conflicting", source: prev.source, updated_at,
+      candidates: [...held, { value, source }] }, noteHeard(prev.also_heard, [], prevValue)) };
+  }
 
   // Extended by a lower-ranked source, the prospect confirms the whole list again.
   if (extendsList(prevValue, value)) return take(rank < heldRank ? "inferred" : status, held.filter((c) => !extendsList(c.value, value)));
@@ -420,7 +448,8 @@ export function applyExtraction(state: IntakeState, raw: unknown, opts: Extracti
     const quote = opts.evidence?.[field];
     const source: FieldSource =
       quote && opts.source.kind === "transcript" ? { ...opts.source, quote: clip(quote) } : opts.source;
-    const status: ExtractedStatus = opts.statuses?.[field] ?? "inferred";
+    const proposed = opts.statuses?.[field] ?? "inferred";
+    const status: ExtractedStatus = opts.reviewRequired && proposed === "confirmed" ? "inferred" : proposed;
     const prev = provenance[field];
     const prevValue = data[field];
 
@@ -429,10 +458,17 @@ export function applyExtraction(state: IntakeState, raw: unknown, opts: Extracti
     // (A table closed as "Doesn't apply" holds no rows, and one the prospect typed outranks every source.)
     const typed = prev?.source.kind === "prospect_edit";
     if (isRowListField(field) && !isEmpty(prevValue)) {
-      // The prospect correcting a row in conversation ("actually Dana owns 55%") changes it too (ADR 0007), unless
-      // they typed the table themselves.
-      const corrected = opts.corrections?.includes(field) === true && !typed;
-      const better = corrected || (prev !== undefined && RANK[source.kind] > fieldRank(prev));
+      // Additive rows still merge (ADR 0007). AI changes to populated cells require a choice (ADR 0028).
+      const better = (!opts.reviewRequired && opts.corrections?.includes(field) === true && !typed) || (prev !== undefined && RANK[source.kind] > fieldRank(prev));
+      if (opts.reviewRequired && !typed) {
+        const proposed = mergeRows(field, prevValue as object[], value as object[], true);
+        const retained = mergeRows(field, prevValue as object[], value as object[], false);
+        if (JSON.stringify(proposed) !== JSON.stringify(retained)) {
+          const merged = mergeHeard(prev, prevValue, proposed, { source, status, corrected: false, reviewRequired: true, updated_at });
+          if (merged) provenance[field] = merged.entry;
+          continue;
+        }
+      }
       const merged = mergeRows(field, prevValue as object[], value as object[], better);
       if (JSON.stringify(merged) === JSON.stringify(prevValue)) continue;
       (data as Record<FieldKey, unknown>)[field] = merged;
@@ -446,6 +482,7 @@ export function applyExtraction(state: IntakeState, raw: unknown, opts: Extracti
       source,
       status,
       corrected: opts.corrections?.includes(field) ?? false,
+      reviewRequired: opts.reviewRequired,
       updated_at,
       // The roster is rebuilt as it grows; documents merge it in documentCandidates.ts.
       replaces: field === "census",
@@ -605,9 +642,13 @@ export function applyFieldAction(state: IntakeState, action: FieldAction, now = 
   if (action.type === "resolve" && value === undefined) return state;
   const patch = sanitizeChamberPatch({ [field]: value });
   if (!(field in patch)) return state;
+  const entry = action.type === "resolve"
+    ? withNotes(confirmed(), noteHeard(state.provenance[field]?.also_heard,
+      state.provenance[field]?.candidates ?? [], patch[field]))
+    : confirmed();
   return applyClosingRules(state, {
     data: { ...state.data, [field]: patch[field] },
-    provenance: { ...state.provenance, [field]: confirmed() },
+    provenance: { ...state.provenance, [field]: entry },
   }, now);
 }
 
@@ -703,6 +744,8 @@ export function describeSource(source: FieldSource): string {
       return `From document ${source.document_name ?? source.document_id}${source.location ? ` (${source.location})` : ""}`;
     case "prospect_edit":
       return "Entered or confirmed by the prospect";
+    case "broker_entry":
+      return source.quote ? `Told to Lenore by the firm: “${source.quote}”` : "Entered by the firm";
   }
 }
 
@@ -756,11 +799,8 @@ export function transcriptExtraction(message: { id: string; text: string; spoken
   const version = promptVersionSchema.safeParse(m.prompt_version);
   const statuses = parseExtractedStatuses(m.field_status);
   const unknown = parseUnknownFields(m.field_status);
-  // Speech-to-text mishears ("fifteen" as 50), so a spoken answer is at most inferred until the prospect
-  // confirms it in Review or types it (D33).
-  if (message.spoken) {
-    for (const field of Object.keys(statuses) as FieldKey[]) if (statuses[field] === "confirmed") statuses[field] = "inferred";
-  }
+  // Neither typed nor spoken AI output establishes confirmation; only workspace review does (ADR 0028).
+  for (const field of Object.keys(statuses) as FieldKey[]) if (statuses[field] === "confirmed") statuses[field] = "inferred";
   return {
     source: {
       kind: "transcript",
@@ -770,7 +810,44 @@ export function transcriptExtraction(message: { id: string; text: string; spoken
     },
     statuses,
     evidence: parseEvidence(m.evidence),
-    corrections: parseFieldList(m.corrected_fields),
+    corrections: [],
+    reviewRequired: true,
     unknown,
   };
+}
+
+// ---------- A broker working the chamber (D-1751) ----------
+
+/**
+ * What the chamber holds after a member of the firm changed an intake the firm started, as the database will keep it (public.work_broker_started_intake): every answer whose value changed is a broker
+ * entry naming the member, inferred, with the message and words kept when it was heard from a message; an answer the employer typed, closed or gave Lenore keeps what it held, and the FEIN, which only
+ * the employer types, is never changed. Everything that goes into the chamber (typing, Lenore, a document) goes through updateIntake, so this is the one place the broker's marks are made on screen.
+ */
+export function markBrokerEntries(before: IntakeState, after: IntakeState, memberId: string, now: Date = new Date()): IntakeState {
+  const data = { ...after.data } as Record<string, unknown>;
+  const provenance: ProvenanceMap = { ...before.provenance };
+  const was = before.data as unknown as Record<string, unknown>;
+  for (const key of Object.keys(after.data) as FieldKey[]) {
+    if (JSON.stringify(data[key]) === JSON.stringify(was[key])) {
+      data[key] = was[key];
+      continue;
+    }
+    const held = before.provenance[key];
+    const theirs = key === "fein" || held?.source.kind === "prospect_edit" || held?.status === "not_applicable"
+      || (!isEmpty(was[key]) && held?.source.kind !== "broker_entry");
+    if (theirs) {
+      data[key] = was[key];
+      continue;
+    }
+    const heard = after.provenance[key]?.source;
+    const source: FieldSource = { kind: "broker_entry", member_id: memberId };
+    if (heard && (heard.kind === "transcript" || heard.kind === "broker_entry")) {
+      const messageId = heard.message_id;
+      if (messageId) source.message_id = messageId;
+      if (heard.quote) source.quote = heard.quote;
+    }
+    if (isEmpty(data[key])) delete provenance[key];
+    else provenance[key] = { status: "inferred", source, updated_at: now.toISOString() };
+  }
+  return { data: data as unknown as ChamberData, provenance };
 }

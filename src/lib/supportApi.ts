@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { classifyApiError, type MyFirm } from "@/lib/advisorApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What the screens ask the database for Help from Nevermore (story CRM-P2.4). The database decides every rule: only a platform admin
 // starts a session, it lasts one hour of the server's clock, it opens that firm at its own address for reading and nothing else. These
@@ -11,22 +12,17 @@ export const SUPPORT_REASON_MAX = 500;
 /** The role the workspace shows for a platform admin looking at a firm on a support session. */
 export const SUPPORT_ROLE = "support";
 
-export class SupportError extends Error {}
-
-type DbError = { code?: string; message?: string };
-
-function refusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "22023": return new SupportError(`Give a reason of 1 to ${SUPPORT_REASON_MAX} characters.`);
-    case "42501": return new SupportError(error.message?.startsWith("An admin does not use") ? "You belong to this firm, so you don't need support access to it." : "Only a platform admin can use support access.");
-    case "PT404": return new SupportError("That firm or session is no longer there.");
-    case "PT409": return new SupportError("You already have support access open for that firm.");
-    case "55000": return new SupportError("That firm is refused or closed, so there is nothing to look at.");
-    default: return new SupportError(fallback);
-  }
-}
+const refusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    fallback,
+    notFound: "That firm or session is no longer there.",
+    also: {
+      "22023": { kind: "invalid", words: () => `Give a reason of 1 to ${SUPPORT_REASON_MAX} characters.` },
+      "42501": { kind: "notAllowed", words: (said) => said.startsWith("An admin does not use") ? "You belong to this firm, so you don't need support access to it." : "Only a platform admin can use support access." },
+      PT409: { kind: "invalid", words: () => "You already have support access open for that firm." },
+      "55000": { kind: "readOnly", words: () => "That firm is refused or closed, so there is nothing to look at." },
+    },
+  });
 
 /** A session of one admin on one firm, as the platform's page lists it. */
 export interface SupportSession {

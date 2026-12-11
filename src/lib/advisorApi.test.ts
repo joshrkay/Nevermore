@@ -7,6 +7,7 @@ const remove = vi.fn();
 const download = vi.fn();
 const buckets: string[] = [];
 const createSignedUrl = vi.fn();
+const invoke = vi.fn();
 /** Rows each table returns to the detail page's queries, which are all select/eq/order chains. */
 const tables: Record<string, unknown[]> = {};
 /** Each `.in(column, values)` filter a query asked for, by table. */
@@ -57,6 +58,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => query(table),
     rpc: (...args: unknown[]) => rpc(...args),
+    functions: { invoke: (...a: unknown[]) => invoke(...a) },
     storage: { from: (bucket: string) => {
       buckets.push(bucket);
       return {
@@ -83,9 +85,14 @@ const {
   setNeedsAction,
   setStatus,
   recordQuoteSend,
+  setQuoteRequestStatus,
+  decideReplySuggestion,
+  askAboutQuestion,
   updateQuoteRequest,
+  recordQuote,
   fetchIsAdmin,
   loadPeoDirectory,
+  addPeo,
   loadPeoCatalogDirectory,
   fetchHasPlatformRole,
   loadVersionContacts,
@@ -98,6 +105,11 @@ const {
   reissueQuoteRequestAddress,
   openQuoteRequestThread,
   mailAttachmentUrl,
+  attachQuoteDocument,
+  loadQuotes,
+  uploadQuoteDocument,
+  readQuoteDocument,
+  readQuoteDocuments,
   recordActivity,
   fetchOwnedFirms,
   listMyFirms,
@@ -409,6 +421,15 @@ describe("loadSubmission", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  // ADR 0029. Break caught: the submission's page not knowing a workers' comp intake from a PEO intake, so it offers PEOs to send it to; or failing on a
+  // database that has no lines yet, where the row has no line.
+  it("says what the intake is for: its line, and a PEO intake when the row has none", async () => {
+    tables.chamber_sessions = [row({ line: "workers_comp" })];
+    expect((await loadSubmission("s1"))!.line).toBe("workers_comp");
+    tables.chamber_sessions = [row()];
+    expect((await loadSubmission("s1"))!.line).toBe("peo");
+  });
+
   // The partner key is (firm, code): two firms may use the same code, and a member of both opens either one's submissions.
   it("names the referral partner of the submission's own firm when two of the caller's firms use the same code", async () => {
     tables.chamber_sessions = [row({ firm_id: "firm-b", referral_code: "acme" })];
@@ -583,7 +604,7 @@ describe("quote requests", () => {
     await updateQuoteRequest(7, { status: "quoted", receivedOn: "2026-11-14", expiresOn: "2026-12-14", startOn: null, adminFeePepm: 145.5, note: null });
     expect(rpc).toHaveBeenLastCalledWith("advisor_update_quote_request", {
       p_quote_request_id: 7, p_status: "quoted", p_received_on: "2026-11-14", p_expires_on: "2026-12-14", p_start_on: null,
-      p_admin_fee_pepm: 145.5, p_note: null,
+      p_admin_fee_pepm: 145.5, p_note: null, p_decline_reason: null, p_decline_words: null,
     });
     await addQuoteRequestNote(7, { kind: "underwriter_question", notedOn: "2026-11-12", body: "  Loss runs?  " });
     expect(rpc).toHaveBeenLastCalledWith("advisor_add_quote_request_note", {
@@ -596,6 +617,196 @@ describe("quote requests", () => {
     await correctQuoteRequestNote(21, { kind: "call", notedOn: "2026-11-11", body: "Loss runs, three years." });
     expect(rpc).toHaveBeenLastCalledWith("advisor_correct_quote_request_note", {
       p_note_id: 21, p_kind: "call", p_noted_on: "2026-11-11", p_body: "Loss runs, three years.",
+    });
+  });
+
+  // N-2.1. Break caught: a cost area sent as an empty list or zero instead of left out (which would read as quoted, not "Not quoted"), or under the wrong parameter names.
+  it("records a whole quote through record_quote, leaving out each cost area it doesn't hold", async () => {
+    rpc.mockResolvedValueOnce({ data: { id: 3, kind: "firm_offer" }, error: null });
+    await recordQuote(7, { kind: "firm_offer", receivedOn: "2026-11-14", expiresOn: "2026-12-14", startOn: "2027-01-01", adminFee: 42.5, adminFeeBasis: "per_employee_per_month", note: "By phone" });
+    expect(rpc).toHaveBeenLastCalledWith("record_quote", {
+      p_quote_request_id: 7, p_kind: "firm_offer", p_received_on: "2026-11-14", p_expires_on: "2026-12-14", p_start_on: "2027-01-01",
+      p_admin_fee: 42.5, p_admin_fee_basis: "per_employee_per_month", p_one_off_fees: null, p_workers_comp: null, p_unemployment: null, p_medical: null, p_note: "By phone",
+    });
+  });
+
+  // ADR 0029. Break caught: a carrier's premium, experience modification or minimum premium dropped on the way to the database, so the quote is recorded holding nothing.
+  it("sends a workers' comp quote's premium, experience modification and minimum premium", async () => {
+    rpc.mockResolvedValueOnce({ data: { id: 5, kind: "firm_offer" }, error: null });
+    await recordQuote(7, { kind: "firm_offer", annualPremium: 18450, experienceMod: 0.92, minimumPremium: 0, workersComp: [{ state: "OR", class_code: "2003", rate: 4.12 }] });
+    expect(rpc).toHaveBeenLastCalledWith("record_quote", expect.objectContaining({
+      p_annual_premium: 18450, p_experience_mod: 0.92, p_minimum_premium: 0, p_workers_comp: [{ state: "OR", class_code: "2003", rate: 4.12 }], p_admin_fee: null,
+    }));
+  });
+
+  // The site is deployed apart from the database (docs/SUPABASE_SETUP.md). Break caught: every PEO quote refused ("function not found") on a database that has no
+  // lines yet, because the call named three arguments a PEO's quote never uses.
+  it("names none of the workers' comp figures for a quote that holds none", async () => {
+    rpc.mockResolvedValueOnce({ data: { id: 6, kind: "estimate" }, error: null });
+    await recordQuote(7, { kind: "estimate", adminFee: 45, adminFeeBasis: "per_employee_per_month" });
+    const sent = Object.keys(rpc.mock.calls.at(-1)![1] as object);
+    expect(sent.filter((k) => /premium|experience_mod/.test(k))).toEqual([]);
+  });
+
+  // ADR 0029. Break caught: a carrier's quote that gives only one of the three figures (a premium with no modification stated, or a minimum alone) saved without it,
+  // because the figures were only named when another of them was there.
+  it.each([
+    [{ annualPremium: 18450 }, { p_annual_premium: 18450, p_experience_mod: null, p_minimum_premium: null }],
+    [{ experienceMod: 1.05 }, { p_annual_premium: null, p_experience_mod: 1.05, p_minimum_premium: null }],
+    [{ minimumPremium: 0 }, { p_annual_premium: null, p_experience_mod: null, p_minimum_premium: 0 }],
+  ])("sends a workers' comp quote that holds only %j", async (figures, sent) => {
+    rpc.mockResolvedValueOnce({ data: { id: 5, kind: "estimate" }, error: null });
+    await recordQuote(7, { kind: "estimate", ...figures });
+    expect(rpc).toHaveBeenLastCalledWith("record_quote", expect.objectContaining(sent));
+  });
+
+  // N-2.1. Break caught: a form that has no one-off fees sending [] (the database refuses it, so the agent can't save), or a quote with no workers' comp stored as quoted.
+  it("sends an empty cost area as left out, not as an empty list", async () => {
+    rpc.mockResolvedValueOnce({ data: { id: 4, kind: "estimate" }, error: null });
+    await recordQuote(7, { kind: "estimate", oneOffFees: [], workersComp: [], unemployment: [], medical: [{ plan: "Gold PPO", tier: "family", monthly: 1840 }] });
+    expect(rpc).toHaveBeenLastCalledWith("record_quote", expect.objectContaining({
+      p_one_off_fees: null, p_workers_comp: null, p_unemployment: null, p_medical: [{ plan: "Gold PPO", tier: "family", monthly: 1840 }],
+    }));
+  });
+
+  // N-2.2. Break caught: the document named with the wrong parameter names, or the database's refusal (a file that isn't this quote request's, or isn't scanned clean) swallowed as a success.
+  it("names a stored mail file as a quote's document through attach_quote_document, and says why the database refused one", async () => {
+    rpc.mockResolvedValueOnce({ data: { id: 3, document_attachment_id: 51 }, error: null });
+    await attachQuoteDocument(3, 51);
+    expect(rpc).toHaveBeenLastCalledWith("attach_quote_document", { p_quote_id: 3, p_attachment_id: 51 });
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "22023", message: "That file isn't stored: it was blocked, not kept, or is still being checked" } });
+    await expect(attachQuoteDocument(3, 52)).rejects.toThrow(/blocked, not kept, or is still being checked/);
+  });
+
+  // N-2.2, N-2.4. Break caught: the quotes read for another quote request, or the document left out so the page can't show or open it, or a quote's document row reshaped so a signed link can't be made from it.
+  it("reads the quotes of one quote request, each with its document's name, size and place", async () => {
+    tables.quotes = [{ id: 3, quote_request_id: 7, kind: "estimate", document: { id: 51, file_name: "proposal.pdf", size_bytes: 412000, storage_path: "s1/41/51-proposal.pdf" } }, { id: 2, quote_request_id: 7, kind: "estimate", document: null }];
+    const quotes = await loadQuotes(7);
+    expect(eqFilters).toContainEqual({ table: "quotes", column: "quote_request_id", value: 7 });
+    expect(String(selects.filter((s) => s.table === "quotes").at(-1)?.columns)).toMatch(/document:quote_request_message_attachments\(id, file_name, size_bytes, storage_path\)/);
+    expect(quotes.map((q) => q.id)).toEqual([3, 2]);
+    expect(quotes[0].document?.file_name).toBe("proposal.pdf");
+  });
+
+  // N-2.2. Break caught: the file sent to another function or without its quote, the function's answer (stored, or blocked by the virus check) lost, or its refusal shown as a generic failure.
+  it("uploads a quote document to quote-document-upload with its quote, and says what became of it or why it was refused", async () => {
+    invoke.mockResolvedValueOnce({ data: { document: { attachment_id: 51, file_name: "quote.pdf", status: "stored" } }, error: null });
+    const file = new File(["%PDF-1.4"], "quote.pdf", { type: "application/pdf" });
+    await expect(uploadQuoteDocument(3, file)).resolves.toEqual({ attachmentId: 51, fileName: "quote.pdf", status: "stored" });
+    const [name, options] = invoke.mock.calls.at(-1)!;
+    expect(name).toBe("quote-document-upload");
+    expect((options.body as FormData).get("quote_id")).toBe("3");
+    expect(((options.body as FormData).get("file") as File).name).toBe("quote.pdf");
+    invoke.mockResolvedValueOnce({ data: null, error: { context: new Response(JSON.stringify({ error: "This file isn't what its name says.", code: "mismatch" }), { status: 415 }) } });
+    await expect(uploadQuoteDocument(3, file)).rejects.toThrow("This file isn't what its name says.");
+  });
+
+  // N-2.3. Break caught: the proposal asked of the wrong function or quote, its figures or their pages dropped or renamed, or a refusal shown as a generic failure.
+  it("asks read-quote-document to read a quote's document and returns a draft in recordQuote's shape with the page of each figure, or the refusal's words", async () => {
+    invoke.mockResolvedValueOnce({
+      data: {
+        status: "proposed",
+        proposal: { draft: { adminFee: 40, adminFeeBasis: "per_employee_per_month", startOn: "2027-01-01" }, sources: { adminFee: "Page 1", startOn: "Page 2" } },
+        request_id: "r1",
+      },
+      error: null,
+    });
+    await expect(readQuoteDocument(3)).resolves.toEqual({
+      status: "proposed",
+      message: null,
+      draft: { adminFee: 40, adminFeeBasis: "per_employee_per_month", startOn: "2027-01-01" },
+      sources: { adminFee: "Page 1", startOn: "Page 2" },
+    });
+    expect(invoke).toHaveBeenLastCalledWith("read-quote-document", { body: { quote_id: 3 } });
+    invoke.mockResolvedValueOnce({ data: null, error: { context: new Response(JSON.stringify({ error: "This quote has no document to read.", code: "no_document" }), { status: 422 }) } });
+    await expect(readQuoteDocument(3)).rejects.toThrow("This quote has no document to read.");
+  });
+
+  // ADR 0030. Break caught: several files asked of the wrong quote request, the files or the disagreements dropped, or a refusal shown as a generic failure.
+  it("asks read-quote-document to read several files of one quote request together and returns one draft, where the files disagree, and how each file went", async () => {
+    const conflicts = [{ figure: "startOn", line: null, values: [{ value: { startOn: "2027-01-01" }, source: "a.pdf, Page 1" }, { value: { startOn: "2027-02-01" }, source: "b.pdf, Page 1" }] }];
+    const files = [{ attachment_id: 61, file_name: "a.pdf", status: "extracted" }, { attachment_id: 62, file_name: "b.pdf", status: "encrypted" }, { attachment_id: 63, file_name: "c.pdf", status: "another_peo", peo_named: "Insperity" }];
+    invoke.mockResolvedValueOnce({
+      data: { status: "proposed", proposal: { draft: { adminFee: 85, adminFeeBasis: "per_employee_per_month" }, sources: { adminFee: "a.pdf, Page 1" }, conflicts }, files, request_id: "r1" },
+      error: null,
+    });
+    await expect(readQuoteDocuments(7, [61, 62])).resolves.toEqual({
+      status: "proposed",
+      message: null,
+      draft: { adminFee: 85, adminFeeBasis: "per_employee_per_month" },
+      sources: { adminFee: "a.pdf, Page 1" },
+      conflicts,
+      files: [{ attachmentId: 61, fileName: "a.pdf", status: "extracted" }, { attachmentId: 62, fileName: "b.pdf", status: "encrypted" }, { attachmentId: 63, fileName: "c.pdf", status: "another_peo", peoNamed: "Insperity" }],
+    });
+    expect(invoke).toHaveBeenLastCalledWith("read-quote-document", { body: { quote_request_id: 7, attachment_ids: [61, 62] } });
+    invoke.mockResolvedValueOnce({ data: null, error: { context: new Response(JSON.stringify({ error: "A file isn't on this quote request's own emails.", code: "not_on_this_quote_request" }), { status: 422 }) } });
+    await expect(readQuoteDocuments(7, [61])).rejects.toThrow("A file isn't on this quote request's own emails.");
+  });
+
+  // N-2.3. Break caught: a draft whose keys or line shapes recordQuote does not take, so confirming a proposal loses or renames a figure.
+  it("a read draft is exactly what recordQuote takes: once the broker adds the kind, it is recorded with every proposed figure and nothing else", async () => {
+    invoke.mockResolvedValueOnce({
+      data: {
+        status: "proposed",
+        proposal: {
+          draft: {
+            adminFee: 3.5, adminFeeBasis: "percent_of_payroll", expiresOn: "2026-12-01",
+            oneOffFees: [{ name: "Setup", amount: 500 }],
+            workersComp: [{ state: "TX", class_code: "8810", rate: 0.4 }],
+            unemployment: [{ state: "TX", charge: "peo_rate", rate: 2.7 }],
+            medical: [{ plan: "Gold", tier: "family", monthly: 1800 }],
+          },
+          sources: {},
+        },
+      },
+      error: null,
+    });
+    const reading = await readQuoteDocument(3);
+    rpc.mockResolvedValueOnce({ data: { id: 9 }, error: null });
+    await recordQuote(5, { kind: "firm_offer", ...reading.draft });
+    expect(rpc).toHaveBeenLastCalledWith("record_quote", {
+      p_quote_request_id: 5, p_kind: "firm_offer", p_received_on: null, p_expires_on: "2026-12-01", p_start_on: null,
+      p_admin_fee: 3.5, p_admin_fee_basis: "percent_of_payroll",
+      p_one_off_fees: [{ name: "Setup", amount: 500 }], p_workers_comp: [{ state: "TX", class_code: "8810", rate: 0.4 }],
+      p_unemployment: [{ state: "TX", charge: "peo_rate", rate: 2.7 }], p_medical: [{ plan: "Gold", tier: "family", monthly: 1800 }], p_note: null,
+    });
+  });
+
+  // N-1.4. Break caught: a decline sent without its reason and the PEO's words, so the database refuses it or keeps nothing.
+  it("records a decline with its reason and the PEO's words", async () => {
+    await updateQuoteRequest(7, { status: "declined", receivedOn: null, expiresOn: null, startOn: null, adminFeePepm: null, note: null, declineReason: "pricing", declineWords: "Below our floor" });
+    expect(rpc).toHaveBeenLastCalledWith("advisor_update_quote_request", {
+      p_quote_request_id: 7, p_status: "declined", p_received_on: null, p_expires_on: null, p_start_on: null,
+      p_admin_fee_pepm: null, p_note: null, p_decline_reason: "pricing", p_decline_words: "Below our floor",
+    });
+  });
+
+  // N-1.2. Break caught: a status sent through the answer function (which refuses the open statuses), or under the wrong parameter names.
+  it("records an open status through advisor_set_quote_request_status", async () => {
+    rpc.mockResolvedValueOnce({ data: { id: 7, status: "question_open" }, error: null });
+    await setQuoteRequestStatus(7, "question_open");
+    expect(rpc).toHaveBeenLastCalledWith("advisor_set_quote_request_status", { p_quote_request_id: 7, p_status: "question_open" });
+  });
+
+  // N-1.2. Break caught: a refused status that looks recorded, or shown as a generic failure instead of the database's words.
+  it("says why the database refused an open status, in its words", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "22023", message: "TriNet is already Acknowledged." } });
+    await expect(setQuoteRequestStatus(7, "acknowledged")).rejects.toThrow("TriNet is already Acknowledged.");
+  });
+
+  // N-1.1. Break caught: Accept or Dismiss sent to the status function (which would write around the suggestion's record), or under the wrong parameter names.
+  it("settles a reply's suggestion through advisor_decide_reply_suggestion", async () => {
+    rpc.mockResolvedValueOnce({ data: { message_id: 41, suggestion_outcome: "accepted" }, error: null });
+    await decideReplySuggestion(41, "accept");
+    expect(rpc).toHaveBeenLastCalledWith("advisor_decide_reply_suggestion", { p_message_id: 41, p_decision: "accept" });
+  });
+
+  // N-1.3. Break caught: the quote request, the agent's words or the answers it names lost on the way (a request that asks the employer nothing, or about no question).
+  it("asks the employer about a question through advisor_ask_about_question, with the quote request, the trimmed words, the answers and the PEO's own questions", async () => {
+    rpc.mockResolvedValueOnce({ data: { request_id: 5 }, error: null });
+    await askAboutQuestion(7, "  How many work part time?  ", ["census"], [{ peo_id: 3, key: "k", question: "Q?" }]);
+    expect(rpc).toHaveBeenLastCalledWith("advisor_ask_about_question", {
+      p_quote_request_id: 7, p_message: "How many work part time?", p_fields: ["census"], p_extra_questions: [{ peo_id: 3, key: "k", question: "Q?" }],
     });
   });
 
@@ -660,6 +871,23 @@ describe("the PEOs page's reads and writes", () => {
   it("says why when the catalogue can't be read", async () => {
     rpc.mockResolvedValue({ data: null, error: { message: "boom" } });
     await expect(loadPeoCatalogDirectory()).rejects.toThrow();
+  });
+
+  // ADR 0029. Break caught: a carrier in the admin's directory read as a PEO; or a carrier added as a PEO because its line never reached the database; or, on a
+  // database that has no lines yet, every PEO refused because the call named an argument it does not have.
+  it("reads each market's line, adds a carrier with its line, and names no line when it adds a PEO", async () => {
+    tables.peos = [{ id: 1, name: "TriNet", listed: true }, { id: 9, name: "Granite Ridge Mutual", listed: true, line: "workers_comp" }];
+    tables.peo_profile_versions = [];
+    tables.peo_contacts = [];
+    selects.length = 0;
+    expect((await loadPeoDirectory()).map((p) => [p.name, p.line])).toEqual([["Granite Ridge Mutual", "workers_comp"], ["TriNet", "peo"]]);
+    // Every column is asked for, never the line by name: a database that has no lines yet has no such column, and naming it would fail the whole directory.
+    expect(selects.find((q) => q.table === "peos")?.columns).toBe("*");
+    rpc.mockResolvedValue({ data: { id: 10 }, error: null });
+    await addPeo("Tidewater Casualty", "workers_comp");
+    expect(rpc).toHaveBeenLastCalledWith("admin_add_peo", { p_name: "Tidewater Casualty", p_line: "workers_comp" });
+    await addPeo("Harbor PEO");
+    expect(rpc).toHaveBeenLastCalledWith("admin_add_peo", { p_name: "Harbor PEO" });
   });
 
   it("reads each PEO with its versions, newest first, and each version's contacts", async () => {

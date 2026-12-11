@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type {
-  QuoteRequestEventRow, QuoteRequestMailAttachmentRow, QuoteRequestMessageRow, QuoteRequestNoteRow, QuoteRequestRow, QuoteRequestThreadReadRow,
+  InformationRequestRow, QuoteRequestEventRow, QuoteRequestMailAttachmentRow, QuoteRequestMessageRow, QuoteRequestNoteRow, QuoteRequestRow, QuoteRequestThreadReadRow,
 } from "@/lib/advisorApi";
 
 const toast = { success: vi.fn(), error: vi.fn() };
 vi.mock("sonner", () => ({ toast }));
-const api = { openQuoteRequestThread: vi.fn(), mailAttachmentUrl: vi.fn(), moveMessageOffThread: vi.fn(), recordActivity: vi.fn() };
+const api = { openQuoteRequestThread: vi.fn(), mailAttachmentUrl: vi.fn(), moveMessageOffThread: vi.fn(), recordActivity: vi.fn(), decideReplySuggestion: vi.fn() };
 vi.mock("@/lib/advisorApi", () => api);
 
 const { default: PeoThreadPanel } = await import("./PeoThreadPanel");
@@ -39,7 +39,7 @@ const read = (at: string, id = 7): QuoteRequestThreadReadRow => ({ quote_request
 
 interface Props {
   requests?: QuoteRequestRow[]; messages?: QuoteRequestMessageRow[]; attachments?: QuoteRequestMailAttachmentRow[]; notes?: QuoteRequestNoteRow[];
-  events?: QuoteRequestEventRow[]; reads?: QuoteRequestThreadReadRow[];
+  events?: QuoteRequestEventRow[]; reads?: QuoteRequestThreadReadRow[]; informationRequests?: InformationRequestRow[]; pipelineStatus?: string;
 }
 
 const panel = (p: Props = {}) => {
@@ -47,7 +47,7 @@ const panel = (p: Props = {}) => {
   render(
     <PeoThreadPanel
       prospectUserId="p1" requests={p.requests ?? [request()]} messages={p.messages ?? []} attachments={p.attachments ?? []} notes={p.notes ?? []}
-      events={p.events ?? []} reads={p.reads ?? []} onOpened={onOpened}
+      events={p.events ?? []} reads={p.reads ?? []} onOpened={onOpened} informationRequests={p.informationRequests} pipelineStatus={p.pipelineStatus}
     />,
   );
   return onOpened;
@@ -111,7 +111,7 @@ describe("PeoThreadPanel", () => {
     const thread = screen.getByRole("list", { name: "TriNet thread, newest first" });
     const items = within(thread).getAllByRole("listitem").map((li) => li.textContent ?? "");
     expect(items).toHaveLength(5);
-    expect(items[0]).toContain("Waiting → Quoted");
+    expect(items[0]).toContain("Sent → Quoted");
     expect(items[1]).toContain("Second message");
     expect(items[2]).toContain("Proposal attached.");
     expect(items[3]).toContain("Dana called about loss runs.");
@@ -120,6 +120,32 @@ describe("PeoThreadPanel", () => {
     await waitFor(() => expect(api.openQuoteRequestThread).toHaveBeenCalledWith(7, "2026-11-10T16:30:00.654321+00:00"));
     await waitFor(() => expect(within(screen.getByRole("button", { name: /TriNet/ })).queryByText("New PEO mail")).not.toBeInTheDocument());
     expect(onOpened).toHaveBeenCalledTimes(1);
+  });
+
+  // Catches: a quote's own page (CRM-Q3.2) showing a chooser and "Choose a PEO" for the one thread it is about, or leaving its new-mail mark on after it is read.
+  it("for one named quote request (a quote's page) opens that thread at once, with no chooser, and marks it read", async () => {
+    const onOpened = vi.fn();
+    render(
+      <PeoThreadPanel
+        prospectUserId="p1" requests={[request(), request({ id: 8, peo_name: "Justworks" })]} ofRequest={7}
+        messages={[message({ id: 1 }), message({ id: 2, quote_request_id: 8, body_text: "Justworks only" })]} attachments={[]} notes={[]} events={[]} reads={[]} onOpened={onOpened}
+      />,
+    );
+    expect(screen.queryByRole("group", { name: "Choose a thread" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Choose a PEO to read its thread.")).not.toBeInTheDocument();
+    const thread = screen.getByRole("list", { name: "TriNet thread, newest first" });
+    expect(thread).toHaveTextContent("Proposal attached.");
+    expect(thread).not.toHaveTextContent("Justworks only");
+    await waitFor(() => expect(api.openQuoteRequestThread).toHaveBeenCalledWith(7, "2026-11-10T15:00:05.123456+00:00"));
+    expect(api.openQuoteRequestThread).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onOpened).toHaveBeenCalledTimes(1));
+  });
+
+  // Catches: a quote's page with no mail yet showing "Choose a PEO to read its thread" instead of its own (empty) thread.
+  it("for one named quote request with no mail yet, shows its empty thread rather than asking to choose", () => {
+    render(<PeoThreadPanel prospectUserId="p1" requests={[request()]} ofRequest={7} messages={[]} attachments={[]} notes={[]} events={[]} reads={[]} />);
+    expect(screen.queryByText("Choose a PEO to read its thread.")).not.toBeInTheDocument();
+    expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();
   });
 
   it("doesn't mark a thread read that has no new mail", () => {
@@ -180,6 +206,23 @@ describe("PeoThreadPanel", () => {
       const hand = open({ direction: "sent_by_hand", to_addresses: ["dana@trinet.example"], from_name: null, from_address: "marcus@advisory.example" });
       expect(hand.getByText("Sent by hand")).toBeInTheDocument();
       expect(hand.getByText("to dana@trinet.example")).toBeInTheDocument();
+    });
+
+    // Break caught (M-2.1): a message the product sent through the advisor's mailbox read as received, or as sent when it is still queued or did not
+    // go; a failure with no reason; no delivery mark promised (ADR 0005: none is reported); or one the advisor sent offered to move off the thread.
+    it("is marked as sent from the advisor's mailbox, with who it went to and whether it went", () => {
+      const sent = { direction: "sent", to_addresses: ["dana@trinet.example"], from_name: null, from_address: "sam@acme.example", status: "sent" as const };
+      const went = open(sent);
+      expect(went.getByText("Sent from the advisor's mailbox")).toBeInTheDocument();
+      expect(went.getByText("to dana@trinet.example")).toBeInTheDocument();
+      expect(went.getByText("Sent")).toBeInTheDocument();
+      expect(went.queryByRole("button", { name: /Move it off this thread/ })).not.toBeInTheDocument();
+      cleanup();
+      expect(open({ ...sent, status: "queued" }).getByText("Queued")).toBeInTheDocument();
+      cleanup();
+      const failed = open({ ...sent, status: "failed", failure_kind: "mailbox", failure_reason: "Connect your mailbox again." });
+      expect(failed.getByText("Not sent")).toBeInTheDocument();
+      expect(failed.getByText("Connect your mailbox again.")).toBeInTheDocument();
     });
 
     it("is marked as automatic when a machine wrote it", () => {
@@ -306,5 +349,139 @@ describe("PeoThreadPanel", () => {
     expect(lines.join("\n")).toContain("Admin fee per employee per month: 145.50 → 150.00");
     expect(lines.join("\n")).toContain("Reply address: — → a.b.c");
     expect(lines.join("\n")).not.toContain("Status");
+  });
+
+  // Catches: a download by the bundle link (slice 6.6b, ADR 0003) missing from the thread, credited to a person, or buried in the change log.
+  it("shows each download by the bundle link on the thread, by the link, and not in the change log", () => {
+    panel({
+      events: [
+        event({ id: 1, field: "bundle_download", old_value: null, new_value: "The packet (EAA-2026-0042-packet-v3.pdf)", changed_by: null, changed_by_email: null, changed_at: "2026-11-12T09:00:00Z" }),
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: /TriNet/ }));
+    const thread = screen.getByRole("list", { name: "TriNet thread, newest first" });
+    const items = within(thread).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toContain("Downloaded The packet (EAA-2026-0042-packet-v3.pdf), by the bundle link");
+    expect(screen.queryByText(/Change log/)).not.toBeInTheDocument();
+  });
+
+  // N-1.3. Break caught: an agent who asked the employer about a PEO's question and finds no sign of it on the PEO's thread, so asks twice or forgets to answer the PEO.
+  describe("the employer asked about an open question", () => {
+    const asked = { id: 5, session_id: "s1", message: "How many of your employees work part time?", fields: ["census"], extra_questions: [], requested_by: "a1", requested_by_email: "adv@example.com", requested_at: "2026-11-12T16:00:00Z" };
+    const logged = event({ id: 9, field: "asked_employer", old_value: null, new_value: "5", changed_at: "2026-11-12T16:00:01Z" });
+    const open = (p: Props) => {
+      panel({ reads: [read("2030-01-01T00:00:00Z")], ...p });
+      fireEvent.click(screen.getByRole("button", { name: /TriNet/ }));
+    };
+
+    it("says what the agent asked and that the employer has not answered yet", () => {
+      open({ requests: [request({ status: "question_open" })], events: [logged], informationRequests: [asked], pipelineStatus: "information_requested" });
+      const line = screen.getByRole("status");
+      expect(line).toHaveTextContent("You asked the employer: \u201cHow many of your employees work part time?\u201d");
+      expect(line).toHaveTextContent("Waiting for their answer.");
+    });
+
+    // Break caught: an old request shown after the agent asked again (the PEO asked a second question), so the line names what the employer is no longer being asked.
+    it("names the latest request when the employer was asked more than once", () => {
+      const again = { ...asked, id: 6, message: "And the drivers' class code?" };
+      const second = event({ id: 12, field: "asked_employer", old_value: null, new_value: "6", changed_at: "2026-11-13T16:00:01Z" });
+      open({ requests: [request({ status: "question_open" })], events: [second, logged], informationRequests: [asked, again], pipelineStatus: "information_requested" });
+      expect(screen.getByRole("status")).toHaveTextContent("And the drivers' class code?");
+      expect(screen.getByRole("status")).not.toHaveTextContent("part time");
+    });
+
+    // Break caught: the line staying on the thread after the agent has written back to the PEO (the question is answered, the quote request is Sent again).
+    it("says nothing once the PEO has been answered and the quote request is Sent again", () => {
+      open({ requests: [request({ status: "sent" })], events: [logged], informationRequests: [asked], pipelineStatus: "sent_to_carrier" });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    // Break caught: a request that goes on saying "waiting" after the employer certified again, or one that leaves the agent not knowing the PEO is still unanswered.
+    it("says the request is answered once the submission is no longer waiting on the employer, and that the PEO is still to be answered", () => {
+      open({ requests: [request({ status: "question_open" })], events: [logged], informationRequests: [asked], pipelineStatus: "sent_to_carrier" });
+      const line = screen.getByRole("status");
+      expect(line).not.toHaveTextContent("Waiting for their answer.");
+      expect(line).toHaveTextContent("The employer has answered. Write back to TriNet to answer the question.");
+    });
+  });
+
+  // N-1.1. Break caught: a suggestion the agent never sees (the model read the reply for nothing), or one that looks like it already changed the status.
+  describe("a suggestion on a reply", () => {
+    const open = (m: Partial<QuoteRequestMessageRow>) => {
+      // Already opened by the team, so the only reload asked for is the one a settled suggestion asks for.
+      const onOpened = panel({ messages: [message(m)], reads: [read("2030-01-01T00:00:00Z")] });
+      fireEvent.click(screen.getByRole("button", { name: /TriNet/ }));
+      return Object.assign(within(screen.getByRole("list", { name: "TriNet thread, newest first" })), { onOpened });
+    };
+
+    // N-1.3. Break caught: an accepted question that ends in a plain toast, so the agent does not learn the employer can now be asked about it.
+    it("tells the agent, on accepting a question, that the employer can be asked about it", async () => {
+      api.decideReplySuggestion.mockResolvedValue(undefined);
+      const thread = open({ id: 41, suggested_status: "question_open", suggestion_outcome: null });
+      fireEvent.click(thread.getByRole("button", { name: "Accept" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Recorded as Question open. You can ask the prospect about it: write the question in your own words."));
+    });
+
+    it("is offered under the reply as a suggestion only, with Accept and Dismiss", () => {
+      const thread = open({ suggested_status: "acknowledged", suggestion_outcome: null });
+      expect(thread.getByText(/Suggested: Acknowledged/)).toBeInTheDocument();
+      expect(thread.getByText(/nothing changes until you accept/i)).toBeInTheDocument();
+      expect(thread.getByRole("button", { name: "Accept" })).toBeInTheDocument();
+      expect(thread.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    });
+
+    // Break caught: an Accept that does nothing, or one that does not ask the page to reload so the status and the suggestion look unchanged.
+    it("is accepted with Accept, which settles it in the database and has the page reload", async () => {
+      api.decideReplySuggestion.mockResolvedValue(undefined);
+      const thread = open({ id: 41, suggested_status: "question_open", suggestion_outcome: null });
+      fireEvent.click(thread.getByRole("button", { name: "Accept" }));
+      await waitFor(() => expect(api.decideReplySuggestion).toHaveBeenCalledWith(41, "accept"));
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(thread.onOpened).toHaveBeenCalled();
+    });
+
+    // Break caught: a Dismiss that does nothing, so the suggestion stays on the reply for ever.
+    it("is dismissed with Dismiss, which settles it as dismissed and has the page reload", async () => {
+      api.decideReplySuggestion.mockResolvedValue(undefined);
+      const thread = open({ id: 41, suggested_status: "declined", suggestion_outcome: null });
+      fireEvent.click(thread.getByRole("button", { name: "Dismiss" }));
+      await waitFor(() => expect(api.decideReplySuggestion).toHaveBeenCalledWith(41, "dismiss"));
+      await waitFor(() => expect(thread.onOpened).toHaveBeenCalled());
+    });
+
+    // Break caught: a refused accept (a decline not recorded yet) that fails silently, or looks recorded and reloads the page as if it were.
+    it("says why the database refused an Accept, in its words, and leaves the suggestion to settle", async () => {
+      api.decideReplySuggestion.mockRejectedValue(new Error("Record the decline first, with its reason, then accept this"));
+      const thread = open({ id: 41, suggested_status: "declined", suggestion_outcome: null });
+      fireEvent.click(thread.getByRole("button", { name: "Accept" }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Record the decline first, with its reason, then accept this"));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(thread.onOpened).not.toHaveBeenCalled();
+      expect(thread.getByRole("button", { name: "Accept" })).toBeEnabled();
+    });
+
+    // Break caught: a settled suggestion offered again (it can be settled once), or a settled one that says nothing of what became of it.
+    it.each([["accepted", "Suggested: Acknowledged, accepted."], ["dismissed", "Suggested: Acknowledged, dismissed."]] as const)(
+      "when %s says so and offers no buttons",
+      (outcome, words) => {
+        const thread = open({ suggested_status: "acknowledged", suggestion_outcome: outcome });
+        expect(thread.getByText(words)).toBeInTheDocument();
+        expect(thread.queryByRole("button", { name: "Accept" })).not.toBeInTheDocument();
+        expect(thread.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+      },
+    );
+
+    // Break caught: a reply with no suggestion showing an empty box.
+    // Break caught: a suggestion on a message the firm sent (the database refuses to make one, but the page must not trust that to be so).
+    it("is not shown on a message the firm sent", () => {
+      const thread = open({ direction: "sent", suggested_status: "quoted", suggestion_outcome: null });
+      expect(thread.queryByText(/Suggested/)).not.toBeInTheDocument();
+    });
+
+    it("is not shown on a reply with none", () => {
+      const thread = open({ suggested_status: null });
+      expect(thread.queryByText(/Suggested/)).not.toBeInTheDocument();
+    });
   });
 });

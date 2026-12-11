@@ -73,17 +73,21 @@ export function ActivityActions({ row }: { row: ActivityRow }) {
   );
 }
 
-/** Log a call or a note on one contact, from the Contacts tab (the contact's page does the same, CRM-C1.1). Nothing without actions (a Nevermore support session, an archived account). */
+/**
+ * Log a call or a note on one contact, from the Contacts tab (the contact's page does the same, CRM-C1.1), Move it, and Merge it with another contact of the account.
+ * Nothing without actions (a Nevermore support session). On an archived account nothing can be added (D-222), so logging and Move are hidden; Merge adds nothing and stays (D-642).
+ */
 export function ContactActions({ contact }: { contact: ContactRow }) {
   const actions = useAccountActions();
-  if (!actions?.canAdd) return null;
+  if (!actions?.canAdd && !actions?.canMerge) return null;
   const button = "min-h-9 text-sm text-primary underline underline-offset-2 hover:text-primary/90";
   const name = contactName(contact);
   return (
     <span className="flex flex-wrap gap-x-3">
-      <button type="button" className={button} onClick={() => actions.log("call", contact.id)}>Log a call<span className="sr-only"> with {name}</span></button>
-      <button type="button" className={button} onClick={() => actions.log("note", contact.id)}>Add a note<span className="sr-only"> on {name}</span></button>
-      {actions.canMove && <button type="button" className={button} onClick={() => actions.move(contact)}>Move<span className="sr-only"> {name} to another account</span></button>}
+      {actions.canAdd && <button type="button" className={button} onClick={() => actions.log("call", contact.id)}>Log a call<span className="sr-only"> with {name}</span></button>}
+      {actions.canAdd && <button type="button" className={button} onClick={() => actions.log("note", contact.id)}>Add a note<span className="sr-only"> on {name}</span></button>}
+      {actions.canMerge && <button type="button" className={button} onClick={() => actions.merge(contact)}>Merge<span className="sr-only"> {name} with another contact</span></button>}
+      {actions.canAdd && actions.canMove && <button type="button" className={button} onClick={() => actions.move(contact)}>Move<span className="sr-only"> {name} to another account</span></button>}
     </span>
   );
 }
@@ -93,6 +97,35 @@ export function AddContactButton() {
   const actions = useAccountActions();
   if (!actions?.canAdd) return null;
   return <Button type="button" size="sm" onClick={actions.addContact}>Add contact</Button>;
+}
+
+/** "New opportunity" over an account's opportunities (CRM-A2.3, screen 25). Nothing without actions (a Nevermore support session, an archived account). */
+export function NewOpportunityButton() {
+  const actions = useAccountActions();
+  if (!actions?.canAdd) return null;
+  return <Button type="button" size="sm" onClick={actions.newOpportunity}>New opportunity</Button>;
+}
+
+/**
+ * The empty Opportunities list: "No opportunities yet." and, where something can be added (not in a Nevermore support session, not on an archived account),
+ * "New opportunity or Start a quote" (D-1766, #242).
+ */
+export function OpportunitiesEmpty({ words }: { words: string }) {
+  const actions = useAccountActions();
+  const link = "min-h-9 text-primary underline underline-offset-2 hover:text-primary/90";
+  return (
+    <p className="text-sm text-muted-foreground py-2">
+      <span>{words}</span>
+      {actions?.canAdd && (
+        <>
+          {" "}
+          <button type="button" className={link} onClick={actions.newOpportunity}>New opportunity</button>
+          {" or "}
+          <button type="button" className={link} onClick={actions.startQuote}>Start a quote</button>
+        </>
+      )}
+    </p>
+  );
 }
 
 /** The empty Contacts list: "No contacts yet." and, where a contact can be added (not in a Nevermore support session, not on an archived account), "Add a contact". */

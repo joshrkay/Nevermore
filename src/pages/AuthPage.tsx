@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { HOME_PATH } from "@/data/home";
 import { useNavigate, useLocation, Link, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { BrandMark, Wordmark } from "@/components/BrandMark";
@@ -6,6 +7,8 @@ import FirmName from "@/components/FirmName";
 import LegalLinks from "@/components/LegalLinks";
 import { useAuth } from "@/hooks/useAuth";
 import { authErrorMessage } from "@/data/authRateLimit";
+import { MIN_PASSWORD_LENGTH } from "@/data/passwordPolicy";
+import { FORGOT_PASSWORD_PATH } from "@/lib/authRedirect";
 import { toast } from "sonner";
 
 const AuthPage = () => {
@@ -35,7 +38,8 @@ const AuthPage = () => {
   const fromLocation = routeState?.from;
   // Advisors are given accounts; they don't sign up here.
   const forAdvisor = routeState?.audience === "advisor";
-  const from = fromLocation ? `${fromLocation.pathname}${fromLocation.search ?? ""}` : forAdvisor ? "/advisor" : "/start";
+  const forFirm = fromLocation?.pathname === "/firms/new";
+  const from = fromLocation ? `${fromLocation.pathname}${fromLocation.search ?? ""}` : forAdvisor ? HOME_PATH : "/start";
   const notice =
     routeState?.reason === "expired"
       ? "Your session expired. Sign in again to continue."
@@ -43,7 +47,9 @@ const AuthPage = () => {
         ? "Sign in again to export a whole table."
         : routeState?.reason === "signed_out"
           ? "You've been signed out."
-          : null;
+          : routeState?.reason === "password_reset"
+            ? "Your password is changed, and you're signed out everywhere. Sign in with the new one."
+            : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,7 +125,7 @@ const AuthPage = () => {
         <div className="bg-card border border-border rounded-xl p-8">
           {forAdvisor && <FirmName />}
           <h1 className="font-display text-2xl font-bold text-center mb-2">
-            {linkSentTo ? "Check your email" : forAdvisor ? "Advisor Sign In" : isSignUp ? "Start your intake" : "Welcome Back"}
+            {linkSentTo ? "Check your email" : forAdvisor ? "Advisor Sign In" : isSignUp ? (forFirm ? "Sign up your firm" : "Start your intake") : "Welcome Back"}
           </h1>
           <p className="text-sm text-muted-foreground text-center mb-8">
             {linkSentTo
@@ -127,7 +133,9 @@ const AuthPage = () => {
               : forAdvisor
                 ? "Sign in with your advisor account to continue."
                 : isSignUp
-                  ? "Create an account, then chat with Lenore to build your packet."
+                  ? forFirm
+                    ? "Create an account, then set up your firm."
+                    : "Create an account, then chat with Lenore to build your packet."
                   : "Sign in to continue your session."}
           </p>
 
@@ -239,9 +247,20 @@ const AuthPage = () => {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 required
-                minLength={6}
+                minLength={MIN_PASSWORD_LENGTH}
                 className="w-full bg-muted border border-border rounded-lg px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/50 transition-colors"
               />
+              {!isSignUp && (
+                <p className="text-right mt-1.5">
+                  <Link
+                    to={FORGOT_PASSWORD_PATH}
+                    state={{ audience: routeState?.audience, from: fromLocation }}
+                    className="text-xs text-primary hover:text-primary/80 transition-colors"
+                  >
+                    Forgot your password?
+                  </Link>
+                </p>
+              )}
             </div>
 
             <button

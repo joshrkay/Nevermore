@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 const auth = {
   user: null as { id: string } | null,
@@ -19,14 +19,22 @@ vi.mock("sonner", () => ({ toast }));
 
 const { default: AuthPage } = await import("./AuthPage");
 
+const ForgotProbe = () => {
+  const { state } = useLocation();
+  return <p data-testid="forgot">{JSON.stringify(state)}</p>;
+};
+
 const renderLogin = (state?: Record<string, unknown>) =>
   render(
     <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
       <Routes>
         <Route path="/login" element={<AuthPage />} />
         <Route path="/advisor" element={<p>Advisor queue</p>} />
+        <Route path="/home" element={<p>Home page</p>} />
         <Route path="/advisor/submissions/:id" element={<p>One submission</p>} />
         <Route path="/start" element={<p>The Chamber</p>} />
+        <Route path="/firms/new" element={<p>Sign up your firm form</p>} />
+        <Route path="/forgot-password" element={<ForgotProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -114,10 +122,10 @@ describe("AuthPage", () => {
     expect(await screen.findByText("One submission")).toBeInTheDocument();
   });
 
-  it("takes an advisor with no remembered page to the queue, not the prospect intake", async () => {
+  it("takes an advisor with no remembered page to Home, not the prospect intake", async () => {
     renderLogin({ audience: "advisor", reason: "signed_out" });
     signInAs("adv@example.com");
-    await waitFor(() => expect(screen.getByText("Advisor queue")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Home page")).toBeInTheDocument());
     expect(screen.queryByText("The Chamber")).not.toBeInTheDocument();
   });
 
@@ -130,6 +138,15 @@ describe("AuthPage", () => {
   it("opens on creating an account for a visitor sent here because guest sessions aren't available", () => {
     renderLogin({ reason: "account_needed", from: { pathname: "/start" } });
     expect(screen.getByRole("heading", { name: "Start your intake" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create Account" })).toBeInTheDocument();
+  });
+
+  // Break caught: a firm that came from "Sign up your firm" is told it is starting an intake.
+  it("opens on creating an account for someone sent from Sign up your firm, and says so", () => {
+    renderLogin({ reason: "account_needed", from: { pathname: "/firms/new" } });
+    expect(screen.getByRole("heading", { name: "Sign up your firm" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Start your intake" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/chat with Lenore/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create Account" })).toBeInTheDocument();
   });
 
@@ -155,6 +172,21 @@ describe("AuthPage", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Use a different email" }));
       expect(screen.getByRole("button", { name: "Create Account" })).toBeInTheDocument();
+    });
+
+    // Break caught: a firm that signed up an account from /firms/new is dropped on the intake, or on the bare homepage, instead of the form it came for.
+    it("brings someone who came from Sign up your firm back to /firms/new, by the emailed link and by the code", async () => {
+      renderLogin({ reason: "account_needed", from: { pathname: "/firms/new" } });
+      fireEvent.change(screen.getByPlaceholderText("you@company.com"), { target: { value: "pat@example.com" } });
+      fireEvent.change(screen.getByPlaceholderText("••••••••"), { target: { value: "hunter22" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
+      const input = await screen.findByLabelText("6-digit code");
+      expect(auth.signUp).toHaveBeenCalledWith("pat@example.com", "hunter22", undefined, "/firms/new");
+      fireEvent.click(screen.getByRole("button", { name: "Send a new email" }));
+      await waitFor(() => expect(auth.resendConfirmation).toHaveBeenCalledWith("pat@example.com", "/firms/new"));
+      fireEvent.change(input, { target: { value: "123456" } });
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      expect(await screen.findByText("Sign up your firm form")).toBeInTheDocument();
     });
 
     it("confirms the account with the emailed code and goes on to the Chamber", async () => {
@@ -241,5 +273,25 @@ describe("AuthPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(auth.verifySignupCode).toHaveBeenCalledWith("pat@example.com", "654321"));
     expect(await screen.findByText("The Chamber")).toBeInTheDocument();
+  });
+
+  describe("password reset", () => {
+    it("offers a way to reset a forgotten password on the sign-in form, and not on sign-up", () => {
+      renderLogin();
+      expect(screen.getByRole("link", { name: /forgot your password/i })).toHaveAttribute("href", "/forgot-password");
+      fireEvent.click(screen.getByRole("button", { name: "Create one" }));
+      expect(screen.queryByRole("link", { name: /forgot your password/i })).toBeNull();
+    });
+
+    it("takes an advisor's reset back to the advisor's sign-in", () => {
+      renderLogin({ audience: "advisor", from: { pathname: "/advisor" } });
+      fireEvent.click(screen.getByRole("link", { name: /forgot your password/i }));
+      expect(JSON.parse(screen.getByTestId("forgot").textContent!)).toEqual({ audience: "advisor", from: { pathname: "/advisor" } });
+    });
+
+    it("tells the person who just reset their password that they are signed out everywhere", () => {
+      renderLogin({ reason: "password_reset" });
+      expect(screen.getByRole("status")).toHaveTextContent(/password is changed.*sign in with the new one/i);
+    });
   });
 });

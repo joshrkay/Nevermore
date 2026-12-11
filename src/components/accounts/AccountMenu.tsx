@@ -8,7 +8,7 @@ import { toast } from "@/hooks/use-toast";
 import { listFirmMembers } from "@/lib/accountsApi";
 import { archiveAccount, changeAccountOwner, deleteAccount } from "@/lib/accountActionsApi";
 import { restoreWithWords, wordsOf, type ActionAccount } from "./restoreWithWords";
-import { AccountError } from "@/lib/accountPageApi";
+import { Refusal } from "@/lib/refusal";
 
 // Archive, restore, delete and change the owner of one account (story CRM-A1.1c), from a row of the Accounts table and from the account's page. The database
 // decides who may (the level rule, D-209), a closing firm and Nevermore support, and an account that has an opportunity (it can only be archived); every refusal
@@ -110,7 +110,7 @@ function DeleteDialog({ firmId, account, onClose, onDone, onArchiveInstead }: Di
       onClose();
       onDone("deleted");
     } catch (e) {
-      setHoldsIntake(e instanceof AccountError && e.kind === "hasOpportunities");
+      setHoldsIntake(e instanceof Refusal && e.kind === "hasOpportunities");
       setProblem(wordsOf(e, "Couldn't delete the account. Try again."));
       setBusy(false);
     }
@@ -121,7 +121,7 @@ function DeleteDialog({ firmId, account, onClose, onDone, onArchiveInstead }: Di
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {account.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This deletes the account with its contacts, calls, notes and tasks, and cannot be undone. An account that has opportunities can only be archived.
+            This deletes the account with its contacts, calls, notes, tasks, placements and renewals, and cannot be undone. An account that has opportunities can only be archived.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <Problem message={problem} />

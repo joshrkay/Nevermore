@@ -8,10 +8,7 @@
 // flattened to one line (a request's message keeps its line breaks), capped, and HTML-escaped before it
 // reaches a message.
 
-export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert";
-
-/** The kinds sent to the prospect's own address; the database's public.outbox_kind_reaches_prospect agrees. */
-export const PROSPECT_KINDS: readonly OutboxKind[] = ["prospect_confirmation", "information_request", "draft_expiry_reminder"];
+export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert" | "lead_from_link" | "firm_waiting" | "firm_decision" | "market_request" | "market_answer" | "daily_summary" | "mailbox_reminder" | "peo_request";
 
 export interface AdvisorNotification {
   /** The intake's File ID. Named `reference` in the queued payload, which rows already queued keep. */
@@ -77,6 +74,49 @@ export interface ExportAlert {
   exportsInHour: number;
   /** When the database took the rows, as `YYYY-MM-DDTHH:MM:SSZ` (UTC). */
   exportedAt: string;
+}
+
+/** The notice to a firm's owners that a visitor on the firm's link asked to be contacted (public.request_contact): who, which firm, which lead and when. Never the visitor's email, phone or message. */
+export interface LeadFromLink {
+  visitorName: string;
+  /** The visitor's business, when they gave one. */
+  business: string | null;
+  firmName: string;
+  /** The lead's id, for the link to /leads/<id>. */
+  leadId: string;
+  /** When the lead was made, as `YYYY-MM-DDTHH:MM:SSZ` (UTC). */
+  requestedAt: string;
+}
+
+/** The notice to the platform admins that a firm signed up and waits for a decision (public.queue_firm_signup_emails): which firm, at which address, signed up by whom. */
+export interface FirmWaiting {
+  firmName: string;
+  /** The address the firm asked for, as the database holds it (lower case). */
+  address: string;
+  signedUpByEmail: string;
+}
+
+/** A PEO asked to be listed on the public /peos page (public.queue_peo_request_email). It names no firm and no recipient: the platform admins are looked up when it is sent. */
+export interface PeoRequestNotice {
+  name: string;
+  /** Where the person is reached, as the form took it. An admin's reply goes here. */
+  email: string;
+  peoName: string;
+  role: string | null;
+  /** What they wrote, on one line and at most 500 characters. */
+  message: string | null;
+}
+
+/** The notice to the person who signed a firm up that an admin approved or refused it (public.queue_firm_decision_email). */
+export interface FirmDecision {
+  /** Who signed the firm up, fixed when the decision was made: the only address it goes to. */
+  recipientEmail: string;
+  firmName: string;
+  /** The firm's address, as the database holds it (lower case). */
+  address: string;
+  approved: boolean;
+  /** The admin's note, as one line, when they gave one. */
+  note: string | null;
 }
 
 export interface ProspectConfirmation {
@@ -241,6 +281,153 @@ export function parseExportAlert(raw: unknown): ExportAlert | null {
   if (typeof exportsInHour !== "number" || !Number.isInteger(exportsInHour) || exportsInHour < 1) return null;
   if (typeof large !== "boolean") return null;
   return { memberEmail, firmName, tableLabel, rowCount, large, exportsInHour, exportedAt };
+}
+
+const LEAD_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The lead alert's fields, or null without all of them. Only these are ever read: the visitor's email, phone and message never reach an email. */
+export function parseLeadFromLink(raw: unknown): LeadFromLink | null {
+  const p = asObject(raw);
+  const visitorName = p && oneLine(p.visitor_name, 200);
+  const firmName = p && oneLine(p.firm_name, 200);
+  const requestedAt = p && oneLine(p.requested_at, 20);
+  const leadId = p && typeof p.lead_id === "string" ? p.lead_id : null;
+  if (!p || !visitorName || !firmName || !leadId || !LEAD_ID_SHAPE.test(leadId)) return null;
+  if (requestedAt === null || !CERTIFIED_AT.test(requestedAt) || !Number.isFinite(Date.parse(requestedAt))) return null;
+  return { visitorName, business: oneLine(p.business, 200), firmName, leadId, requestedAt };
+}
+
+/** The firm-waiting notice's fields, or null without the firm's name, its address and who signed it up. Only these are ever read. */
+export function parseFirmWaiting(raw: unknown): FirmWaiting | null {
+  const p = asObject(raw);
+  const firmName = p && oneLine(p.firm_name, 200);
+  const address = p && oneLine(p.address, 100);
+  const signedUpByEmail = p && asEmail(p.signed_up_by_email);
+  return firmName && address && signedUpByEmail ? { firmName, address, signedUpByEmail } : null;
+}
+
+/** The PEO request's fields, or null without a name, an address to answer and the PEO's name. Only these are ever read. */
+export function parsePeoRequest(raw: unknown): PeoRequestNotice | null {
+  const p = asObject(raw);
+  const name = p && oneLine(p.name, 120);
+  const email = p && asEmail(p.email);
+  const peoName = p && oneLine(p.peo_name, 120);
+  return name && email && peoName ? { name, email, peoName, role: oneLine(p.role, 120), message: oneLine(p.message, 500) } : null;
+}
+
+/** The decision notice's fields, or null without the address to send to, the firm's name and address, and which way it went. Only these are ever read. */
+export function parseFirmDecision(raw: unknown): FirmDecision | null {
+  const p = asObject(raw);
+  const recipientEmail = p && asEmail(p.recipient_email);
+  const firmName = p && oneLine(p.firm_name, 200);
+  const address = p && oneLine(p.address, 100);
+  if (!p || !recipientEmail || !firmName || !address || typeof p.approved !== "boolean") return null;
+  return { recipientEmail, firmName, address, approved: p.approved, note: oneLine(p.note, 500) };
+}
+
+/** A firm asked for a PEO or carrier that isn't listed (public.queue_market_request_emails). It names no recipient: the platform admins are looked up when it is sent. */
+export interface MarketRequestNotice {
+  firmName: string;
+  marketName: string;
+  /** What it quotes: "peo", or "workers_comp" for a carrier. Anything else reads as a PEO, as the browser reads it. */
+  line: "peo" | "workers_comp";
+}
+
+/** A platform admin's answer to that request, for the person who asked. */
+export interface MarketAnswerNotice extends MarketRequestNotice {
+  recipientEmail: string;
+  /** The firm's address, as the database holds it (lower case). */
+  address: string;
+  listed: boolean;
+  answer: string | null;
+}
+
+/** One line of a daily summary: what kind it is, the record's name, what it is about, and when. */
+export interface SummaryLine {
+  kind: "new_mail" | "intake_certified" | "quote_expiring" | "intake_quiet" | "task_due" | "lead_quiet";
+  name: string | null;
+  about: string | null;
+  at: string;
+}
+
+/** What needs one member of a firm today (public.queue_daily_summaries): the first lines and how many there are in all. */
+export interface DailySummary {
+  recipientEmail: string;
+  firmName: string;
+  address: string;
+  /** The member's own day, YYYY-MM-DD, and the zone it is in. */
+  day: string;
+  timeZone: string;
+  total: number;
+  lines: SummaryLine[];
+}
+
+const marketLine = (v: unknown): "peo" | "workers_comp" => (v === "workers_comp" ? "workers_comp" : "peo");
+
+/** The request notice's fields, or null without the firm's name and the name asked for. Only these are ever read. */
+export function parseMarketRequest(raw: unknown): MarketRequestNotice | null {
+  const p = asObject(raw);
+  const firmName = p && oneLine(p.firm_name, 200);
+  const marketName = p && oneLine(p.market_name, 80);
+  return p && firmName && marketName ? { firmName, marketName, line: marketLine(p.line) } : null;
+}
+
+/** The answer notice's fields, or null without the address to send to, the firm, the name asked for and which way it went. Only these are ever read. */
+export function parseMarketAnswer(raw: unknown): MarketAnswerNotice | null {
+  const p = asObject(raw);
+  const request = parseMarketRequest(raw);
+  const recipientEmail = p && asEmail(p.recipient_email);
+  const address = p && oneLine(p.address, 100);
+  if (!p || !request || !recipientEmail || !address || typeof p.listed !== "boolean") return null;
+  return { ...request, recipientEmail, address, listed: p.listed, answer: oneLine(p.answer, 500) };
+}
+
+const SUMMARY_KINDS = ["new_mail", "intake_certified", "quote_expiring", "intake_quiet", "task_due", "lead_quiet"] as const;
+const SUMMARY_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** As many lines as the database puts in one summary (public.queue_daily_summaries); more than this is not read. */
+export const SUMMARY_MAX_LINES = 20;
+
+/**
+ * The daily summary's fields, or null without the address to send to, the firm, the day and at least one line that can be read. A line of a kind this
+ * build does not know, or with no time, is left out and the rest still go: the count of all of them is the database's.
+ */
+export function parseDailySummary(raw: unknown): DailySummary | null {
+  const p = asObject(raw);
+  const recipientEmail = p && asEmail(p.recipient_email);
+  const firmName = p && oneLine(p.firm_name, 200);
+  const address = p && oneLine(p.address, 100);
+  const day = p && typeof p.day === "string" && SUMMARY_DAY.test(p.day) ? p.day : null;
+  const timeZone = (p && oneLine(p.time_zone, 64)) || "UTC";
+  if (!p || !recipientEmail || !firmName || !address || !day || !Array.isArray(p.lines)) return null;
+  const lines: SummaryLine[] = [];
+  for (const item of p.lines.slice(0, SUMMARY_MAX_LINES)) {
+    const l = asObject(item);
+    const kind = l && SUMMARY_KINDS.find((k) => k === l.kind);
+    if (!l || !kind || typeof l.at !== "string" || !Number.isFinite(Date.parse(l.at))) continue;
+    lines.push({ kind, name: oneLine(l.name, 200), about: oneLine(l.about, 200), at: l.at });
+  }
+  if (lines.length === 0) return null;
+  const total = typeof p.total === "number" && Number.isInteger(p.total) && p.total >= lines.length ? p.total : lines.length;
+  return { recipientEmail, firmName, address, day, timeZone, total, lines };
+}
+
+/** A reminder an owner sent to a member with no mailbox connected (public.remind_to_connect_mailbox, CRM-X2.1). */
+export interface MailboxReminder {
+  recipientEmail: string;
+  firmName: string;
+  address: string;
+  /** The owner who asked: their name, else their email. */
+  askedBy: string;
+}
+
+/** The reminder's fields, or null without the address to send to, the firm, its address and who asked. Only these are ever read. */
+export function parseMailboxReminder(raw: unknown): MailboxReminder | null {
+  const p = asObject(raw);
+  const recipientEmail = p && asEmail(p.recipient_email);
+  const firmName = p && oneLine(p.firm_name, 200);
+  const address = p && oneLine(p.address, 100);
+  const askedBy = p && oneLine(p.asked_by, 200);
+  return p && recipientEmail && firmName && address && askedBy ? { recipientEmail, firmName, address, askedBy } : null;
 }
 
 /** The confirmation's fields, or null without a usable reference and recipient address. */
@@ -514,6 +701,231 @@ export function renderExportAlert(n: ExportAlert): RenderedEmail {
   const detail = "Every export is in the firm's record of who did what, which an owner can read.";
   const text = [headline, "", ...why, "", detail, "", SIGN_OFF].join("\n");
   const html = layout(subject, headline, `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>${why.map((w) => `<p style="margin:0 0 16px;">${escapeHtml(w)}</p>`).join("")}<p style="margin:0;">${escapeHtml(detail)}</p>`);
+  return { subject, text, html };
+}
+
+export interface LeadContext {
+  /** Where an owner opens the lead (/leads/<id>), behind sign-in. */
+  leadUrl: string;
+}
+
+/**
+ * The email to a firm's owners when a visitor on the firm's link asked to be contacted: who, their business if given, when, and a link to the lead. The visitor's
+ * email address, phone and message stay in the product behind sign-in; none of them is in the payload or in this email.
+ */
+export function renderLeadFromLink(n: LeadFromLink, ctx: LeadContext): RenderedEmail {
+  const headline = `${n.visitorName} asked ${n.firmName} to contact them.`;
+  const subject = `${n.visitorName} asked ${n.firmName} to contact them`;
+  const details: [string, string][] = [
+    ...(n.business ? ([["Business", n.business]] as [string, string][]) : []),
+    ["Asked", utcStamp(n.requestedAt)],
+  ];
+  const footnote = "Their contact details and message are on the lead, not in this email. Opening the lead needs your sign-in.";
+  const text = [headline, "", ...details.map(([label, value]) => `${label}: ${value}`), "", "Open the lead:", ctx.leadUrl, "", footnote, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+<table style="border-collapse:collapse;margin:0 0 20px;">${details.map(([l, v]) => row(l, v)).join("")}</table>
+${button(ctx.leadUrl, "Open the lead")}
+${small(footnote)}`,
+  );
+  return { subject, text, html };
+}
+
+export interface FirmWaitingContext {
+  /** Where an admin decides on the firm (/advisor/firms), behind sign-in. */
+  firmsUrl: string;
+}
+
+/** The email to every platform admin when a firm signs up: which firm, at which address, who signed it up, and a link to the Firms page where it is approved or refused. */
+export function renderFirmWaiting(n: FirmWaiting, ctx: FirmWaitingContext): RenderedEmail {
+  const headline = `${n.firmName} signed up and is waiting for approval.`;
+  const subject = `${n.firmName} is waiting for approval`;
+  const details: [string, string][] = [
+    ["Firm", n.firmName],
+    ["Address", n.address],
+    ["Signed up by", n.signedUpByEmail],
+  ];
+  const footnote = "Opening the page needs your admin sign-in. Until you decide, the firm cannot send anything.";
+  const text = [headline, "", ...details.map(([label, value]) => `${label}: ${value}`), "", "Approve or refuse it:", ctx.firmsUrl, "", footnote, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+<table style="border-collapse:collapse;margin:0 0 20px;">${details.map(([l, v]) => row(l, v)).join("")}</table>
+${button(ctx.firmsUrl, "Open the Firms page")}
+${small(footnote)}`,
+  );
+  return { subject, text, html };
+}
+
+/** Where a firm is reached: its address in front of the app's own host (`https://nevermorepeo.com` makes `https://<address>.nevermorepeo.com`). */
+export function firmAddressUrl(appBaseUrl: string, address: string): string {
+  const base = new URL(appBaseUrl);
+  return `${base.protocol}//${address}.${base.host}`;
+}
+
+export interface FirmDecisionContext {
+  /** Where the firm is reached: https://<address>.<the site's domain>. */
+  firmUrl: string;
+  supportEmail: string;
+}
+
+/**
+ * The email to the person who signed a firm up when an admin decided on it. Approved: the link to the firm's address and the next step, inviting the team.
+ * Refused: the admin's note if there is one and the support address, and no link (the address is not theirs to use).
+ */
+export function renderFirmDecision(n: FirmDecision, ctx: FirmDecisionContext): RenderedEmail {
+  const support = `Questions? Write to ${ctx.supportEmail}.`;
+  if (!n.approved) {
+    const subject = `Your request for ${n.firmName} on ${BRAND}`;
+    const headline = `${n.firmName} was not approved.`;
+    const reason = n.note ? `What we noted: ${n.note}` : null;
+    const help = `If you think this is a mistake, or you would like to try again, write to ${ctx.supportEmail}.`;
+    const text = [headline, "", ...(reason ? [reason, ""] : []), help, "", SIGN_OFF].join("\n");
+    const html = layout(
+      subject,
+      headline,
+      `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>${reason ? `<p style="margin:0 0 16px;">${escapeHtml(reason)}</p>` : ""}
+<p style="margin:0;">${escapeHtml(help)}</p>`,
+    );
+    return { subject, text, html };
+  }
+  const subject = `${n.firmName} is approved on ${BRAND}`;
+  const headline = `${n.firmName} has been approved.`;
+  const next = "Sign in at your firm's address, open Invitations and invite your team. Each person you invite gets an email with a link to join.";
+  const text = [headline, "", "Your firm's address:", ctx.firmUrl, "", "What happens next", next, "", support, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+${button(ctx.firmUrl, "Open your firm")}
+<p style="margin:0 0 4px;font-weight:bold;">What happens next</p>
+<p style="margin:0 0 16px;">${escapeHtml(next)}</p>
+${small(support)}`,
+  );
+  return { subject, text, html };
+}
+
+const marketWord = (line: "peo" | "workers_comp") => (line === "workers_comp" ? "workers' comp carrier" : "PEO");
+
+/** The email to every platform admin when a firm asks for a PEO or carrier that isn't listed: who asked, for what, and a link to the PEOs page where it is answered. */
+export function renderMarketRequest(n: MarketRequestNotice, ctx: { peosUrl: string }): RenderedEmail {
+  const headline = `${n.firmName} asked for a ${marketWord(n.line)} that isn't listed: ${n.marketName}.`;
+  const subject = `${n.firmName} asked for ${n.marketName}`;
+  const details: [string, string][] = [["Firm", n.firmName], ["Asked for", n.marketName], ["What it quotes", n.line === "workers_comp" ? "Workers' comp" : "PEO"]];
+  const footnote = "Opening the page needs your admin sign-in. The firm reads your answer there, and the person who asked is emailed it.";
+  const text = [headline, "", ...details.map(([label, value]) => `${label}: ${value}`), "", "Answer it:", ctx.peosUrl, "", footnote, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+<table style="border-collapse:collapse;margin:0 0 20px;">${details.map(([l, v]) => row(l, v)).join("")}</table>
+${button(ctx.peosUrl, "Open the PEOs page")}
+${small(footnote)}`,
+  );
+  return { subject, text, html };
+}
+
+/** The email to every platform admin when a PEO asks to be listed: who, from which PEO, what they wrote, and a link to the list of requests. Replying goes to the PEO. */
+export function renderPeoRequest(n: PeoRequestNotice, ctx: { requestsUrl: string }): RenderedEmail {
+  const headline = `${n.name} from ${n.peoName} asked to be listed.`;
+  const subject = `${n.peoName} asked to be listed`;
+  const details: [string, string][] = [["Name", n.name], ["PEO", n.peoName], ["Email", n.email]];
+  if (n.role) details.push(["Role", n.role]);
+  if (n.message) details.push(["Message", n.message]);
+  const footnote = "Reply to this email to write to them. Opening the page needs your admin sign-in.";
+  const text = [headline, "", ...details.map(([label, value]) => `${label}: ${value}`), "", "All requests:", ctx.requestsUrl, "", footnote, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+<table style="border-collapse:collapse;margin:0 0 20px;">${details.map(([l, v]) => row(l, v)).join("")}</table>
+${button(ctx.requestsUrl, "Open the PEO requests")}
+${small(footnote)}`,
+  );
+  return { subject, text, html };
+}
+
+/** The email to the person who asked, with the answer: listed, with a link to the firm's PEOs page, or not, with the reason given. */
+export function renderMarketAnswer(n: MarketAnswerNotice, ctx: { peosUrl: string; supportEmail: string }): RenderedEmail {
+  const subject = n.listed ? `${n.marketName} is now listed on ${BRAND}` : `Your request for ${n.marketName} on ${BRAND}`;
+  const headline = n.listed
+    ? `${n.marketName} is now listed, so ${n.firmName} can send to it once the employer authorizes it.`
+    : `${n.marketName} was not added to the list.`;
+  const said = n.answer ? `What we noted: ${n.answer}` : null;
+  const support = `Questions? Write to ${ctx.supportEmail}.`;
+  const text = [headline, "", ...(said ? [said, ""] : []), "Your firm's requests:", ctx.peosUrl, "", support, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>${said ? `<p style="margin:0 0 16px;">${escapeHtml(said)}</p>` : ""}
+${button(ctx.peosUrl, "Open the PEOs page")}
+${small(support)}`,
+  );
+  return { subject, text, html };
+}
+
+const SUMMARY_KIND_WORDS: Record<SummaryLine["kind"], string> = {
+  new_mail: "New mail", intake_certified: "Intake certified", quote_expiring: "Quote expiring", intake_quiet: "Intake quiet", task_due: "Task due", lead_quiet: "Lead quiet",
+};
+
+/** A line's day, in the member's own zone: "Dec 4". A zone the runtime does not know falls back to UTC, so a line is never dropped for its zone. */
+function summaryDay(at: string, timeZone: string): string {
+  const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+  try {
+    return new Date(at).toLocaleDateString("en-US", { ...options, timeZone });
+  } catch {
+    return new Date(at).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
+  }
+}
+
+/** One line as a sentence: "Quote expiring: Reyes Bakery, Harbor PEO (Dec 4)". */
+export function summaryLineWords(l: SummaryLine, timeZone: string): string {
+  const what = [l.name, l.about].filter((v): v is string => !!v).join(", ");
+  return `${SUMMARY_KIND_WORDS[l.kind]}: ${what || "a record"} (${summaryDay(l.at, timeZone)})`;
+}
+
+/**
+ * The daily summary to one member: what needs them in the firm today, each line a record's name and what it is about, how many more there are, a link to
+ * Home, and where to turn the email off. It names records and never holds an intake's answers.
+ */
+export function renderDailySummary(n: DailySummary, ctx: { homeUrl: string; settingsUrl: string }): RenderedEmail {
+  const things = n.total === 1 ? "1 thing needs you" : `${n.total} things need you`;
+  const subject = `${things} at ${n.firmName}`;
+  const headline = `${things} at ${n.firmName} today.`;
+  const lines = n.lines.map((l) => summaryLineWords(l, n.timeZone));
+  const more = n.total > n.lines.length ? `And ${n.total - n.lines.length} more on Home.` : null;
+  const footnote = "You get this on weekday mornings when something needs you. Turn it off, or change your time zone, in Settings:";
+  const text = [headline, "", ...lines.map((l) => `- ${l}`), ...(more ? ["", more] : []), "", "Open Home:", ctx.homeUrl, "", footnote, ctx.settingsUrl, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+<ul style="margin:0 0 16px;padding-left:20px;">${lines.map((l) => `<li style="margin:0 0 6px;">${escapeHtml(l)}</li>`).join("")}</ul>
+${more ? `<p style="margin:0 0 16px;">${escapeHtml(more)}</p>` : ""}${button(ctx.homeUrl, "Open Home")}
+${small(`${footnote} ${ctx.settingsUrl}`)}`,
+  );
+  return { subject, text, html };
+}
+
+/**
+ * The reminder to one member: who asked them to connect their email, why (what they send from the product then goes from their own address), that
+ * it only sends, and a link to their mailbox page at the firm's own address (CRM-X2.1).
+ */
+export function renderMailboxReminder(n: MailboxReminder, ctx: { mailboxUrl: string }): RenderedEmail {
+  const subject = `Connect your email to ${BRAND} for ${n.firmName}`;
+  const headline = `${n.askedBy} at ${n.firmName} asked you to connect your email to ${BRAND}, so the messages you send from it go from your own address.`;
+  const how = `It takes a minute: sign in with Google or Microsoft and allow sending. ${BRAND} only sends from it; your inbox stays yours.`;
+  const text = [headline, "", how, "", "Connect your email:", ctx.mailboxUrl, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    headline,
+    `<p style="margin:0 0 16px;">${escapeHtml(headline)}</p>
+<p style="margin:0 0 16px;">${escapeHtml(how)}</p>
+${button(ctx.mailboxUrl, "Connect your email")}`,
+  );
   return { subject, text, html };
 }
 

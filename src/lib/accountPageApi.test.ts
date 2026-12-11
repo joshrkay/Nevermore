@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { getAccountPage, listAccountFiles, listAccountTab, updateAccount, getSubmissionAccount, AccountError, ACCOUNT_FILES_PAGE_SIZE } = await import("./accountPageApi");
-const { AdvisorApiError } = await import("./advisorApi");
+const { getAccountPage, listAccountFiles, listAccountTab, updateAccount, getSubmissionAccount, ACCOUNT_FILES_PAGE_SIZE } = await import("./accountPageApi");
 type AccountEdit = import("./accountPageApi").AccountEdit;
 
 const refused = (code: string, message = "refused") => ({ data: null, error: { code, message } });
@@ -88,7 +88,7 @@ describe("getAccountPage", () => {
       id: "a1", version: 3, name: "Harborview Dental Group", tradeName: "Harborview Dental", website: "https://www.harborviewdental.example", webDomain: "harborviewdental.example",
       phone: "(503) 555-0140", street: "410 SW Alder St", city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", employees: 45,
       statesOfOperation: ["OR", "WA"], currentProvider: "Payroll vendor", source: "employer_intake", archivedAt: null, createdAt: "2026-10-28T10:00:00+00:00",
-      updatedAt: "2026-11-01T10:00:00+00:00", status: "prospect", owner: { id: "u1", name: "Dana Reyes" }, sourcePartner: "Kline CPA",
+      updatedAt: "2026-11-01T10:00:00+00:00", status: "prospect", owner: { id: "u1", name: "Dana Reyes" }, sourcePartner: "Kline CPA", possibleDuplicateOf: null,
     });
     expect(got.canChange).toBe(true);
     expect(got.tabs.contacts).toEqual({
@@ -126,6 +126,14 @@ describe("getAccountPage", () => {
     expect(got.account.status).toBe("client");
   });
 
+  // Catches: the mark dropped on the way (the banner never shows), or an account the person may not see read as one with a name.
+  it("reads the possible-duplicate mark: the account it names, or only that one exists", async () => {
+    rpc.mockResolvedValue({ data: { ...page, account: { ...page.account, possible_duplicate_of: { id: "a9", name: "Harborview Dental" } } }, error: null });
+    expect((await getAccountPage("f1", "a1"))?.account.possibleDuplicateOf).toEqual({ id: "a9", name: "Harborview Dental" });
+    rpc.mockResolvedValue({ data: { ...page, account: { ...page.account, possible_duplicate_of: { id: null, name: null } } }, error: null });
+    expect((await getAccountPage("f1", "a1"))?.account.possibleDuplicateOf).toEqual({ id: null, name: null });
+  });
+
   it("says when the person may not change the account, so the screen shows no Edit", async () => {
     rpc.mockResolvedValue({ data: { ...page, can_change: false }, error: null });
     expect((await getAccountPage("f1", "a1")).canChange).toBe(false);
@@ -147,7 +155,7 @@ describe("getAccountPage", () => {
     ]) {
       rpc.mockResolvedValue({ data: bad, error: null });
       const e = await caught(() => getAccountPage("f1", "a1"));
-      expect(e).toBeInstanceOf(AccountError);
+      expect(e).toBeInstanceOf(Refusal);
       expect(e).toMatchObject({ kind: "failed" });
     }
   });
@@ -157,7 +165,7 @@ describe("getAccountPage", () => {
     expect(await caught(() => getAccountPage("f1", "a1"))).toMatchObject({ kind: "failed", message: "Couldn't load the account. Try again." });
     rpc.mockResolvedValue(refused("PGRST301", "JWT expired"));
     const ended = await caught(() => getAccountPage("f1", "a1"));
-    expect(ended).toBeInstanceOf(AdvisorApiError);
+    expect(ended).toBeInstanceOf(Refusal);
     expect(ended).toMatchObject({ unauthenticated: true });
   });
 });
@@ -314,7 +322,7 @@ describe("updateAccount", () => {
     for (const [code, message, kind, shown] of cases) {
       rpc.mockResolvedValue(refused(code, message));
       const e = await caught(() => updateAccount("f1", "a1", edit, 3));
-      expect(e).toBeInstanceOf(AccountError);
+      expect(e).toBeInstanceOf(Refusal);
       expect(e).toMatchObject({ kind, message: shown, code });
     }
   });
@@ -342,5 +350,15 @@ describe("getSubmissionAccount", () => {
     expect(await caught(() => getSubmissionAccount("f1", "i1"))).toMatchObject({ kind: "failed" });
     rpc.mockResolvedValue(refused("XX000", "boom"));
     expect(await caught(() => getSubmissionAccount("f1", "i1"))).toMatchObject({ kind: "failed" });
+  });
+});
+
+describe("getIntakeSays", () => {
+  // Catches: the list of states the intake certified dropped on the way to the page, so "The intake says TX, CA" never shows.
+  it("hands the page the certified states, provider and employees under its own names, and nothing it was not given", async () => {
+    const { getIntakeSays } = await import("./accountPageApi");
+    rpc.mockResolvedValue({ data: { states_of_operation: ["TX", "CA"], current_provider: "Paychex PEO", employees: 23, fein: "123456789" }, error: null });
+    expect(await getIntakeSays("f1", "a1")).toEqual({ statesOfOperation: ["TX", "CA"], currentProvider: "Paychex PEO", employees: 23 });
+    expect(rpc).toHaveBeenCalledWith("account_intake_says", { p_firm_id: "f1", p_account_id: "a1" });
   });
 });

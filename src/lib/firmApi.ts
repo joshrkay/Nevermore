@@ -12,6 +12,16 @@ export async function fetchFirmName(address: string): Promise<string | null> {
 }
 
 /**
+ * Whether the link at this address takes new intakes now (P-2.1, D-1741, D-1747): a yes or no for anyone, signed in or not, and nothing about the firm.
+ * Only chooses what to show: the database refuses an intake started at a link that takes none, whatever the page says.
+ */
+export async function fetchFirmTakesIntakes(address: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc("firm_takes_intakes", { p_address: address });
+  if (error) throw new Error("Couldn't check this link.");
+  return data === true;
+}
+
+/**
  * Whether the firm at this address is suspended and the signed-in caller is a current member of it (story CRM-P1.8). The
  * database answers true to no one else, so a stranger learns nothing. Only chooses what to show; the database refuses the
  * firm's data to a member of a suspended firm anyway.
@@ -27,6 +37,22 @@ export async function fetchIsMemberOfFirmAddress(address: string): Promise<boole
   const { data, error } = await supabase.rpc("is_member_of_firm_address", { p_address: address });
   if (error) throw new Error("Couldn't check your membership.");
   return data === true;
+}
+
+/**
+ * Whether Nevermore has approved this firm to send to PEOs (D-26, guard_firm_approved_to_send): true or false for a member who can read their firm, null when it can't be read (no row, an error), which the
+ * caller treats as "can't tell". Only chooses what to say before a send; the database refuses a send from an unapproved firm whatever this says.
+ */
+export async function fetchFirmApprovedToSend(firmId: string): Promise<boolean | null> {
+  try {
+    // `firms` isn't in the generated types (src/integrations/supabase/types.ts); a member reads their own firm's row (firms_members_read).
+    const { data, error } = await (supabase as unknown as { from: (t: string) => { select: (c: string) => { eq: (c: string, v: string) => { maybeSingle: () => Promise<{ data: { approved_at: string | null } | null; error: unknown }> } } } })
+      .from("firms").select("approved_at").eq("id", firmId).maybeSingle();
+    if (error || !data) return null;
+    return data.approved_at !== null;
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -7,27 +7,9 @@
 // attempt and its retry cannot deliver a second, different message. The key only rotates when the
 // freeze is cleared, which the database does for a definitive rejection of the first send.
 
-import type { BlockedKind, DispatchConfig } from "./config.ts";
-import { fieldLabels } from "./fieldLabels.ts";
-import {
-  parseAdvisorNotification,
-  parsePeoMailArrived,
-  parseExportAlert,
-  parseFirmClosing,
-  parseMemberLeft,
-  parseDraftExpiryReminder,
-  parseInformationRequest,
-  parseProspectConfirmation,
-  renderAdvisorNotification,
-  renderPeoMailArrived,
-  renderExportAlert,
-  renderFirmClosing,
-  renderMemberLeft,
-  renderDraftExpiryReminder,
-  renderInformationRequest,
-  renderProspectConfirmation,
-  type OutboxKind,
-} from "./messages.ts";
+import { kindReadiness, type BlockedKind, type DispatchConfig } from "./config.ts";
+import { isAboutIntake, isLookedUp, kindSpec } from "./kinds.ts";
+import type { OutboxKind } from "./messages.ts";
 import type { EmailMessage, SendResult } from "./providers.ts";
 
 /** Seconds to wait after the 1st, 2nd, 3rd and 4th failed attempt. The 5th failure is final. */
@@ -107,6 +89,8 @@ export interface DispatchDeps {
   advisorRecipients: (sessionId: string) => Promise<string[]>;
   /** The addresses of the current owners of a firm: who a "member left" email goes to. Asked each time one is built or resent, like `advisorRecipients`. */
   ownerRecipients: (firmId: string) => Promise<string[]>;
+  /** The addresses of the platform admins: who the email about a firm waiting for a decision goes to. Asked each time one is built or resent, like `ownerRecipients`. */
+  adminRecipients: () => Promise<string[]>;
   log: (line: string) => void;
 }
 
@@ -141,80 +125,21 @@ export interface DispatchSummary {
 
 type Built = { ok: true; message: EmailMessage } | { ok: false; reason: string; final: boolean };
 
-/** The email for an event, or why there is none. A bad payload can never succeed, so it is final. */
-function buildMessage(row: OutboxRow, config: DispatchConfig, advisorTo: string[]): Built {
-  if (row.kind === "member_left") {
-    if (!config.firmNotice.ok) return { ok: false, reason: "not_configured", final: false };
-    const n = parseMemberLeft(row.payload);
-    if (!n) return { ok: false, reason: "invalid_payload", final: true };
-    return { ok: true, message: { from: config.firmNotice.from, to: advisorTo, ...renderMemberLeft(n) } };
-  }
-  if (row.kind === "firm_closing") {
-    if (!config.firmNotice.ok) return { ok: false, reason: "not_configured", final: false };
-    const n = parseFirmClosing(row.payload);
-    if (!n) return { ok: false, reason: "invalid_payload", final: true };
-    return { ok: true, message: { from: config.firmNotice.from, to: advisorTo, ...renderFirmClosing(n) } };
-  }
-  if (row.kind === "export_alert") {
-    if (!config.firmNotice.ok) return { ok: false, reason: "not_configured", final: false };
-    const n = parseExportAlert(row.payload);
-    if (!n) return { ok: false, reason: "invalid_payload", final: true };
-    return { ok: true, message: { from: config.firmNotice.from, to: advisorTo, ...renderExportAlert(n) } };
-  }
-  // Every other kind is about an intake. An event with none can never be built.
+/**
+ * The email for an event, or why there is none. A bad payload can never succeed, so it is final;
+ * settings can be finished later, so a kind that is not configured is not. `recipients` are the
+ * addresses looked up for the event, and go unused by a kind whose payload names its recipient.
+ */
+function buildMessage(row: OutboxRow, config: DispatchConfig, recipients: string[]): Built {
+  const spec = kindSpec(row.kind);
   const sessionId = row.session_id;
-  if (sessionId === null) return { ok: false, reason: "invalid_payload", final: true };
-  if (row.kind === "advisor_notification") {
-    if (!config.advisor.ok) return { ok: false, reason: "not_configured", final: false };
-    const n = parseAdvisorNotification(row.payload);
-    if (!n) return { ok: false, reason: "invalid_payload", final: true };
-    const reviewUrl = `${config.advisor.appBaseUrl}/advisor/submissions/${encodeURIComponent(sessionId)}`;
-    return { ok: true, message: { from: config.advisor.from, to: advisorTo, ...renderAdvisorNotification(n, { reviewUrl }) } };
-  }
-  if (row.kind === "peo_mail_arrived") {
-    if (!config.advisor.ok) return { ok: false, reason: "not_configured", final: false };
-    const n = parsePeoMailArrived(row.payload);
-    if (!n) return { ok: false, reason: "invalid_payload", final: true };
-    // The thread is on the submission page, behind advisor sign-in.
-    const reviewUrl = `${config.advisor.appBaseUrl}/advisor/submissions/${encodeURIComponent(sessionId)}`;
-    return { ok: true, message: { from: config.advisor.from, to: advisorTo, ...renderPeoMailArrived(n, { reviewUrl }) } };
-  }
-  if (row.kind === "prospect_confirmation") {
-    if (!config.prospect.ok) return { ok: false, reason: "not_configured", final: false };
-    const c = parseProspectConfirmation(row.payload);
-    if (!c) return { ok: false, reason: "invalid_payload", final: true };
-    const { from, supportEmail, responseTime } = config.prospect;
-    return {
-      ok: true,
-      message: { from, to: [c.recipientEmail], replyTo: supportEmail, ...renderProspectConfirmation(c, { supportEmail, responseTime }) },
-    };
-  }
-  if (row.kind === "information_request" || row.kind === "draft_expiry_reminder") {
-    if (!config.prospectLink.ok) return { ok: false, reason: "not_configured", final: false };
-    const { from, supportEmail, appBaseUrl } = config.prospectLink;
-    const intakeUrl = `${appBaseUrl}/start?session=${encodeURIComponent(sessionId)}`;
-    if (row.kind === "information_request") {
-      const r = parseInformationRequest(row.payload);
-      if (!r) return { ok: false, reason: "invalid_payload", final: true };
-      return {
-        ok: true,
-        message: {
-          from, to: [r.recipientEmail], replyTo: supportEmail,
-          ...renderInformationRequest(r, { supportEmail, intakeUrl, fieldLabels: fieldLabels(r.fields) }),
-        },
-      };
-    }
-    const d = parseDraftExpiryReminder(row.payload);
-    if (!d) return { ok: false, reason: "invalid_payload", final: true };
-    return {
-      ok: true,
-      message: {
-        from, to: [d.recipientEmail], replyTo: supportEmail,
-        ...renderDraftExpiryReminder(d, { supportEmail, intakeUrl, profileUrl: `${appBaseUrl}/profile` }),
-      },
-    };
-  }
-  return { ok: false, reason: "unknown_kind", final: true };
+  // An event about an intake that names none can never be built. A kind we do not know is held to the same rule first.
+  if ((!spec || isAboutIntake(spec.to)) && sessionId === null) return { ok: false, reason: "invalid_payload", final: true };
+  if (!spec) return { ok: false, reason: "unknown_kind", final: true };
+  const settings = config[spec.needs];
+  if (!settings.ok) return { ok: false, reason: "not_configured", final: false };
+  const message = spec.build(row.payload, { settings, sessionId, recipients });
+  return message ? { ok: true, message } : { ok: false, reason: "invalid_payload", final: true };
 }
 
 const asRecord = (raw: unknown): Record<string, unknown> | null =>
@@ -244,8 +169,11 @@ function firstRecipients(value: unknown): string[] | null {
   return Array.isArray(value) && value.length > 0 && value.every((a) => typeof a === "string") ? (value as string[]) : null;
 }
 
-/** The kinds sent to people of a firm, whose recipients are looked up at each send and fixed at the first preparation (D-35, D-102). */
-const isAdvisorKind = (kind: string) => kind === "advisor_notification" || kind === "peo_mail_arrived" || kind === "member_left" || kind === "firm_closing" || kind === "export_alert";
+/** The kinds sent to people of a firm or to the platform admins, whose recipients are looked up at each send and fixed at the first preparation (D-35, D-102). */
+const isAdvisorKind = (kind: string) => {
+  const spec = kindSpec(kind);
+  return spec !== undefined && isLookedUp(spec.to);
+};
 
 /** Whether a frozen message may still go as stored: an advisor alert only while everyone it names is still a current member (D-35: new joiners do not matter here). */
 function namesOnly(pending: PendingSend, current: string[], kind: string): boolean {
@@ -267,14 +195,19 @@ async function prepare(row: OutboxRow, deps: DispatchDeps): Promise<Prepared> {
   // An advisor alert goes to the current members of the intake's firm, asked for now: a stored message that names someone who has
   // since left is not sent, and nothing is sent when the firm has no one to tell or the answer can't be had.
   let advisorTo: string[] = [];
-  if (isAdvisorKind(row.kind)) {
+  const audience = kindSpec(row.kind)?.to;
+  if (audience !== undefined && isLookedUp(audience)) {
     try {
-      // A firm's own email (a member left, a request to close, a large export) goes to the firm's owners; an intake's alert, to the members of the intake's firm.
-      if (row.kind === "member_left" || row.kind === "firm_closing" || row.kind === "export_alert") {
+      if (audience === "admins") {
+        // The platform admins, whoever they are now; the event names a firm only for its own sake.
+        advisorTo = await deps.adminRecipients();
+      } else if (audience === "owners") {
+        // A firm's own email (a member left, a request to close, a large export, a visitor asking to be contacted) goes to the firm's owners.
         // An event that names no firm has no one to tell and never will: it is not looked up by a null id.
         if (!row.firm_id) return { outcome: "fail", reason: "invalid_payload", final: true };
         advisorTo = await deps.ownerRecipients(row.firm_id);
       } else {
+        // An intake's alert goes to the members of the intake's firm.
         if (row.session_id === null) return { outcome: "fail", reason: "invalid_payload", final: true };
         advisorTo = await deps.advisorRecipients(row.session_id);
       }
@@ -399,12 +332,9 @@ export async function dispatchEvents(rows: OutboxRow[], deps: DispatchDeps): Pro
 
 /** The kinds this configuration can send, for `claim_outbox_events`. */
 export function sendableKinds(config: DispatchConfig): OutboxKind[] {
-  const kinds: OutboxKind[] = [];
-  if (config.advisor.ok) kinds.push("advisor_notification", "peo_mail_arrived");
-  if (config.firmNotice.ok) kinds.push("member_left", "firm_closing", "export_alert");
-  if (config.prospect.ok) kinds.push("prospect_confirmation");
-  if (config.prospectLink.ok) kinds.push("information_request", "draft_expiry_reminder");
-  return kinds;
+  return kindReadiness(config)
+    .filter(([, readiness]) => readiness.ok)
+    .map(([kind]) => kind);
 }
 
 /**

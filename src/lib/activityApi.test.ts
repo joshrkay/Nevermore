@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { logActivity, updateActivity, addToNote, setTaskDone, getActivityOptions, ActivityError } = await import("./activityApi");
+const { logActivity, updateActivity, addToNote, setTaskDone, getActivityOptions } = await import("./activityApi");
 const { listAccountTab } = await import("./accountPageApi");
 
 const refused = (code: string, message = "refused") => ({ data: null, error: { code, message } });
@@ -47,8 +48,8 @@ describe("logging", () => {
   // connection" (found in review of CRM-A2.2: moving a contact is what makes the key fail).
   it("says in words that the contact has just moved when the key to it fails", async () => {
     rpc.mockResolvedValue(refused("23503", 'insert or update on table "activities" violates foreign key constraint "activities_contact_fkey"'));
-    const e = (await caught(() => updateActivity("f1", "x1", { contactId: "c1", opportunityId: null, at: null, outcome: "spoke", body: "", title: "", dueOn: null, forId: null }))) as InstanceType<typeof ActivityError>;
-    expect(e).toBeInstanceOf(ActivityError);
+    const e = (await caught(() => updateActivity("f1", "x1", { contactId: "c1", opportunityId: null, at: null, outcome: "spoke", body: "", title: "", dueOn: null, forId: null }))) as InstanceType<typeof Refusal>;
+    expect(e).toBeInstanceOf(Refusal);
     expect(e.kind).toBe("invalid");
     expect(e.message).toBe("That contact has just moved to another account. Refresh and try again.");
     rpc.mockResolvedValue(refused("23503", "insert or update on table \"activities\" violates foreign key constraint \"activities_opportunity_fkey\""));
@@ -59,8 +60,8 @@ describe("logging", () => {
   it("keeps the database's words for what it refuses, and sorts each refusal by kind", async () => {
     for (const [code, kind] of [["22023", "invalid"], ["42501", "notAllowed"], ["PT404", "notFound"], ["PT423", "readOnly"], ["XX000", "failed"]] as const) {
       rpc.mockResolvedValue(refused(code, "In the database's words."));
-      const e = (await caught(() => logActivity("f1", { kind: "note", accountId: "a1", body: "x" }))) as InstanceType<typeof ActivityError>;
-      expect(e).toBeInstanceOf(ActivityError);
+      const e = (await caught(() => logActivity("f1", { kind: "note", accountId: "a1", body: "x" }))) as InstanceType<typeof Refusal>;
+      expect(e).toBeInstanceOf(Refusal);
       expect(e.kind).toBe(kind);
       expect(e.message).toBe(kind === "failed" ? "Couldn't save that. Try again." : kind === "notFound" ? "That isn't available any more. Reload the page." : "In the database's words.");
     }
@@ -68,7 +69,7 @@ describe("logging", () => {
 
   it("is a failure, not a row with something missing, when the answer is not the agreed shape", async () => {
     rpc.mockResolvedValue({ data: { activity: { ...row(), outcome: "chatted" }, follow_up: null }, error: null });
-    expect(await caught(() => logActivity("f1", { kind: "call", accountId: "a1" }))).toBeInstanceOf(ActivityError);
+    expect(await caught(() => logActivity("f1", { kind: "call", accountId: "a1" }))).toBeInstanceOf(Refusal);
   });
 });
 
@@ -128,7 +129,7 @@ describe("the Activity tab's filters", () => {
 describe("an archived account", () => {
   it("says the database's words when it refuses something added to one", async () => {
     rpc.mockResolvedValue(refused("55000", "This account is archived. Nothing can be added to it."));
-    const e = (await caught(() => logActivity("f1", { kind: "note", accountId: "a1", body: "x" }))) as InstanceType<typeof ActivityError>;
+    const e = (await caught(() => logActivity("f1", { kind: "note", accountId: "a1", body: "x" }))) as InstanceType<typeof Refusal>;
     expect(e.kind).toBe("readOnly");
     expect(e.message).toBe("This account is archived. Nothing can be added to it.");
   });

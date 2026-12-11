@@ -22,7 +22,7 @@ front end that uses it is deployed.
 | Auth: guest sign-in on, email confirmation on, Site URL and Redirect URLs (below), the sign-up, email-change and sign-in (magic-link) messages (below), sign-in emails through Resend's SMTP with `RESEND_API_KEY` as the password (it says whether the stored password matched, when Supabase shows it). First, so a later failure can't leave sign-up links broken | Management API `PATCH /v1/projects/{ref}/config/auth` | Authentication → Sign In / Providers, URL Configuration, Emails, SMTP Settings |
 | Apply the migrations (tables, row security, storage buckets) | `supabase link`, `supabase db push --remote --yes` (CLI 3; CLI 2: `supabase db push`) | SQL editor, file by file |
 | Set function secrets (AI key, `APP_BASE_URL`, email settings) and generate `IP_HASH_SECRET` if missing | `supabase secrets set --remote=<ref> --yes` from a private temporary file | Edge Functions → Secrets |
-| Deploy `chamber-extract`, `document-upload`, `census-template-upload`, `document-extract`, `document-scan`, `dispatch-outbox`, `resend-webhook`, `purge-intakes`, `ops-monitor` | `supabase functions deploy <name> --remote=<ref> --yes`, bundled with Docker | (CLI only) |
+| Deploy `chamber-extract`, `document-upload`, `census-template-upload`, `quote-document-upload`, `read-quote-document`, `document-extract`, `document-scan`, `dispatch-outbox`, `resend-webhook`, `purge-intakes`, `ops-monitor` | `supabase functions deploy <name> --remote=<ref> --yes`, bundled with Docker | (CLI only) |
 | Schedules: `pg_cron`, `pg_net`, the service-role key in Vault, and the five jobs in "Schedules" below | Management API SQL endpoint | SQL editor: the statements in "Schedules" below |
 | Print a summary: the migrations applied (by file), the secrets set (names only, never values) and the functions deployed. A step that fails prints what was done before it | | |
 | Check all of the above, and that each function boots | SQL counts, the public auth settings, the auth config (Site URL, Redirect URLs, templates), a signed-out call to each function (a deployed one answers its own 401) | |
@@ -161,6 +161,12 @@ verifies:
   Defender Safe Links, Mimecast, Proofpoint) that opens it first uses it up. The script replaces a
   template that still uses `{{ .ConfirmationURL }}`; the text it installs is
   `SIGNUP_CONFIRM_TEMPLATE` in `scripts/supabase-setup-lib.mjs`, to paste by hand.
+- **Reset password** template (the "recovery" one): a link to `{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=recovery`, which the reset page
+  (`/reset-password`) verifies only when the person clicks **Continue**. Supabase's default links straight to its verify endpoint, which signs the
+  browser in when anything opens it, so a mail scanner uses it up. The script replaces a template that still uses `{{ .ConfirmationURL }}`; the text it
+  installs is `RECOVERY_TEMPLATE` in `scripts/supabase-setup-lib.mjs`, to paste by hand. `--check` fails ("Password-reset email survives mail scanners")
+  until it is in. The reset page must be deployed first, like `/auth/callback`: an older front end has no `/reset-password`. The firm-address wildcard
+  above also lets a reset return to a firm's own address.
 - **Change email address** template: the 6-digit `{{ .Token }}` a guest types to certify.
 - **Magic link** template: the 6-digit `{{ .Token }}` a returning prospect types to get back to an intake
   from another browser (`RecoverIntake`). The text the script installs is `SIGN_IN_CODE_TEMPLATE`.
@@ -191,7 +197,26 @@ Sign-in emails matter for submissions, not just convenience: a guest certifies o
 an email with a 6-digit code, a returning prospect on another browser signs back in with one (the
 magic-link template), and Supabase's built-in mailer only delivers to your own team's
 addresses. With `RESEND_API_KEY` and `EMAIL_FROM` set, the script routes those emails through
-Resend (`smtp.resend.com`). It leaves SMTP alone if another provider is already configured.
+Resend (`smtp.resend.com`), from `EMAIL_FROM`'s address and always under the name **Nevermore** (`AUTH_SENDER_NAME`), never the
+operator's. The app's own emails (advisor alerts, confirmations, invitations) take their name from `EMAIL_FROM` itself, so its display
+name should be `Nevermore` too. It leaves SMTP alone if another provider is already configured.
+
+### The "contact me" form's captcha (Cloudflare Turnstile)
+
+The "Rather talk to someone first?" form on a firm's public address never opens without a check (slice 8.7b, D-1670 to D-1679). Two keys from one Cloudflare Turnstile widget switch it on:
+
+1. In the Cloudflare dashboard, Turnstile, add a widget (managed mode). Its hostnames must cover the site and every firm's address under it: the apex domain, which Turnstile
+   also accepts for its subdomains.
+2. **`TURNSTILE_SECRET_KEY`**: the widget's secret key, in `supabase/.env.production` (a function secret; `supabase/env.production.example` has the line). The `contact-request`
+   function checks every visitor's token with Cloudflare using it. The setup script deploys the function and sets the secret like any other.
+3. **`VITE_TURNSTILE_SITE_KEY`**: the widget's site key (publishable), in the app's build environment on Vercel and in a local `.env` (`.env.example`). It is the key the guest
+   intake already reads, so one widget serves both.
+
+With either one missing the form says "Asking to be contacted isn't available right now" and the function refuses everyone, so a missing key closes the form rather than opening it.
+The request form on the public `/peos` page (docs/SIGNUP_FLOWS_SPEC.md, W-6) uses the same two keys and the same widget: its function is `peo-request`, it says "Sending a request isn't available right now" while either is missing, and `--check` shows it as "Function peo-request" in the same way. A request is kept in `peo_requests` and read by a platform admin at `/advisor/peo-requests`; nobody is emailed about one yet, so an admin has to open that page.
+The setup script's `--check` shows the function ("Function contact-request": its own 400 to an empty request, or its own 503 while the secret is unset, which is listed as a to-do)
+and the run warns while `TURNSTILE_SECRET_KEY` is unset. Turning the secret on after a deploy needs no redeploy of the function; `VITE_TURNSTILE_SITE_KEY` needs a new build of the app.
+The database's caps (20 requests an hour for one firm's link, 200 for all) stay, and the owners get one email per lead (kind `lead_from_link`, which needs `APP_BASE_URL` as well as the sender).
 
 ## Before you run it
 
@@ -241,7 +266,7 @@ to type the project ref back, then runs each step, prints a summary and the chec
 → Summary
   Migrations applied: 2 (20261104133000_queue_hides_empty_guest_drafts.sql, ...)
   Secrets set (names only): 9 (ADVISORY_NOTIFY_EMAIL, APP_BASE_URL, EMAIL_FROM, ...)
-  Functions deployed: 8 (chamber-extract, document-upload, document-extract, ...)
+  Functions deployed: 16 (chamber-extract, document-upload, document-extract, ...)
 
 → Checking the project
   ✓ Migrations applied: N of N   (N = the files in supabase/migrations)
@@ -261,7 +286,13 @@ Other modes:
 ```sh
 npm run setup:supabase -- --project-ref <ref> --check                          # read only
 npm run setup:supabase -- --project-ref <ref> --grant-advisor you@example.com  # after signing up
+npm run setup:supabase -- --project-ref <ref> --grant-admin you@example.com    # the first platform admin, after signing up
 ```
+
+`--grant-admin` mirrors `--grant-advisor`: it gives an existing account the platform admin role (`admin` in
+`public.user_roles`; an admin has the advisor role's access too), needs only the access token (no secrets file and no Docker) and is safe to
+repeat. It says "No account has that email yet" when nobody has signed up with it, and "They already had it" on a repeat. Both
+options can be given in one run.
 
 `--secrets-file <path>` uses another secrets file; `--yes` skips the confirmation. `--check` reads the
 secrets file too when it exists, to compare the Site URL with `APP_BASE_URL`; without it, the check
@@ -271,6 +302,13 @@ only rejects a localhost or non-https Site URL.
 
 1. **Advisor access.** Sign up at `/login` with the advisor's email and confirm it, then run the
    `--grant-advisor` command above. `docs/ADVISOR_ACCESS.md` has the details.
+   **The first platform admin.** Someone has to approve the firms that sign up at `/firms/new`. Sign up at `/login` with that
+   person's email and confirm it, then run the `--grant-admin` command above and have them sign in again: they see
+   the firms waiting at `/advisor/firms`. From then on every platform admin gets an email when a firm signs up (kind `firm_waiting`,
+   with a link to that page), and when a PEO asks to be listed on `/peos` (kind `peo_request`, with a link to `/advisor/peo-requests`; a reply goes to the PEO), and the person who signed a firm up gets one when it is approved or refused (kind `firm_decision`, with
+   a link to their firm's address on the app's domain and the support address). Both need `EMAIL_FROM`, the admins' also `APP_BASE_URL`, the founder's also
+   `APP_BASE_URL` and `SUPPORT_EMAIL`; with a setting missing they wait on the Outbox page and go out once it is set. With no platform
+   admin the admins' email has nobody to go to and is retried, then marked dead: grant the first admin before the first firm signs up.
 2. **Try a real intake** on the site: start as a guest, chat, upload a document, verify an email
    with the code, certify, and check the advisor alert and prospect confirmation arrive.
 3. **Don't turn on Supabase CAPTCHA yet.** Only guest sign-in sends a Turnstile token. With

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { lineOf, type QuoteLine } from "@/data/lines";
 import type { Database, Json } from "@/integrations/supabase/types";
 import type { ChamberData } from "@/data/chamberTypes";
 import { parseChamberData } from "@/data/chamberValidation";
@@ -13,7 +14,8 @@ import { contactsOf, EMPTY_PROFILE, parseProfileVersion, profilePayload, type Dr
 import { parsePeoCatalog } from "@/data/peoProfiles";
 import type { ProfilePart, ProfileSource } from "@/data/peoProfiles";
 import { parseCertifiedExtraAnswers, parseExtraAnswers, type ExtraAnswers, type ExtraQuestionRef } from "@/data/extraAnswers";
-import type { QuoteNoteKind } from "@/data/quoteRequests";
+import type { QuoteAdminFeeBasis, QuoteKind, QuoteNoteKind, QuoteTier } from "@/data/quoteRequests";
+import type { QuoteConflict } from "@/data/quoteConflicts";
 import {
   isPipelineStatus,
   manuscriptStoragePath,
@@ -27,6 +29,7 @@ import {
   type ReviewState,
 } from "@/data/advisor";
 
+import { isEndedSession, SESSION_ENDED } from "@/lib/refusal";
 import { downloadName } from "../../supabase/functions/_shared/fileSignature.ts";
 import { functionErrorReply } from "@/lib/functionError";
 import { z } from "zod";
@@ -61,17 +64,13 @@ export class AdvisorApiError extends Error {
   }
 }
 
-// The API reports a lapsed or unusable token as PostgREST's PGRST301-303; storage words it differently.
-const isEndedSession = (error: { message: string; code?: string }) =>
-  ["PGRST301", "PGRST302", "PGRST303"].includes(error.code ?? "") || /\bjwt\b|exp claim/i.test(error.message);
-
 /**
  * The error to throw for a failed call, classified the way `LoadFailed` reads it: an ended session is `unauthenticated`
  * (it signs the person out), a refusal (42501) is `forbidden`. Anything else keeps `message`.
  */
 export const classifyApiError = (error: { message: string; code?: string }, message: string): AdvisorApiError =>
-  error.code !== "42501" && isEndedSession(error)
-    ? new AdvisorApiError("Your session has expired. Sign in again to continue.", error.code, true)
+  isEndedSession(error)
+    ? new AdvisorApiError(SESSION_ENDED, error.code, true)
     : new AdvisorApiError(message, error.code);
 
 const fail = (error: { message: string; code?: string } | null, fallback: string): never => {
@@ -231,6 +230,8 @@ export interface NeedsAction {
 export interface SubmissionDetail {
   id: string;
   userId: string;
+  /** What the intake is for (ADR 0029): its opportunity's line. A PEO intake when the row names none. */
+  line: QuoteLine;
   /** The File ID, assigned by the database at the first certification; null for a draft never certified. */
   fileId: string | null;
   intakeStatus: string;
@@ -429,6 +430,7 @@ export async function loadSubmission(id: string, opening = false): Promise<Submi
   return {
     id: row.id,
     userId: row.user_id,
+    line: lineOf(row.line),
     fileId: row.file_id ?? recorded?.file_id ?? null,
     intakeStatus: row.status,
     pipelineStatus: isPipelineStatus(workflow.data.status) ? workflow.data.status : "draft",
@@ -533,6 +535,20 @@ export async function requestInformation(sessionId: string, message: string, fie
   if (error) fail(error, "Couldn't send the request.");
 }
 
+/**
+ * Asks the employer about a PEO's open question (N-1.3, 20261125120000): the same request `requestInformation` makes, in the agent's own words, tied to the
+ * quote request so its thread can say the employer was asked. Refused unless the quote request is at Question open.
+ */
+export async function askAboutQuestion(quoteRequestId: number, message: string, fields: readonly FieldKey[], questions: readonly ExtraQuestionRef[] = []): Promise<void> {
+  const { error } = await supabase.rpc("advisor_ask_about_question", {
+    p_quote_request_id: quoteRequestId,
+    p_message: message.trim(),
+    p_fields: [...fields],
+    p_extra_questions: questions.map((q) => ({ peo_id: q.peo_id, key: q.key, question: q.question })) as unknown as Json,
+  });
+  if (error) fail(error, "Couldn't send the request.");
+}
+
 // ---------- Quote requests (joshrkay/Nevermore#82) ----------
 
 /**
@@ -552,6 +568,9 @@ export interface QuoteAnswer {
   startOn: string | null;
   adminFeePepm: number | null;
   note: string | null;
+  /** A decline's reason, one of DECLINE_REASONS (N-1.4), and the PEO's own words; only a decline has them. */
+  declineReason?: string | null;
+  declineWords?: string | null;
 }
 
 /** Records a PEO's answer on a quote request, replacing what was recorded before. Every change is logged. */
@@ -564,8 +583,220 @@ export async function updateQuoteRequest(id: number, answer: QuoteAnswer): Promi
     p_start_on: answer.startOn,
     p_admin_fee_pepm: answer.adminFeePepm,
     p_note: answer.note,
+    p_decline_reason: answer.declineReason ?? null,
+    p_decline_words: answer.declineWords ?? null,
   });
   if (error) fail(error, "Couldn't record the answer.");
+}
+
+/** One-off fees, workers' comp, unemployment tax and medical: each line of a quote's cost areas (N-2.1), exactly as record_quote checks them. */
+export type QuoteOneOffFee = { name: string; amount: number };
+export type QuoteWorkersCompRate = { state: string; class_code: string; rate: number };
+export type QuoteUnemploymentCharge = { state: string; charge: "employer_rate" } | { state: string; charge: "peo_rate"; rate: number };
+export type QuoteMedicalRate = { plan: string; tier: QuoteTier; monthly: number };
+
+/**
+ * A quote's whole offer (N-2.1). A cost area left out (undefined) is sent as null, which the database keeps as "Not quoted"; it is never sent as an empty list or zero.
+ * Dates are YYYY-MM-DD; the fee is in dollars per employee per month, or in percent of payroll, whichever its basis says.
+ */
+export interface QuoteOffer {
+  kind: QuoteKind;
+  receivedOn?: string | null;
+  expiresOn?: string | null;
+  startOn?: string | null;
+  adminFee?: number | null;
+  adminFeeBasis?: QuoteAdminFeeBasis | null;
+  oneOffFees?: QuoteOneOffFee[] | null;
+  workersComp?: QuoteWorkersCompRate[] | null;
+  unemployment?: QuoteUnemploymentCharge[] | null;
+  medical?: QuoteMedicalRate[] | null;
+  note?: string | null;
+  /**
+   * What a workers' comp quote holds in place of the fee, unemployment and medical (ADR 0029): the estimated annual premium and the minimum premium in dollars, and
+   * the experience modification the carrier applied (a factor, such as 0.92). The database refuses them on a PEO's quote, and a PEO's figures on a carrier's.
+   */
+  annualPremium?: number | null;
+  experienceMod?: number | null;
+  minimumPremium?: number | null;
+}
+
+/** A cost area's lines, or null when there are none: an empty list would read as quoted, and the database refuses it. */
+const lines = <T extends Json>(l: T[] | null | undefined): Json | null => (l && l.length > 0 ? l : null);
+
+/** Records a quote a PEO returned, the whole offer, on its quote request; the quote request becomes Quoted. A later quote on the same request is kept beside the first. */
+export async function recordQuote(quoteRequestId: number, offer: QuoteOffer): Promise<Json> {
+  const { data, error } = await supabase.rpc("record_quote", {
+    p_quote_request_id: quoteRequestId,
+    p_kind: offer.kind,
+    p_received_on: offer.receivedOn ?? null,
+    p_expires_on: offer.expiresOn ?? null,
+    p_start_on: offer.startOn ?? null,
+    p_admin_fee: offer.adminFee ?? null,
+    p_admin_fee_basis: offer.adminFeeBasis ?? null,
+    p_one_off_fees: lines(offer.oneOffFees),
+    p_workers_comp: lines(offer.workersComp),
+    p_unemployment: lines(offer.unemployment),
+    p_medical: lines(offer.medical),
+    p_note: offer.note ?? null,
+    // The workers' comp figures are named only by a quote that holds one (ADR 0029): the site is deployed apart from the database, and a database that has no
+    // lines yet has no such arguments and would refuse every PEO quote that named them.
+    ...(offer.annualPremium != null || offer.experienceMod != null || offer.minimumPremium != null
+      ? { p_annual_premium: offer.annualPremium ?? null, p_experience_mod: offer.experienceMod ?? null, p_minimum_premium: offer.minimumPremium ?? null }
+      : {}),
+  });
+  if (error) fail(error, "Couldn't record the quote.");
+  return data;
+}
+
+/**
+ * Names a mail file already stored and scanned on the quote request's thread as the quote's document (N-2.2, D-730): no second upload. The database refuses a file that isn't
+ * on this quote request's mail or isn't scanned clean, and says so.
+ */
+export async function attachQuoteDocument(quoteId: number, attachmentId: number): Promise<Json> {
+  const { data, error } = await supabase.rpc("attach_quote_document", { p_quote_id: quoteId, p_attachment_id: attachmentId });
+  if (error) fail(error, "Couldn't keep that file with the quote.");
+  return data;
+}
+
+/** The file a quote names as its document: a mail attachment stored and scanned on the quote request's thread (D-730). `storage_path` is what a signed link is made from (mailAttachmentUrl). */
+export interface QuoteDocumentFile {
+  id: number;
+  file_name: string;
+  size_bytes: number;
+  storage_path: string | null;
+}
+
+/** A quote as stored (N-2.1), with its document when it has one. */
+export type QuoteRecord = Database["public"]["Tables"]["quotes"]["Row"] & { document: QuoteDocumentFile | null };
+
+/**
+ * The quotes recorded on a quote request, each with its document. Row security shows a member of the firm their own; another firm's quote request answers nothing. The order is
+ * not promised: quoteRevisions (src/data/quoteRevisions.ts) says which is current.
+ */
+export async function loadQuotes(quoteRequestId: number): Promise<QuoteRecord[]> {
+  const { data, error } = await supabase
+    .from("quotes")
+    .select("*, document:quote_request_message_attachments(id, file_name, size_bytes, storage_path)")
+    .eq("quote_request_id", quoteRequestId);
+  if (error) fail(error, "Couldn't load the quotes.");
+  return (data ?? []) as unknown as QuoteRecord[];
+}
+
+/** What became of an uploaded quote document: `stored` and named as the quote's document, or `blocked` by the virus check (kept nowhere, named nowhere). */
+export interface UploadedQuoteDocument {
+  attachmentId: number;
+  fileName: string;
+  status: "stored" | "blocked";
+}
+
+/**
+ * Uploads a quote document recorded by hand through quote-document-upload (N-2.2, D-731), which checks and scans the file, keeps it with the quote request's mail and names it
+ * as the quote's document. A refusal comes back in the function's words (a file that isn't what its name says, an upload paused, a quote that isn't theirs).
+ */
+export async function uploadQuoteDocument(quoteId: number, file: File): Promise<UploadedQuoteDocument> {
+  const form = new FormData();
+  form.append("quote_id", String(quoteId));
+  form.append("file", file, file.name);
+  const { data, error } = await supabase.functions.invoke("quote-document-upload", { body: form });
+  if (error) {
+    const { reason } = await functionErrorReply(error as { context?: unknown });
+    throw new AdvisorApiError(reason ?? "Couldn't upload the quote document. Try again.");
+  }
+  const d = (data as { document?: { attachment_id: number; file_name: string; status: "stored" | "blocked" } }).document!;
+  return { attachmentId: d.attachment_id, fileName: d.file_name, status: d.status };
+}
+
+/** Which figure of a quote a page reference is for: a key of QuoteOffer (the administrative fee and its basis are one figure, `adminFee`). */
+export type QuoteFigure = "kind" | "receivedOn" | "expiresOn" | "startOn" | "adminFee" | "oneOffFees" | "workersComp" | "unemployment" | "medical";
+
+/**
+ * What reading a quote's document came to (N-2.3, D-760). `proposed`: `draft` holds the figures found, `sources` the page each was read on. `nothing_found`: it was read and no
+ * figure could be proposed. `unavailable`: no AI is set up, so nothing is proposed. The others say why the file could not be read (`message` has the reader's words, when it has any).
+ */
+export interface QuoteDocumentReading {
+  status: "proposed" | "nothing_found" | "unavailable" | "too_large" | "encrypted" | "unreadable" | "unsupported" | "failed" | "no_data";
+  message: string | null;
+  /**
+   * A proposal only, in the shape recordQuote takes. A figure the document does not state is absent, never 0 (D-721); `kind` is absent unless the document says estimate or firm offer,
+   * so the form must still ask. Nothing is the quote until the broker has checked it and the form calls recordQuote.
+   */
+  draft: Partial<QuoteOffer>;
+  sources: Partial<Record<QuoteFigure, string>>;
+}
+
+/**
+ * Asks read-quote-document to read the document a quote names (N-2.2) and propose its figures, as the signed-in agent (row security shows only their firm's quotes).
+ * Nothing is saved: the broker checks or corrects each figure in the Record a quote form and saves with recordQuote. A refusal comes back in the function's words (no document, a
+ * file that was not kept, a quote that isn't theirs, the day's AI use spent).
+ */
+export async function readQuoteDocument(quoteId: number): Promise<QuoteDocumentReading> {
+  const { data, error } = await supabase.functions.invoke("read-quote-document", { body: { quote_id: quoteId } });
+  if (error) {
+    const { reason } = await functionErrorReply(error as { context?: unknown });
+    throw new AdvisorApiError(reason ?? "Couldn't read the quote document. Try again.");
+  }
+  const d = data as { status: QuoteDocumentReading["status"]; message?: string; proposal: { draft: Partial<QuoteOffer>; sources: QuoteDocumentReading["sources"] } };
+  return { status: d.status, message: d.message ?? null, draft: d.proposal.draft, sources: d.proposal.sources };
+}
+
+/**
+ * How reading one of several files went: `extracted` when it was read into the quote, else why not (as QuoteDocumentReading's statuses), or what the file is instead:
+ * `not_a_quote` (a form, a letter, a census), `another_peo` (a quote that names another PEO, `peoNamed`). Neither is put in the quote (ADR 0030).
+ */
+export interface QuoteFileOutcome {
+  attachmentId: number;
+  fileName: string;
+  status: "extracted" | "too_large" | "encrypted" | "unreadable" | "unsupported" | "failed" | "no_data" | "not_a_quote" | "another_peo";
+  peoNamed?: string;
+}
+
+/** What reading several files of one quote request together came to (ADR 0030): one draft, where the files disagree (left out of the draft), and how each file went. */
+export interface QuoteDocumentsReading extends QuoteDocumentReading {
+  conflicts: QuoteConflict[];
+  files: QuoteFileOutcome[];
+}
+
+/** The most files read together: each is one call of the day's AI budget. read-quote-document's MAX_FILES. */
+export const MAX_QUOTE_FILES_READ = 5;
+
+/**
+ * Asks read-quote-document to read several stored files of one quote request's own emails as one quote (ADR 0030): a PEO that sends its proposal, rate sheet and workers'
+ * comp schedule as separate files. Each file spends one call of the day's AI budget. Nothing is saved; a figure two files give differently is left out of the draft and said
+ * in `conflicts`, so the broker chooses.
+ */
+export async function readQuoteDocuments(quoteRequestId: number, attachmentIds: readonly number[]): Promise<QuoteDocumentsReading> {
+  const { data, error } = await supabase.functions.invoke("read-quote-document", { body: { quote_request_id: quoteRequestId, attachment_ids: attachmentIds } });
+  if (error) {
+    const { reason } = await functionErrorReply(error as { context?: unknown });
+    throw new AdvisorApiError(reason ?? "Couldn't read the files. Try again.");
+  }
+  const d = data as {
+    status: QuoteDocumentReading["status"]; message?: string;
+    proposal: { draft: Partial<QuoteOffer>; sources: QuoteDocumentReading["sources"]; conflicts?: QuoteConflict[] };
+    files?: { attachment_id: number; file_name: string; status: QuoteFileOutcome["status"]; peo_named?: string }[];
+  };
+  return {
+    status: d.status, message: d.message ?? null, draft: d.proposal.draft, sources: d.proposal.sources, conflicts: d.proposal.conflicts ?? [],
+    files: (d.files ?? []).map((f) => ({ attachmentId: f.attachment_id, fileName: f.file_name, status: f.status, ...(f.peo_named ? { peoNamed: f.peo_named } : {}) })),
+  };
+}
+
+/** The statuses an agent records on a PEO that has the packet and has not quoted or declined (N-1.2, CRM-Q3.1). */
+export type OpenQuoteStatus = "sent" | "acknowledged" | "question_open";
+
+/** Records that a PEO acknowledged, has a question open, or is back to Sent. */
+export async function setQuoteRequestStatus(id: number, status: OpenQuoteStatus): Promise<void> {
+  const { error } = await supabase.rpc("advisor_set_quote_request_status", { p_quote_request_id: id, p_status: status });
+  if (error) fail(error, "Couldn't record the status.");
+}
+
+/**
+ * Accepts or dismisses what a PEO's reply was suggested to mean (N-1.1). Accepting records the status through the status function, in the database;
+ * a quote or a decline is accepted once its own form has recorded it, and the database says so in words when it has not.
+ */
+export async function decideReplySuggestion(messageId: number, decision: "accept" | "dismiss"): Promise<void> {
+  const { error } = await supabase.rpc("advisor_decide_reply_suggestion", { p_message_id: messageId, p_decision: decision });
+  if (error) fail(error, "Couldn't settle the suggestion.");
 }
 
 /**
@@ -939,6 +1170,8 @@ export async function saveManuscriptVersion(opts: {
 export interface PeoDirectoryEntry {
   id: number;
   name: string;
+  /** What this market quotes (ADR 0029): a PEO when not said, a carrier for workers' comp. */
+  line?: QuoteLine;
   listed: boolean;
   versions: ProfileVersion[];
 }
@@ -965,7 +1198,8 @@ async function contactRows(versionIds: readonly number[]): Promise<Record<string
  */
 export async function loadPeoDirectory(): Promise<PeoDirectoryEntry[]> {
   const [peos, versions] = await Promise.all([
-    supabase.from("peos").select("id, name, listed").order("name"),
+    // Every column, not a list of them: the market's line is one a database that has no lines yet does not have, and naming it would fail the whole read.
+    supabase.from("peos").select("*").order("name"),
     supabase.from("peo_profile_versions").select("*").order("version", { ascending: false }),
   ]);
   for (const r of [peos, versions]) if (r.error) fail(r.error, "Couldn't load the PEOs.");
@@ -981,6 +1215,7 @@ export async function loadPeoDirectory(): Promise<PeoDirectoryEntry[]> {
     .map((p) => ({
       id: p.id,
       name: p.name,
+      line: lineOf((p as { line?: unknown }).line),
       listed: p.listed,
       versions: rows
         .filter((v) => Number(v.peo_id) === p.id)
@@ -1027,9 +1262,12 @@ export async function loadVersionContacts(versionIds: readonly number[]): Promis
   return new Map(versionIds.map((id) => [id, contactsOf(id, rows)]));
 }
 
-/** Adds a PEO, listed, with no profile. The database refuses a name already listed, in words to show. */
-export async function addPeo(name: string): Promise<{ id: number }> {
-  const { data, error } = await supabase.rpc("admin_add_peo", { p_name: name });
+/**
+ * Adds a market, listed, with no profile: a PEO, or a carrier for workers' comp when `line` says so (ADR 0029). The database refuses a name already listed, in
+ * words to show. The line is named only when it is not a PEO, the database's own default, so a database that has no lines yet still adds a PEO.
+ */
+export async function addPeo(name: string, line: QuoteLine = "peo"): Promise<{ id: number }> {
+  const { data, error } = await supabase.rpc("admin_add_peo", { p_name: name, ...(line !== "peo" ? { p_line: line } : {}) });
   if (error || !data) fail(error, "Couldn't add the PEO.");
   return data as { id: number };
 }

@@ -4,10 +4,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { allStatuses, expectStatusesOutsideBusy, spoken, watchSlowTimers } from "@/test/loading";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blobBytes, blobText } from "@/test/blob";
+import { Refusal } from "@/lib/refusal";
 
 // The session is the signed-in person's: its token names the sign-in, and the page must hand it to the one shared answer
 // about which firms they own, so an answer given before the second factor is not handed out after it.
 const auth = { user: { id: "u1", email: "owner@example.com", app_metadata: { providers: ["email"] } }, session: { access_token: "tok-1" } as { access_token: string } | null, signOut: vi.fn() };
+// The Email section (CRM-X2.1) reads through src/lib/emailSettingsApi; its own test is beside it, so here it reads a quiet answer.
+vi.mock("@/lib/emailSettingsApi", () => ({
+  loadMyMailbox: () => Promise.resolve({ connected: false }),
+  loadMySignature: () => Promise.resolve(""),
+  saveMySignature: () => Promise.resolve(""),
+  loadTeamMailboxes: () => Promise.resolve({ members: 1, connected: 1, notConnected: [] }),
+  remindTeamMailboxes: () => Promise.resolve({ reminded: 0, alreadyReminded: 0 }),
+}));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => auth }));
 // The page's calls to the database, by the names advisorApi gives them; AdvisorApiError is the real one, so a refusal is read as it is.
 const api = { fetchOwnedFirms: vi.fn(), fetchMyFirms: vi.fn(), fetchIsAdmin: vi.fn(), listFirmActivityPeople: vi.fn(), listFirmActivity: vi.fn() };
@@ -15,7 +24,7 @@ vi.mock("@/lib/advisorApi", async () => ({ ...(await vi.importActual<object>("@/
 // The authenticator's calls (src/lib/secondFactor.ts), faked at the client.
 const mfa = { listFactors: vi.fn(), challengeAndVerify: vi.fn() };
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { mfa } } }));
-// The Export button asks the database through exportRows (its refusals are the real ExportError) and hands the file to downloadBlob: both are faked here,
+// The Export button asks the database through exportRows (its refusals are the real Refusal) and hands the file to downloadBlob: both are faked here,
 // so the test sees the file the person would have been given, never the browser's own download.
 const exportRows = vi.fn();
 vi.mock("@/lib/exportApi", async () => ({ ...(await vi.importActual<object>("@/lib/exportApi")), exportRows: (...a: unknown[]) => exportRows(...a) }));
@@ -32,7 +41,7 @@ const { default: AdvisorActivityPage } = await import("./AdvisorActivityPage");
 const { default: WorkspaceShell } = await import("@/components/workspace/WorkspaceShell");
 const { default: AdvisorSettingsPage } = await import("./AdvisorSettingsPage");
 const { AdvisorApiError, NEVERMORE_FILTER } = await import("@/lib/advisorApi");
-const { ExportError } = await import("@/lib/exportApi");
+
 const { WorkspaceContext } = await import("@/components/workspace/workspaceContext");
 
 const renderPage = (at = "/advisor/activity") => render(<MemoryRouter initialEntries={[at]}><AdvisorActivityPage /></MemoryRouter>);
@@ -814,7 +823,7 @@ describe("AdvisorActivityPage", () => {
     });
 
     it("still reads as a sentence for a table a later version adds, as the database named it", async () => {
-      expect(await recordOf(made("leads", 3))).toHaveTextContent("Exported 3 rows of leads");
+      expect(await recordOf(made("invoices", 3))).toHaveTextContent("Exported 3 rows of invoices");
     });
 
     // CRM-A1.1b: the accounts table is one the database exports, so its entry reads in the accounts' own words.
@@ -846,7 +855,7 @@ describe("AdvisorActivityPage", () => {
       return { name, text: await blobText(blob), bytes: await blobBytes(blob) };
     };
     const HEAD = "When,Who,What,Record";
-    const tooOld = () => new ExportError("signInAgain", "Sign in again to export a whole table.");
+    const tooOld = () => new Refusal("signInAgain", "Sign in again to export a whole table.");
 
     it("downloads a CSV of the whole record with the columns the page shows, kinds and records in its words, named for the table and the day", async () => {
       exportRows.mockResolvedValue(answer([
@@ -993,7 +1002,7 @@ describe("AdvisorActivityPage", () => {
     });
 
     it("tells a record too large for one file to be narrowed, and gives no file", async () => {
-      exportRows.mockRejectedValue(new ExportError("tooMany", "That is more than 50,000 rows. Narrow it with a filter and export again."));
+      exportRows.mockRejectedValue(new Refusal("tooMany", "That is more than 50,000 rows. Narrow it with a filter and export again."));
       renderPage();
       fireEvent.click(await exportButton());
       expect(await screen.findByRole("alert")).toHaveTextContent("Narrow it with a filter");

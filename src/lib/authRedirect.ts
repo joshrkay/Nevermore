@@ -53,8 +53,40 @@ export function parseAuthRedirect(href: string): AuthRedirect | null {
   return null;
 }
 
+/**
+ * Whether Supabase looked at the token and refused it, as opposed to a request that never got an
+ * answer (offline, a 5xx, a rate limit), after which the same token can be tried again.
+ */
+export function tokenRefused(error: Error): boolean {
+  const { status, code } = error as { status?: number; code?: string };
+  if (code === "otp_expired") return true;
+  return typeof status === "number" && status >= 400 && status < 500 && status !== 429;
+}
+
 export const AUTH_CALLBACK_PATH = "/auth/callback";
 export const DEFAULT_NEXT = "/start";
+export const FORGOT_PASSWORD_PATH = "/forgot-password";
+export const RESET_PASSWORD_PATH = "/reset-password";
+
+/**
+ * The token in a password-reset email's link (`type=recovery`), for the reset page to verify when the person clicks, so a mail
+ * scanner that opens the link first can't use it up. It is kept apart from `parseAuthRedirect`: that one reads the links that
+ * finish a sign-up, and a recovery token must never be taken for one of those (it would sign the browser into the account the
+ * link was made for). Only a page that says "set a new password" acts on it.
+ */
+export function parseRecoveryLink(href: string): { tokenHash: string } | null {
+  const p = params(href);
+  return p.token_hash && p.type === "recovery" ? { tokenHash: p.token_hash } : null;
+}
+
+/**
+ * The address a password-reset email links back to: the reset page on the site the person asked from (a firm's own address
+ * included, which `docs/SUPABASE_SETUP.md` allows). `audience` is kept only for "advisor", so the sign-in after the reset
+ * comes back to the advisor's sign-in.
+ */
+export function resetPasswordUrl(origin: string, audience?: string | null): string {
+  return `${origin}${RESET_PASSWORD_PATH}${audience === "advisor" ? "?audience=advisor" : ""}`;
+}
 
 /**
  * Where to send the person after the link, from the `next` parameter: a path on this site only,
@@ -87,6 +119,14 @@ export function authCallbackUrl(origin: string, next: string = DEFAULT_NEXT): st
 export const initialHref: string = typeof window === "undefined" ? "" : window.location.href;
 
 let initialRedirectTaken = false;
+
+/**
+ * A password-reset link the page was opened with, wherever it landed: Supabase falls back to the Site URL when the address the
+ * app asked for isn't on its Redirect URLs list, and `AuthRedirectGate` brings such a link to the reset page.
+ */
+export function peekInitialRecoveryLink(): { tokenHash: string } | null {
+  return parseRecoveryLink(initialHref);
+}
 
 /** The auth outcome the page was opened with, while no page has acted on it yet. */
 export function peekInitialAuthRedirect(): AuthRedirect | null {

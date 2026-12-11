@@ -10,11 +10,22 @@ const auth = {
   session: { access_token: "tok-1" },
   signOut: vi.fn(),
 };
+// The Email section (CRM-X2.1) reads through src/lib/emailSettingsApi; its own test is beside it, so here it reads a quiet answer.
+vi.mock("@/lib/emailSettingsApi", () => ({
+  loadMyMailbox: () => Promise.resolve({ connected: false }),
+  loadMySignature: () => Promise.resolve(""),
+  saveMySignature: () => Promise.resolve(""),
+  loadTeamMailboxes: () => Promise.resolve({ members: 1, connected: 1, notConnected: [] }),
+  remindTeamMailboxes: () => Promise.resolve({ reminded: 0, alreadyReminded: 0 }),
+}));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => auth }));
 const api = { fetchMyFirms: vi.fn(), fetchOwnedFirms: vi.fn(), fetchIsAdmin: vi.fn() };
 vi.mock("@/lib/advisorApi", () => api);
 // The shell's Settings page also holds the "Leave this firm" action, which reaches the database through its own module (tested in AdvisorSettingsLeave.test.tsx).
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: vi.fn() } }));
+// The support session the person is in, when they are: the shell reads it through useMySupportSession.
+let supportSession: { id: string; isOpen: boolean; endsAt: string } | null = null;
+vi.mock("@/hooks/useOwnedFirms", async () => ({ ...(await vi.importActual<object>("@/hooks/useOwnedFirms")), useMySupportSession: () => supportSession }));
 let firmAddress: { status: "none" } | { status: "known"; address: string; name: string } = { status: "none" };
 vi.mock("@/hooks/useFirmAddress", () => ({ useFirmAddress: () => firmAddress }));
 
@@ -31,6 +42,7 @@ const Rewrites = () => {
   return <p>The page</p>;
 };
 const Search = () => <span data-testid="search">{useLocation().search}</span>;
+const OpenedFrom = () => <span data-testid="opened-from">{JSON.stringify((useLocation().state as { backgroundLocation?: { pathname: string; search: string } } | null)?.backgroundLocation ?? null)}</span>;
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 const renderAt = async (at: string) => {
@@ -40,7 +52,7 @@ const renderAt = async (at: string) => {
         <Routes>
           <Route element={<WorkspaceShell />}>
             <Route path="/advisor/rewrites" element={<><Rewrites /><Search /></>} />
-            <Route path="*" element={<><p>The page</p><Search /></>} />
+            <Route path="*" element={<><p>The page</p><Search /><OpenedFrom /></>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -56,6 +68,7 @@ beforeEach(() => {
   clearMyFirms();
   clearOwnedFirms();
   firmAddress = { status: "none" };
+  supportSession = null;
   auth.user = { id: "u1", email: "sam@example.com", user_metadata: {} };
   auth.signOut.mockReset();
   api.fetchMyFirms.mockReset().mockResolvedValue([alpha]);
@@ -66,36 +79,82 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("the workspace menu", () => {
-  it("holds Quotes, Inbox, Accounts and Reports, then Settings, and none of the sections that aren't built yet", async () => {
+  it("holds the search box above the sections (CRM-S1.2a)", async () => {
     await renderAt("/advisor");
-    expect(within(menu()).getAllByRole("link").map((l) => l.textContent).filter((t) => ["Quotes", "Inbox", "Accounts", "Reports", "Settings"].includes(t ?? ""))).toEqual(["Quotes", "Inbox", "Accounts", "Reports", "Settings"]);
-    for (const name of ["New quote", "Home", "Leads"]) {
-      expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
-    }
+    const box = screen.getByRole("searchbox", { name: /search/i });
+    expect(box).toBeInTheDocument();
+    expect(box.compareDocumentPosition(menu()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows no search box once the support hour is over, though the menu stays (CRM-S1.2a)", async () => {
+    firmAddress = { status: "known", address: "alpha", name: "Alpha Advisory" };
+    api.fetchMyFirms.mockResolvedValue([{ ...alpha, role: "support" }]);
+    supportSession = { id: "s1", isOpen: true, endsAt: new Date(Date.now() + 3_600_000).toISOString() };
+    const view = await renderAt("/advisor");
+    expect(screen.getByRole("searchbox", { name: /search/i })).toBeInTheDocument();
+    view.unmount();
+    supportSession = { id: "s1", isOpen: true, endsAt: new Date(Date.now() - 1000).toISOString() };
+    await renderAt("/advisor");
+    expect(screen.getByText("The support hour has ended")).toBeInTheDocument();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  // Catches: New quote missing from the menu (CRM-Q2.1: it is in the menu on every page), not first as the story's menu order has it, or Home (not built, CRM-H1) shown.
+  it("holds New quote first, then Home, Quotes, Inbox, Leads, Accounts and Reports, then Settings", async () => {
+    await renderAt("/advisor");
+    expect(within(menu()).getAllByRole("link").map((l) => l.textContent).filter((t) => ["New quote", "Home", "Quotes", "Inbox", "Leads", "Accounts", "Reports", "Settings"].includes(t ?? ""))).toEqual(["New quote", "Home", "Quotes", "Inbox", "Leads", "Accounts", "Reports", "Settings"]);
+    // Home (CRM-H1) opens its own page.
+    expect(within(menu()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/home");
+  });
+
+  // Catches: New quote opening as a page of its own that forgets where the agent was (CRM-Q2.1, D-1709: it opens over the page the agent was on, and Save and close returns there).
+  it("opens New quote carrying the page and address the agent was on, so the flow is drawn over it", async () => {
+    await renderAt("/accounts?view=clients");
+    fireEvent.click(within(menu()).getByRole("link", { name: "New quote" }));
+    await settle();
+    expect(JSON.parse(screen.getByTestId("opened-from").textContent ?? "null")).toMatchObject({ pathname: "/accounts", search: "?view=clients" });
+  });
+
+  // Catches: the shell not drawing New quote at its own address (the menu link would open nothing), or drawing it without the steps of the flow.
+  it("draws New quote's dialog at its own address, beside the menu", async () => {
+    await renderAt("/new-quote");
+    const dialog = await screen.findByRole("dialog", { name: "New quote" });
+    expect(within(dialog).getByLabelText("Business name")).toBeInTheDocument();
   });
 
   it("makes each item a real link to where it opens until its own epic", async () => {
     await renderAt("/advisor");
     const href = (name: string) => within(menu()).getByRole("link", { name }).getAttribute("href");
-    expect(href("Quotes")).toBe("/advisor");
-    expect(href("Inbox")).toBe("/advisor?mail=new");
+    expect(href("Quotes")).toBe("/quotes");
+    // The inbox has its own page (CRM-E1.4); the queue's own new-mail filter stays the queue's (D-8).
+    expect(href("Inbox")).toBe("/inbox");
+    expect(href("Leads")).toBe("/leads");
     expect(href("Accounts")).toBe("/accounts");
-    expect(href("Reports")).toBe("/advisor/funnel");
+    // The five reports have their own page (BR-6.1); the intake funnel is a link on it.
+    expect(href("Reports")).toBe("/reports");
     expect(href("Settings")).toBe("/settings");
   });
 
   it.each([
     ["/advisor", "Quotes"],
+    ["/quotes", "Quotes"],
+    ["/quotes/5", "Quotes"],
     ["/advisor?status=under_review", "Quotes"],
     ["/advisor/submissions/abc", "Quotes"],
-    ["/advisor?mail=new", "Inbox"],
-    // The queue rewrites mail=new to the filter it stands for (CRM-S3.5a); Inbox stays marked, and Quotes is not.
-    ["/advisor?filter=has_new_peo_mail:is:true", "Inbox"],
+    ["/quotes/7", "Quotes"],
+    ["/inbox", "Inbox"],
+    ["/inbox?view=new", "Inbox"],
+    ["/advisor?mail=new", "Quotes"],
+    // The queue's new-mail filter is the queue's own (D-8): Quotes is marked, not the inbox, which has its own page (CRM-E1.4).
+    ["/advisor?filter=has_new_peo_mail:is:true", "Quotes"],
     ["/advisor?view=won&filter=needs_action:is:true", "Quotes"],
+    ["/leads", "Leads"],
     ["/accounts", "Accounts"],
     ["/accounts?view=clients", "Accounts"],
     ["/accounts/abc", "Accounts"],
+    // An opportunity's page belongs to Accounts (CRM-O1.1b, D-421).
+    ["/opportunities/abc", "Accounts"],
+    ["/reports", "Reports"],
     ["/advisor/funnel", "Reports"],
     ["/settings", "Settings"],
     ["/advisor/partners", "Settings"],
@@ -106,10 +165,10 @@ describe("the workspace menu", () => {
     expect(current()).toEqual([section]);
   });
 
-  it("puts the firm's name and address at the top, linking to the queue", async () => {
+  it("puts the firm's name and address at the top, linking to Home", async () => {
     await renderAt("/settings");
     const tile = screen.getByRole("link", { name: /Alpha Advisory/ });
-    expect(tile).toHaveAttribute("href", "/advisor");
+    expect(tile).toHaveAttribute("href", "/home");
     expect(tile).toHaveTextContent("alpha.nevermorepeo.com");
   });
 

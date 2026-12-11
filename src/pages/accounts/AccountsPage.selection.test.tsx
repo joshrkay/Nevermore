@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from "react-router-dom";
 import type { AccountRow } from "@/lib/accountsApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 // Selecting rows on the Accounts page (story CRM-S3.6, screens 35 and 36): the checkboxes, the page, "Select all N that match" and the bar.
 const signOut = vi.fn();
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { email: "dana@example.com", app_metadata: { providers: ["email"] } }, signOut }) }));
@@ -39,7 +40,7 @@ const downloadBlob = vi.fn();
 vi.mock("@/lib/downloadFile", () => ({ downloadBlob: (...a: unknown[]) => downloadBlob(...a) }));
 
 const { default: AccountsPage } = await import("./AccountsPage");
-const { ExportError } = await import("@/lib/exportApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -52,7 +53,7 @@ const row = (over: Partial<AccountRow> = {}): AccountRow => ({
   created_at: "2026-10-28T10:00:00Z", owner: "u1", owner_name: "Dana Reyes", main_contact_id: "c1", main_contact_name: "Elena Marsh",
   main_contact_email: "elena@harborviewdental.example", main_contact_phone: "(503) 555-0142", opportunity_id: "o1", opportunity_name: "January 2027 PEO search",
   opportunity_stage: "in_market", target_start: "2027-01-01", open_opportunities: 1, quote_requests_sent: 3, quotes_received: 1, waiting_on_peo: true,
-  earliest_quote_expires_on: null, last_activity_at: "2026-11-11T10:00:00Z", labels: [], ...over,
+  earliest_quote_expires_on: null, last_activity_at: "2026-11-11T10:00:00Z", labels: [], renewal_date: null, ...over,
 });
 const second = row({
   id: "a2", name: "Kestrel Software", city: "Seattle", state: "WA", status: "client", employees: 64, owner: "u2", owner_name: "Marcus Hale", main_contact_name: "Imani Cole",
@@ -324,7 +325,7 @@ describe("selecting rows on the Accounts page", () => {
   // Catches: the file holding fewer accounts than the bar said, with no reason given (an id deleted or no longer visible comes back as skipped).
   it("says how many selected accounts the export left out", async () => {
     const user = userEvent.setup();
-    const ids = ["name", "main_contact", "main_contact_email", "main_contact_phone", "opportunity", "opportunity_stage", "target_start", "quote_requests_sent", "quotes_received", "earliest_quote_expires_on", "employees", "owner", "last_activity_at", "city", "state"];
+    const ids = ["name", "main_contact", "main_contact_email", "main_contact_phone", "opportunity", "opportunity_stage", "target_start", "quote_requests_sent", "quotes_received", "earliest_quote_expires_on", "renewal_date", "employees", "owner", "last_activity_at", "city", "state"];
     const made = (name: string) => Object.fromEntries(ids.map((id) => [id, id === "name" ? name : null]));
     exportRows.mockResolvedValue({ table: "accounts", label: "Accounts", columns: ids.map((id) => ({ id, label: id })), rows: [made("A"), made("B"), made("C")], count: 3, skipped: 1, exportedAt: "2026-11-19T10:00:00+00:00" });
     renderAt();

@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ContactError, listMoveChoices, moveContact, type MovedContact } from "@/lib/contactApi";
+import { listMoveChoices, moveContact, type MovedContact } from "@/lib/contactApi";
+import { Refusal, refusedWords } from "@/lib/refusal";
 
 // Move a contact to another account (story CRM-A2.2, D-209). The database decides who may (the contact's level, and both accounts must be seen and changeable),
 // an archived account, and what a move does to an opportunity left behind; this lists the accounts the database says the contact may go to, sends the choice, and
@@ -69,8 +70,8 @@ export function MoveContactDialog({ firmId, contact, onClose, onMoved }: {
       onMoved(moved);
       onClose();
     } catch (e) {
-      if (e instanceof ContactError && e.kind === "confirm") { setQuestion(e.message); setProblem(null); }
-      else setProblem(e instanceof ContactError ? e.message : "Couldn't move the contact. Check your connection and try again.");
+      if (e instanceof Refusal && e.kind === "confirm") { setQuestion(e.message); setProblem(null); }
+      else setProblem(refusedWords(e, true) ?? "Couldn't move the contact. Check your connection and try again.");
     } finally {
       inFlight.current = false;
       setSaving(false);

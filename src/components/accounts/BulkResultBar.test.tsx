@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { BulkOutcome, UndoOutcome } from "@/lib/bulkChangeApi";
+import { Refusal } from "@/lib/refusal";
 
 // The line over the Accounts table after a bulk change (story CRM-S3.7a): what changed, what was left, Undo for ten minutes and what an undo did.
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: vi.fn(), auth: {} } }));
 const undoBulkChange = vi.fn();
 vi.mock("@/lib/bulkChangeApi", async (original) => ({ ...(await original<typeof import("@/lib/bulkChangeApi")>()), undoBulkChange: (...a: unknown[]) => undoBulkChange(...a) }));
 const { BulkResultBar } = await import("./BulkResultBar");
-const { BulkChangeError } = await import("@/lib/bulkChangeApi");
+
 
 const outcome = (over: Partial<BulkOutcome> = {}): BulkOutcome => ({
   selected: 3, tooMany: false, changed: 2, unchanged: 0, unavailable: 0, skipped: [], ownerName: "Marcus Hale", label: null, opportunities: { changed: 2, skipped: 0 },
@@ -87,7 +88,7 @@ describe("what an undo left alone", () => {
     ["readOnly", "This firm is closing, so nothing in it can be changed.", "PT423"],
     ["notAllowed", "You can't change accounts in this firm.", "42501"],
   ] as const)("takes Undo away and keeps the words when the undo is refused as %s", async (kind, words, code) => {
-    undoBulkChange.mockRejectedValue(new BulkChangeError(kind, words, code));
+    undoBulkChange.mockRejectedValue(new Refusal(kind, words, code));
     show(outcome());
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     const region = screen.getByRole("region", { name: "What the change did" });

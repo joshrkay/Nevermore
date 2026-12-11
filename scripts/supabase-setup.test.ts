@@ -31,6 +31,8 @@ interface Fake {
   /** When set, Resend answers every key with this status. */
   resendStatus?: number;
   resendCalls: number;
+  /** What the role-grant statement answers; unset, the account exists and the role is new. */
+  grant?: { accounts: number; newly_granted: number };
 }
 
 let dir: string;
@@ -110,7 +112,7 @@ function handle(req: IncomingMessage, body: string, res: ServerResponse) {
       if (fake.migrationsBefore) return send(201, fake.migrationsBefore.map((version) => ({ version })));
       return send(400, { message: 'ERROR: 42P01: relation "supabase_migrations.schema_migrations" does not exist' });
     }
-    if (query.includes("insert into public.user_roles")) return send(201, [{ accounts: 1, newly_granted: 1 }]);
+    if (query.includes("insert into public.user_roles")) return send(201, [fake.grant ?? { accounts: 1, newly_granted: 1 }]);
     if (query.includes("vault.create_secret") || query.includes("cron.schedule")) fake.setUp = true;
     return send(201, query.startsWith("select count(*)") || query.includes("::int as n") ? [{ n: countFor(query) }] : []);
   }
@@ -118,7 +120,8 @@ function handle(req: IncomingMessage, body: string, res: ServerResponse) {
     return send(200, { external: { anonymous_users: fake.auth.external_anonymous_users_enabled === true }, mailer_autoconfirm: fake.auth.mailer_autoconfirm ?? true });
   }
   const fn = p.match(/^\/functions\/v1\/(.+)$/)?.[1];
-  if (fn) return fake.deployed.has(fn) ? send(401, { error: "Unauthorized" }) : send(404, { code: "NOT_FOUND" });
+  // A public function answers an empty request with its own 400 (contact-request, which needs no sign-in), every other with its own 401.
+  if (fn) return fake.deployed.has(fn) ? (["contact-request", "peo-request"].includes(fn) ? send(400, { error: "Confirm you are not a robot, then try again." }) : send(401, { error: "Unauthorized" })) : send(404, { code: "NOT_FOUND" });
   send(404, { message: "unknown route" });
 }
 
@@ -199,7 +202,7 @@ describe("supabase-setup", () => {
       ["link", "--project-ref", REF],
       ["db", "push", "--remote", "--yes"],
       ["secrets", "set", "--env-file", secretsFile, `--remote=${REF}`, "--yes"],
-      ...["chamber-extract", "document-upload", "census-template-upload", "document-extract", "document-scan", "dispatch-outbox", "resend-webhook", "receive-mail", "held-mail", "mailbox", "purge-intakes", "ops-monitor"]
+      ...["chamber-extract", "document-upload", "census-template-upload", "document-extract", "document-scan", "dispatch-outbox", "resend-webhook", "receive-mail", "held-mail", "mailbox", "invite-member", "send-mail", "bundle-link", "message-file", "purge-intakes", "ops-monitor", "contact-request", "peo-request", "quote-document-upload", "read-quote-document"]
         .map((fn) => ["functions", "deploy", fn, `--remote=${REF}`, "--yes"]),
     ]);
 
@@ -212,7 +215,7 @@ describe("supabase-setup", () => {
     // The summary: every migration (a new project), the secret names (no values) and the functions.
     expect(out).toContain(`Migrations applied: ${MIGRATIONS} (${MIGRATION_FILES[0]} … ${MIGRATION_FILES[MIGRATIONS - 1]})`);
     expect(out).toContain("Secrets set (names only): 9 (ADVISORY_NOTIFY_EMAIL, ANTHROPIC_API_KEY, APP_BASE_URL, EMAIL_FROM, IP_HASH_SECRET, PROSPECT_RESPONSE_TIME, RESEND_API_KEY, RESEND_WEBHOOK_SECRET, SUPPORT_EMAIL)");
-    expect(out).toContain("Functions deployed: 12 (chamber-extract, document-upload, census-template-upload, document-extract, document-scan, dispatch-outbox, resend-webhook, receive-mail, held-mail, mailbox, purge-intakes, ops-monitor)");
+    expect(out).toContain("Functions deployed: 20 (chamber-extract, document-upload, census-template-upload, document-extract, document-scan, dispatch-outbox, resend-webhook, receive-mail, held-mail, mailbox, invite-member, send-mail, bundle-link, message-file, purge-intakes, ops-monitor, contact-request, peo-request, quote-document-upload, read-quote-document)");
 
     const secretsCall = cliCalls().find((c) => c.secrets);
     expect(secretsCall.mode).toBe(0o600);
@@ -367,6 +370,47 @@ describe("supabase-setup", () => {
     expect(code).toBe(1); // the stand-in project is otherwise empty
     expect(cliCalls()).toEqual([]);
     expect(fake.queries.filter((q) => !q.trim().startsWith("select"))).toEqual([expect.stringContaining("lower('advisor@example.com')")]);
+  });
+
+  // Catches: the first admin can't be made without SQL (the option is unknown), or making one wants the secrets file and Docker, or grants the advisor role instead.
+  it("grants the platform admin role without needing the secrets file or the CLI", async () => {
+    const { code, out } = await run(["--project-ref", REF, "--grant-admin", "boss@example.com", "--secrets-file", path.join(dir, "none.env")]);
+
+    expect(out).toContain("Granted.");
+    expect(out).toContain("/advisor/firms");
+    expect(code).toBe(1); // the stand-in project is otherwise empty
+    expect(cliCalls()).toEqual([]);
+    const writes = fake.queries.filter((q) => !q.trim().startsWith("select"));
+    expect(writes).toEqual([expect.stringContaining("lower('boss@example.com')")]);
+    expect(writes[0]).toContain("'admin'");
+    expect(writes[0]).not.toContain("'advisor'");
+  });
+
+  // Catches: an address nobody signed up with looks granted, so the person waits for an admin page that will never show.
+  it("tells the person to sign up first when no account has the email, for either role", async () => {
+    fake.grant = { accounts: 0, newly_granted: 0 };
+    const { out } = await run(["--project-ref", REF, "--grant-admin", "nobody@example.com", "--secrets-file", path.join(dir, "none.env")]);
+
+    expect(out).toContain("No account has that email yet");
+    expect(out).not.toContain("Granted.");
+  });
+
+  // Catches: a repeat run claims to have granted again (or fails), when the person already is an admin.
+  it("says so when the account already is a platform admin, and can grant both roles in one run", async () => {
+    fake.grant = { accounts: 1, newly_granted: 0 };
+    const again = await run(["--project-ref", REF, "--grant-admin", "boss@example.com", "--secrets-file", path.join(dir, "none.env")]);
+    expect(again.out).toContain("They already had it.");
+    expect(again.out).not.toContain("Granted.");
+
+    fake.grant = undefined;
+    fake.queries.length = 0;
+    const both = await run(["--project-ref", REF, "--grant-advisor", "a@example.com", "--grant-admin", "boss@example.com", "--secrets-file", path.join(dir, "none.env")]);
+    const writes = fake.queries.filter((q) => !q.trim().startsWith("select"));
+    expect(writes).toHaveLength(2);
+    expect(writes[0]).toContain("'advisor'");
+    expect(writes[1]).toContain("'admin'");
+    expect(both.out).toContain("Granting the advisor role to a@example.com");
+    expect(both.out).toContain("Granting the platform admin role to boss@example.com");
   });
 
   it("configures auth first, and stops without guessing when it can't read the current settings", async () => {

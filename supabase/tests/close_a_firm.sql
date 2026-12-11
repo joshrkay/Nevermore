@@ -162,6 +162,77 @@
 \i supabase/migrations/20261119230000_search_everywhere.sql
 \i supabase/migrations/20261119240000_contact_page.sql
 \i supabase/migrations/20261120090000_opportunity_stage.sql
+\i supabase/migrations/20261120110000_placements_renewals.sql
+\i supabase/migrations/20261120111000_accounts_status_one_read.sql
+\i supabase/migrations/20261120120000_opportunity_page.sql
+\i supabase/migrations/20261120121000_won_lost_commission.sql
+\i supabase/migrations/20261120130000_opportunity_create.sql
+\i supabase/migrations/20261121085500_leads.sql
+\i supabase/migrations/20261121090000_spot_a_duplicate.sql
+\i supabase/migrations/20261121095500_create_lead.sql
+\i supabase/migrations/20261121100000_merge_records.sql
+\i supabase/migrations/20261121110000_account_page_duplicate_mark.sql
+\i supabase/migrations/20261121110500_leads_table_query.sql
+\i supabase/migrations/20261121140000_leads_keep_commission_history.sql
+\i supabase/migrations/20261121150000_epic4_after_merge_records.sql
+\i supabase/migrations/20261121160000_start_the_renewal.sql
+\i supabase/migrations/20261121170000_opportunity_outcome.sql
+\i supabase/migrations/20261122090000_conversations.sql
+\i supabase/migrations/20261122100000_peo_authorizations.sql
+\i supabase/migrations/20261122100500_conversations_closing.sql
+\i supabase/migrations/20261122110000_bundle_links.sql
+\i supabase/migrations/20261122130000_conversation_replies.sql
+\i supabase/migrations/20261122130500_closing_list_merged.sql
+\i supabase/migrations/20261122140000_peo_send.sql
+\i supabase/migrations/20261122150000_inbox.sql
+\i supabase/migrations/20261122160000_conversation_files.sql
+\i supabase/migrations/20261122180000_peo_update.sql
+\i supabase/migrations/20261122190000_follow_up_and_withdraw.sql
+\i supabase/migrations/20261122200000_peo_registrations.sql
+\i supabase/migrations/20261122200500_main_merged.sql
+\i supabase/migrations/20261122210000_leads_bulk_and_bin.sql
+\i supabase/migrations/20261122220000_lead_page.sql
+\i supabase/migrations/20261122230000_request_contact.sql
+\i supabase/migrations/20261122240000_lead_alert_and_captcha.sql
+\i supabase/migrations/20261122250000_convert_lead.sql
+\i supabase/migrations/20261123090000_opportunity_close_withdraw.sql
+\i supabase/migrations/20261123100000_quote_statuses.sql
+\i supabase/migrations/20261123110000_firm_link.sql
+\i supabase/migrations/20261123120000_broker_intake.sql
+\i supabase/migrations/20261123120100_broker_intake_columns.sql
+\i supabase/migrations/20261123130000_new_quote_account.sql
+\i supabase/migrations/20261123180000_quotes_table.sql
+\i supabase/migrations/20261123190000_intake_teaches_account.sql
+\i supabase/migrations/20261123200000_employer_ends_access.sql
+\i supabase/migrations/20261124090000_firm_signup_emails.sql
+\i supabase/migrations/20261124100000_new_quote_intake.sql
+\i supabase/migrations/20261124110000_employer_sees_firm.sql
+\i supabase/migrations/20261124130000_quote_decline_reason.sql
+\i supabase/migrations/20261124140000_quote_offer.sql
+\i supabase/migrations/20261124150000_opportunity_activity_intake.sql
+\i supabase/migrations/20261124160000_firm_approval_gates_sending.sql
+\i supabase/migrations/20261124170000_leads_can_convert.sql
+\i supabase/migrations/20261125090000_quote_document.sql
+\i supabase/migrations/20261125100000_reply_suggestions.sql
+\i supabase/migrations/20261125110000_quote_comparison.sql
+\i supabase/migrations/20261125120000_question_requests.sql
+\i supabase/migrations/20261125130000_broker_save_whole_form.sql
+\i supabase/migrations/20261125140000_opportunity_intake_started_by_firm.sql
+\i supabase/migrations/20261125150000_firm_started_intakes_do_not_expire.sql
+\i supabase/migrations/20261126090000_lines.sql
+\i supabase/migrations/20261127090000_sendable.sql
+\i supabase/migrations/20261128090000_home.sql
+\i supabase/migrations/20261129090000_daily_summary.sql
+\i supabase/migrations/20261130090000_import.sql
+\i supabase/migrations/20261201090000_roles_teams_visibility.sql
+\i supabase/migrations/20261202090000_lead_duplicates.sql
+\i supabase/migrations/20261203090000_templates_and_reply.sql
+\i supabase/migrations/20261204090000_reports.sql
+\i supabase/migrations/20261205090000_search_leads.sql
+\i supabase/migrations/20261206090000_lead_labels_column.sql
+\i supabase/migrations/20261207090000_merge_leads.sql
+\i supabase/migrations/20261208090000_email_settings.sql
+\i supabase/migrations/20261209090000_new_quote_entries.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -316,11 +387,36 @@ BEGIN
   INSERT INTO public.opportunities (firm_id, account_id, name, intake_id, main_contact_id) VALUES
     (fa, '00000000-0000-4000-8000-0000000000a1', 'Alpha search', s, '00000000-0000-4000-8000-0000000000a2'),
     (fb, '00000000-0000-4000-8000-0000000000b1', 'Beta search', sb, '00000000-0000-4000-8000-0000000000b2');
+  -- CRM-E1.2a: a conversation with each firm's main contact, with a message, which closing deletes before the contacts they are with.
+  INSERT INTO public.conversations (id, firm_id, contact_id, reply_address) VALUES
+    ('00000000-0000-4000-8000-0000000000ac', fa, '00000000-0000-4000-8000-0000000000a2', 'c.alpha.00000000000000ac'),
+    ('00000000-0000-4000-8000-0000000000bc', fb, '00000000-0000-4000-8000-0000000000b2', 'c.beta.00000000000000bc');
+  INSERT INTO public.conversation_messages (firm_id, conversation_id, direction, from_address, to_addresses, subject, body_text, message_id) VALUES
+    (fa, '00000000-0000-4000-8000-0000000000ac', 'outbound', 'agent_a@mailbox.test', ARRAY['main@alpha.example'], 'Hello', 'Hi', '<ac@mailbox.test>'),
+    (fb, '00000000-0000-4000-8000-0000000000bc', 'outbound', 'agent_b@mailbox.test', ARRAY['main@beta.example'], 'Hello', 'Hi', '<bc@mailbox.test>');
+  -- CRM-E1.3: a reply on the first firm's conversation with a file, which closing deletes before the messages they are on.
+  INSERT INTO public.conversation_messages (id, firm_id, conversation_id, direction, status, from_address, to_addresses, subject, body_text, message_id) VALUES
+    ('00000000-0000-4000-8000-0000000000ad', fa, '00000000-0000-4000-8000-0000000000ac', 'inbound', 'received', 'main@alpha.example', '{}', 'Re: Hello', 'Thanks', '<ad@alpha.example>');
+  INSERT INTO public.conversation_message_attachments (firm_id, message_id, provider_attachment_id, file_name, size_bytes, status) VALUES
+    (fa, '00000000-0000-4000-8000-0000000000ad', 'att_1', 'census.pdf', 1, 'pending');
   -- CRM-E1.5: calls, notes and tasks on those accounts, which closing deletes before the records they stand on.
   INSERT INTO public.activities (id, firm_id, account_id, kind, body, title, due_on) VALUES
     ('00000000-0000-4000-8000-0000000000a4', fa, '00000000-0000-4000-8000-0000000000a1', 'note', 'Alpha note', NULL, NULL),
     ('00000000-0000-4000-8000-0000000000a5', fa, '00000000-0000-4000-8000-0000000000a1', 'task', NULL, 'Alpha task', current_date),
     ('00000000-0000-4000-8000-0000000000b4', fb, '00000000-0000-4000-8000-0000000000b1', 'note', 'Beta note', NULL, NULL);
+  -- 7.7, N-3.2: a note on each firm's opportunity's comparison, which closing deletes before the opportunities they are on.
+  INSERT INTO public.quote_comparison_notes (firm_id, opportunity_id, visibility, body)
+  SELECT o.firm_id, o.id, 'internal', 'A note on ' || o.name FROM public.opportunities o WHERE o.firm_id IN (fa, fb);
+  -- Sendable (20261127090000): each firm's contact at a market, its request for one, and its licence on record, which closing deletes.
+  INSERT INTO public.peos (name) SELECT 'Closing Fixture PEO' WHERE NOT EXISTS (SELECT 1 FROM public.peos);
+  INSERT INTO public.firm_market_contacts (firm_id, peo_id, name, email) SELECT f, (SELECT min(id) FROM public.peos), 'A contact', 'contact@market.example' FROM unnest(ARRAY[fa, fb]) f;
+  INSERT INTO public.market_requests (firm_id, name, line) SELECT f, 'An Unlisted PEO', 'peo' FROM unnest(ARRAY[fa, fb]) f;
+  INSERT INTO public.firm_licences (firm_id, state, line) SELECT f, 'TX', 'property_casualty' FROM unnest(ARRAY[fa, fb]) f;
+  INSERT INTO public.firm_message_templates (firm_id, kind, body) SELECT f, 'send', 'Our opening text' FROM unnest(ARRAY[fa, fb]) f;
+  INSERT INTO public.firm_licence_records (firm_id, npn) SELECT f, '1234567' FROM unnest(ARRAY[fa, fb]) f;
+  -- Import (20261130090000): each firm's import with one row, which closing deletes.
+  WITH i AS (INSERT INTO public.imports (firm_id, kind, file_name, total_rows) SELECT f, 'leads', 'book.csv', 1 FROM unnest(ARRAY[fa, fb]) f RETURNING id, firm_id)
+  INSERT INTO public.import_rows (import_id, firm_id, row_number, outcome) SELECT i.id, i.firm_id, 2, 'failed' FROM i;
   -- CRM-S3.7b: a label on each firm's account, and a bulk change with its record; closing deletes them before the accounts and, for the labels, after.
   INSERT INTO public.labels (id, firm_id, name) VALUES ('00000000-0000-4000-8000-0000000000a6', fa, 'Alpha label'), ('00000000-0000-4000-8000-0000000000b6', fb, 'Beta label');
   INSERT INTO public.account_labels (firm_id, account_id, label_id) VALUES
@@ -329,6 +425,20 @@ BEGIN
     ('00000000-0000-4000-8000-0000000000a7', fa, 'archive', now()), ('00000000-0000-4000-8000-0000000000b7', fb, 'archive', now());
   INSERT INTO public.bulk_change_records (change_id, firm_id, record_type, account_id, before, after) VALUES
     ('00000000-0000-4000-8000-0000000000a7', fa, 'account', '00000000-0000-4000-8000-0000000000a1', '{}', '{}'), ('00000000-0000-4000-8000-0000000000b7', fb, 'account', '00000000-0000-4000-8000-0000000000b1', '{}', '{}');
+  -- CRM-A2.4a: a placement and its renewal on each firm's account; closing deletes them before the accounts they stand on.
+  INSERT INTO public.placements (id, firm_id, account_id, peo_name, broker_of_record) VALUES
+    ('00000000-0000-4000-8000-0000000000a8', fa, '00000000-0000-4000-8000-0000000000a1', 'Alpha PEO', 'Alpha'), ('00000000-0000-4000-8000-0000000000b8', fb, '00000000-0000-4000-8000-0000000000b1', 'Beta PEO', 'Beta');
+  INSERT INTO public.renewals (firm_id, account_id, kind, with_whom, renews_on, placement_id) VALUES
+    (fa, '00000000-0000-4000-8000-0000000000a1', 'peo_placement', 'Alpha PEO', current_date + 30, '00000000-0000-4000-8000-0000000000a8'),
+    (fb, '00000000-0000-4000-8000-0000000000b1', 'peo_placement', 'Beta PEO', current_date + 30, '00000000-0000-4000-8000-0000000000b8');
+  -- CRM-O1.3a: commission payments against each firm's placement; closing deletes them before the placements and accounts they stand on (the payments' key to a
+  -- placement has no cascade), and the migration after the merge (20261121150000) puts that step back after 20261121100000 restated the plan without it.
+  INSERT INTO public.commission_payments (firm_id, account_id, placement_id, received_on, amount, note) VALUES
+    (fa, '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a8', current_date - 5, 100.00, 'Alpha payment'),
+    (fb, '00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-0000000000b8', current_date - 5, 200.00, 'Beta payment');
+  -- CRM-S4.3b: where a merged-away account went, on each firm's account; closing deletes it before the accounts.
+  INSERT INTO public.merged_records (firm_id, kind, removed_id, kept_id, removed_name) VALUES
+    (fa, 'account', gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', 'Merged away'), (fb, 'account', gen_random_uuid(), '00000000-0000-4000-8000-0000000000b1', 'Merged away');
   INSERT INTO public.firm_organisations (firm_id, provider, org_id, label) VALUES (fa, 'google', 'alpha.example', 'Alpha'), (fb, 'google', 'beta.example', 'Beta');
   INSERT INTO public.join_requests (firm_id, user_id, provider, org_id, org_label) VALUES (fa, pg_temp.id('joiner'), 'google', 'alpha.example', 'Alpha');
   INSERT INTO public.firm_invitations (firm_id, email, role, token_hash, expires_at)
@@ -514,13 +624,33 @@ BEGIN
     ('archive an account', 'agent_a', format($q$SELECT public.archive_account(%L, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
     ('restore an account', 'agent_a', format($q$SELECT public.restore_account(%L, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
     ('delete an account', 'agent_a', format($q$SELECT public.delete_account(%L, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
+    ('add a renewal', 'agent_a', format($q$SELECT public.add_renewal(%L, 'current_plan', 'Carrier', current_date, NULL, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
+    ('change a renewal', 'agent_a', format($q$SELECT public.update_renewal(%L, 'Carrier', current_date, %L, 1)$q$, '00000000-0000-4000-8000-0000000000b8'::uuid, fa), closing_msg),
+    ('delete a renewal', 'agent_a', format($q$SELECT public.delete_renewal(%L, %L, 1)$q$, '00000000-0000-4000-8000-0000000000b8'::uuid, fa), closing_msg),
+    ('mark a renewal not renewed', 'agent_a', format($q$SELECT public.mark_renewal_not_renewed(%L, current_date, %L, 1)$q$, '00000000-0000-4000-8000-0000000000b8'::uuid, fa), closing_msg),
+    ('record a commission payment', 'agent_a', format($q$SELECT public.record_commission_payment(%L, current_date, 10, NULL, %L)$q$, '00000000-0000-4000-8000-0000000000b8'::uuid, fa), closing_msg),
+    ('undo a renewal not renewed', 'agent_a', format($q$SELECT public.undo_renewal_not_renewed(%L, %L, 1)$q$, '00000000-0000-4000-8000-0000000000b8'::uuid, fa), closing_msg),
+    ('merge two accounts', 'agent_a', format($q$SELECT public.merge_accounts(%L, %L, '{}'::jsonb, 1, 1, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
+    ('merge two contacts', 'agent_a', format($q$SELECT public.merge_contacts(%L, %L, '{}'::jsonb, 1, 1, %L)$q$, '00000000-0000-4000-8000-0000000000a9'::uuid, '00000000-0000-4000-8000-0000000000a9'::uuid, fa), closing_msg),
+    ('keep two accounts separate', 'agent_a', format($q$SELECT public.account_keep_separate(%L, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
     ('change an accounts owner', 'agent_a', format($q$SELECT public.change_account_owner(%L, NULL, false, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
     ('add a contact', 'agent_a', format($q$SELECT public.add_contact(%L, 'Owen', 'Park', NULL, 'owen@example.test', NULL, NULL, NULL, false, false, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
     ('move a contact', 'agent_a', format($q$SELECT public.move_contact(%L, %L, false, %L)$q$, '00000000-0000-4000-8000-0000000000a9'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
     ('change a contact', 'agent_a', format($q$SELECT public.update_contact(%L, 'Owen', 'Park', NULL, 'owen@example.test', NULL, NULL, NULL, false, false, %L, 1)$q$, '00000000-0000-4000-8000-0000000000a9'::uuid, fa), closing_msg),
+    ('change a lead', 'agent_a', format($q$SELECT public.update_lead(%L, 'Owen', p_firm_id => %L, p_version => 1)$q$, '00000000-0000-4000-8000-0000000000b1'::uuid, fa), closing_msg),
+    ('mark a lead Not a fit', 'agent_a', format($q$SELECT public.mark_lead_not_fit(%L, 'other', %L)$q$, '00000000-0000-4000-8000-0000000000b1'::uuid, fa), closing_msg),
+    ('reopen a lead', 'agent_a', format($q$SELECT public.reopen_lead(%L, %L)$q$, '00000000-0000-4000-8000-0000000000b1'::uuid, fa), closing_msg),
+    ('convert a lead', 'agent_a', format($q$SELECT public.convert_lead(%L, p_firm_id => %L)$q$, '00000000-0000-4000-8000-0000000000b1'::uuid, fa), closing_msg),
+    ('log a call on a lead', 'agent_a', format($q$SELECT public.log_lead_activity('call', %L, p_outcome => 'spoke', p_firm_id => %L)$q$, '00000000-0000-4000-8000-0000000000b1'::uuid, fa), closing_msg),
+    ('write to a contact', 'agent_a', format($q$SELECT public.send_conversation_message(p_contact_id => %L, p_subject => 'Hello', p_body => 'Hi', p_firm_id => %L)$q$, '00000000-0000-4000-8000-0000000000a9'::uuid, fa), closing_msg),
+    ('add a sender as a contact', 'agent_a', format($q$SELECT public.add_sender_as_contact(%L, 'A', 'B', p_firm_id => %L)$q$, '00000000-0000-4000-8000-0000000000a9'::uuid, fa), closing_msg),
     ('change accounts in bulk', 'agent_a', format($q$SELECT public.bulk_accounts_change(%L, 'archive', '{}', NULL, '["00000000-0000-4000-8000-0000000000a1"]')$q$, fa), closing_msg),
     ('preview a bulk change', 'agent_a', format($q$SELECT public.bulk_accounts_preview(%L, 'archive', '{}', NULL, '["00000000-0000-4000-8000-0000000000a1"]')$q$, fa), closing_msg),
     ('undo a bulk change', 'agent_a', format($q$SELECT public.bulk_accounts_undo(%L, %L)$q$, '00000000-0000-4000-8000-0000000000a7'::uuid, fa), closing_msg),
+    ('change leads in bulk', 'agent_a', format($q$SELECT public.bulk_leads_change(%L, 'delete', '{}', NULL, '["00000000-0000-4000-8000-0000000000b1"]')$q$, fa), closing_msg),
+    ('change quotes in bulk', 'agent_a', format($q$SELECT public.bulk_quotes_change(%L, 'close', '{"reason":"other"}', NULL, '["q1"]')$q$, fa), closing_msg),
+    ('preview a bulk change of leads', 'agent_a', format($q$SELECT public.bulk_leads_preview(%L, 'delete', '{}', NULL, '["00000000-0000-4000-8000-0000000000b1"]')$q$, fa), closing_msg),
+    ('undo a bulk change of leads', 'agent_a', format($q$SELECT public.bulk_leads_undo(%L, %L)$q$, '00000000-0000-4000-8000-0000000000a7'::uuid, fa), closing_msg),
     ('log a call', 'agent_a', format($q$SELECT public.log_activity('call', %L, NULL, NULL, NULL, 'spoke', 'Hello', NULL, NULL, NULL, NULL, NULL, NULL, %L)$q$, '00000000-0000-4000-8000-0000000000a1'::uuid, fa), closing_msg),
     ('change a task', 'agent_a', format($q$SELECT public.update_activity(%L, NULL, NULL, NULL, NULL, NULL, 'Renamed', current_date, NULL, %L)$q$, '00000000-0000-4000-8000-0000000000a5'::uuid, fa), closing_msg),
     ('add to a note', 'agent_a', format($q$SELECT public.add_to_note(%L, 'More', %L)$q$, '00000000-0000-4000-8000-0000000000a4'::uuid, fa), closing_msg),
@@ -553,6 +683,7 @@ BEGIN
     ('update a quote request', 'agent_a', format($q$SELECT public.advisor_update_quote_request(%s, 'quoted')$q$, q), closing_msg),
     ('add a note to a quote request', 'agent_a', format($q$SELECT public.advisor_add_quote_request_note(%s, 'other', current_date, 'x')$q$, q), closing_msg),
     ('note an underwriter''s question', 'agent_a', format($q$SELECT public.advisor_note_underwriter_question(%s, 'why?')$q$, q), closing_msg),
+    ('ask the employer about an underwriter''s question', 'agent_a', format($q$SELECT public.advisor_ask_about_question(%s, 'Is it part time?', '{}')$q$, q), closing_msg),
     ('correct a note', 'agent_a', format($q$SELECT public.advisor_correct_quote_request_note(%s, 'other', current_date, 'y')$q$, note), closing_msg),
     ('issue a new reply address', 'agent_a', format($q$SELECT public.advisor_reissue_quote_request_address(%s)$q$, q), closing_msg),
     ('retry a send', 'agent_a', format($q$SELECT public.advisor_requeue_outbox_event(%L)$q$, ev), closing_msg),
@@ -1083,10 +1214,10 @@ BEGIN
   PERFORM pg_temp.is(c.asked_by, pg_temp.id('owner_a'), 'it still says who asked');
   PERFORM pg_temp.is(c.address, 'alpha-brokers', 'and which address the firm held');
   PERFORM pg_temp.is(c.deleted_counts, jsonb_build_object(
-    'firm_invitations', 1, 'firm_organisations', 1, 'join_requests', 0, 'table_preferences', 1, 'saved_views', 2, 'record_history', 6, 'recent_records', 0, 'referral_partners', 1,
-    'activities', 2, 'labels', 1, 'account_labels', 1, 'bulk_changes', 1, 'bulk_change_records', 1, 'opportunities', 1, 'contacts', 2, 'accounts', 1, 'firm_teams', 1, 'memberships_ended', 7, 'member_suspensions_ended', 1, 'broker_mailboxes', 2, 'alerts_cancelled', 7), 'a count per table of what was deleted');
-  PERFORM pg_temp.is(7::bigint, (SELECT count(*) FROM public.outbox_events e WHERE e.last_error = 'cancelled: the firm closed' AND e.dedupe_key <> 'late-alert'
-    AND COALESCE(e.firm_id, (SELECT cs.firm_id FROM public.chamber_sessions cs WHERE cs.id = e.session_id)) = fa), 'and the count is the alerts that were waiting: the one alert, three of the owners'' emails, the leaving notice and two mail notices');
+    'firm_invitations', 1, 'intake_invitations', 0, 'firm_organisations', 1, 'join_requests', 0, 'table_preferences', 1, 'saved_views', 2, 'record_history', 8, 'recent_records', 0, 'referral_partners', 1,
+    'activities', 2, 'conversation_file_downloads', 0, 'conversation_message_files', 0, 'conversation_message_attachments', 1, 'conversation_messages', 2, 'conversations', 1, 'labels', 1, 'account_labels', 1, 'lead_labels', 0, 'leads', 0, 'merged_records', 1, 'renewals', 1, 'placements', 1, 'commission_payments', 1, 'bulk_changes', 1, 'bulk_change_records', 1, 'quote_comparison_notes', 1, 'firm_market_contacts', 1, 'market_requests', 1, 'firm_licences', 1, 'firm_licence_records', 1, 'firm_message_templates', 1, 'import_rows', 1, 'imports', 1, 'opportunities', 1, 'contacts', 2, 'accounts', 1, 'firm_teams', 1, 'memberships_ended', 7, 'member_suspensions_ended', 1, 'broker_mailboxes', 2, 'alerts_cancelled', 8), 'a count per table of what was deleted');
+  PERFORM pg_temp.is(8::bigint, (SELECT count(*) FROM public.outbox_events e WHERE e.last_error = 'cancelled: the firm closed' AND e.dedupe_key <> 'late-alert'
+    AND COALESCE(e.firm_id, (SELECT cs.firm_id FROM public.chamber_sessions cs WHERE cs.id = e.session_id)) = fa), 'and the count is the alerts that were waiting: the one alert, three of the owners'' emails, the leaving notice, two mail notices, and the email about the firm''s request for a PEO (BR-3.6)');
   PERFORM pg_temp.is((SELECT bool_and(jsonb_typeof(v) = 'number') FROM jsonb_each(c.deleted_counts) AS e(k, v)), true, 'and only numbers: no names, no content');
   PERFORM pg_temp.is((SELECT count(*) FROM public.broker_mailboxes WHERE address IN ('teamed@mailbox.test', 'agent_a@mailbox.test')), 0::bigint, 'the mailboxes of people whose last firm this was are deleted');
   PERFORM pg_temp.is((SELECT count(*) FROM public.broker_mailboxes WHERE address = 'both@mailbox.test'), 1::bigint, 'the mailbox of a person who belongs to another firm is kept');
@@ -1095,6 +1226,17 @@ BEGIN
   PERFORM pg_temp.is((SELECT count(*) FROM public.accounts WHERE firm_id = fa) + (SELECT count(*) FROM public.contacts WHERE firm_id = fa) + (SELECT count(*) FROM public.opportunities WHERE firm_id = fa), 0::bigint, 'the firm''s accounts, contacts and opportunities are deleted');
   PERFORM pg_temp.is((SELECT count(*) FROM public.activities WHERE firm_id = fa), 0::bigint, 'and its calls, notes and tasks');
   PERFORM pg_temp.is((SELECT count(*) FROM public.activities WHERE firm_id = fb), 1::bigint, 'the other firm''s are kept');
+  PERFORM pg_temp.is((SELECT count(*) FROM public.quote_comparison_notes WHERE firm_id = fa), 0::bigint, 'the firm''s notes on its comparisons are deleted');
+  PERFORM pg_temp.is((SELECT count(*) FROM public.quote_comparison_notes WHERE firm_id = fb), 1::bigint, 'the other firm''s are kept');
+  PERFORM pg_temp.is((SELECT (SELECT count(*) FROM public.firm_market_contacts WHERE firm_id = fa) + (SELECT count(*) FROM public.market_requests WHERE firm_id = fa)
+                           + (SELECT count(*) FROM public.firm_licences WHERE firm_id = fa) + (SELECT count(*) FROM public.firm_licence_records WHERE firm_id = fa)), 0::bigint,
+    'the firm''s contacts at markets, its requests for one and its licences on record are deleted');
+  PERFORM pg_temp.is((SELECT (SELECT count(*) FROM public.firm_market_contacts WHERE firm_id = fb) + (SELECT count(*) FROM public.market_requests WHERE firm_id = fb)
+                           + (SELECT count(*) FROM public.firm_licences WHERE firm_id = fb) + (SELECT count(*) FROM public.firm_licence_records WHERE firm_id = fb)), 4::bigint,
+    'the other firm''s are kept');
+  PERFORM pg_temp.is((SELECT count(*) || ':' || count(*) FILTER (WHERE firm_id = fb) FROM public.firm_message_templates WHERE firm_id IN (fa, fb)), '1:1', 'the firm''s message templates are deleted and the other firm''s kept');
+  PERFORM pg_temp.is((SELECT (SELECT count(*) FROM public.imports WHERE firm_id = fa) + (SELECT count(*) FROM public.import_rows WHERE firm_id = fa)), 0::bigint, 'the firm''s imports and their rows are deleted');
+  PERFORM pg_temp.is((SELECT (SELECT count(*) FROM public.imports WHERE firm_id = fb) + (SELECT count(*) FROM public.import_rows WHERE firm_id = fb)), 2::bigint, 'the other firm''s are kept');
   PERFORM pg_temp.is((SELECT count(*) FROM public.accounts WHERE firm_id = fb) + (SELECT count(*) FROM public.contacts WHERE firm_id = fb) + (SELECT count(*) FROM public.opportunities WHERE firm_id = fb), 3::bigint, 'and the other firm''s are kept');
   PERFORM pg_temp.is((SELECT count(*) FROM public.chamber_sessions WHERE id = pg_temp.id('intake_a')), 1::bigint, 'the intake on one of the opportunities is kept, with its employer');
   RAISE NOTICE 'close_a_firm: the deletion passed';
@@ -1310,14 +1452,39 @@ END $$;
 -- with the reason. A function in neither list fails, so whoever adds one has to decide.
 DO $$
 DECLARE
-  guarded text[] := ARRAY['accept_invitation', 'add_firm_organisation', 'advisor_add_quote_request_note', 'advisor_add_referral_partner', 'advisor_correct_quote_request_note',
-    'advisor_record_quote_send', 'advisor_reissue_quote_request_address', 'advisor_request_information', 'advisor_requeue_outbox_event', 'advisor_update_quote_request',
+  guarded text[] := ARRAY['opportunity_create', 'record_quote', 'attach_quote_document', 'start_quote_document_upload', 'add_comparison_note', 'delete_commission_payment', 'opportunity_mark_lost', 'opportunity_mark_won', 'opportunity_reopen', 'record_commission_payment', 'set_placement_commission', 'update_commission_payment', 'update_opportunity', 'accept_invitation', 'add_firm_organisation', 'advisor_add_quote_request_note', 'advisor_add_referral_partner', 'advisor_correct_quote_request_note',
+    'advisor_record_quote_send', 'advisor_reissue_quote_request_address', 'advisor_request_information', 'advisor_requeue_outbox_event', 'advisor_set_quote_request_status', 'advisor_ask_about_question', 'advisor_decide_reply_suggestion', 'advisor_update_quote_request',
     'advisor_update_referral_partner', 'approve_join_request', 'ask_to_join_firm', 'cancel_invitation', 'change_saved_view', 'decline_join_request', 'delete_saved_view',
-    'update_account', 'create_account', 'add_contact', 'update_contact', 'move_contact', 'note_recent_record', 'archive_account', 'restore_account', 'delete_account', 'change_account_owner', 'bulk_accounts_change', 'bulk_accounts_undo', 'log_activity', 'update_activity', 'add_to_note', 'set_task_done', 'invite_member', 'lift_member_suspension', 'remove_firm_organisation', 'remove_member', 'rename_saved_view', 'resend_invitation', 'review_submission_field',
+    'update_account', 'create_account', 'create_lead', 'convert_lead', 'send_conversation_message', 'add_sender_as_contact', 'add_contact', 'update_contact', 'move_contact', 'note_recent_record', 'archive_account', 'restore_account', 'delete_account', 'change_account_owner', 'bulk_accounts_change', 'bulk_accounts_undo', 'log_activity', 'update_activity', 'add_to_note', 'set_task_done', 'invite_member', 'lift_member_suspension', 'remove_firm_organisation', 'remove_member', 'rename_saved_view', 'resend_invitation', 'review_submission_field', 'add_renewal', 'update_renewal', 'delete_renewal', 'mark_renewal_not_renewed', 'undo_renewal_not_renewed', 'merge_accounts', 'merge_contacts', 'account_keep_separate', 'update_lead', 'mark_lead_not_fit', 'reopen_lead', 'log_lead_activity',
     'save_view', 'set_my_table_columns', 'set_submission_needs_action', 'set_submission_status', 'share_saved_view', 'suspend_member', 'unshare_saved_view',
-    'plan_mail_move', 'apply_mail_move', 'record_manuscript_version', 'request_intake_deletion', 'retry_intake_deletion', 'revoke_chamber_session'];
+    'plan_mail_move', 'apply_mail_move', 'record_manuscript_version', 'request_intake_deletion', 'retry_intake_deletion', 'revoke_chamber_session',
+    'issue_bundle_link', 'revoke_bundle_link', 'send_to_peo', 'attach_peo_link', 'send_peo_update', 'follow_up_peo', 'withdraw_from_peo', 'close_submission_and_withdraw', 'opportunity_mark_won_and_withdraw', 'opportunity_mark_lost_and_withdraw', 'request_contact',
+    -- Epic 4 (opportunities, won/lost, commission): each asks assert_firm_writable first thing
+    'update_opportunity', 'opportunity_mark_won', 'opportunity_mark_lost', 'opportunity_reopen', 'set_placement_commission',
+    'record_commission_payment', 'update_commission_payment', 'delete_commission_payment', 'bulk_leads_change', 'bulk_leads_undo', 'restore_leads',
+    -- Slice 5.3 (a broker-started intake, P-2.2, P-2.4): a member's writes, each asking assert_firm_writable
+    'start_broker_intake', 'invite_intake_client', 'remind_intake_invite', 'bulk_quotes_change',
+    -- Sendable (BR-1.3, BR-1.4, BR-2.2): a member's contacts at markets and requests for one, an owner's licences on record, each asking assert_firm_writable
+    'add_firm_market_contact', 'remove_firm_market_contact', 'request_market', 'set_firm_npn', 'add_firm_licence', 'remove_firm_licence',
+    -- Import (CRM-X4.1): an owner's or a lead's, each asking assert_firm_writable. The review asks it too: it makes rows and undoes them.
+    'import_preview', 'start_import', 'import_rows', 'undo_import',
+    -- Roles, teams and visibility (CRM-X1.1): an owner's, each asking assert_firm_writable first
+    'change_member', 'save_team', 'delete_team', 'set_firm_visibility',
+    -- Templates and replies (BR-3.5, BR-3.4): an owner's template and a member's reply, each asking assert_firm_writable first
+    'set_firm_message_template', 'reply_to_peo',
+    -- Merging two leads (CRM-S4.3): a member's, asking assert_firm_writable first
+    'merge_leads',
+    -- Email settings (CRM-X2.1): an owner's reminder to the members with no mailbox, asking assert_firm_writable first
+    'remind_to_connect_mailbox',
+    -- Ways into New quote (#242): a member's intake started from the account's certified answers, asking assert_firm_writable first
+    'start_broker_intake_from_certified'];
   -- Not a member's change to a firm's data, with why.
   exempt jsonb := jsonb_build_object(
+    'admin_answer_market_request', 'a platform admin''s: the answer to a firm''s request for a market',
+    'admin_record_licence_check', 'a platform admin''s: that they checked a firm''s licences',
+    'set_my_summary_settings', 'a person''s own settings for the daily summary: not a firm''s data, and theirs whatever state a firm they belong to is in',
+    'note_my_time_zone', 'a person''s own time zone, kept when they have none: not a firm''s data',
+    'set_my_email_signature', 'a person''s own email signature (CRM-X2.1): not a firm''s data, and theirs whatever state a firm they belong to is in',
     'admin_add_peo', 'a platform admin''s: the PEO list is the same for every firm',
     'admin_decide_firm', 'a platform admin''s',
     'admin_discard_peo_draft', 'a platform admin''s',
@@ -1330,12 +1497,17 @@ DECLARE
     'admin_stop_firm_closure', 'a platform admin''s, who is no member of the firm',
     'admin_suspend_firm', 'a platform admin''s',
     'advisor_open_quote_request_thread', 'marks a thread read, which is what reading is; allowed while a firm is closing',
+    'open_conversation', 'marks a conversation read for the firm (CRM-E1.3), which is what reading is; allowed while a firm is closing',
     'archive_chamber_session', 'the employer''s own intake: not the firm''s to freeze',
+    'accept_intake_invite', 'the employer taking over an intake the firm started (D-1703): the employer''s own act, not a member''s change to the firm''s data, so it works while the firm is closing, as the employer''s certification does (D-226)',
+    'peek_intake_invite', 'a visitor opening the link the firm sent them: it marks the invitation opened, which is what reading is (as open_conversation does); allowed while a firm is closing',
     'consume_ai_quota', 'the caller''s own allowance',
     'export_rows', 'a read that records itself in the firm''s record, which stays writable (ADR 0023): a closing firm''s members are offered their tables to take out (CRM-P1.7), so an export is the way out and not a change to the firm''s data; a support session is refused first (supabase/tests/export.sql)',
     'end_support_session', 'a platform admin''s own support session (CRM-P2.4): no member''s change to the firm''s data, and a support session itself is refused every guarded write',
     'leave_firm', 'a member''s way out, allowed while a firm is closing (CRM-P1.6)',
     'record_intake_consent', 'the employer''s own agreement',
+    'set_peo_authorization', 'the employer''s own say over which PEOs may receive their packet (M-1.1, D-623): not the firm''s to freeze; a withdrawal must close that PEO''s quote request even while the firm is closing',
+    'employer_end_firm_access', 'the employer''s own say to take an intake out of a firm (CRM-P2.5, D-1714): not the firm''s to freeze; an employer must be able to leave a firm that is closing',
     'record_history_capture', 'the trigger that writes a record''s history (CRM-S5.2): it runs inside a write that already asked the guard (referral partners are written only by the two guarded partner functions) and no API role can run it or write the table; the history table has no write grant or policy for an API role at all',
         'report_client_event', 'the platform''s monitoring',
     'request_firm_closure', 'the closing''s own door',
@@ -1372,6 +1544,7 @@ DECLARE
   exempt jsonb := jsonb_build_object(
     'public.chamber_sessions | Users can insert their own sessions', 'the employer''s own intake (user_id is the caller), not a member''s',
     'public.chamber_sessions | Users can update their own sessions', 'the employer''s own intake',
+    'public.chamber_sessions | Firm members can work an intake their firm started', 'a member''s work on an intake their firm started (D-1751): the trigger work_broker_started_intake asks assert_firm_writable first, so a closing firm''s member is refused (PT423, supabase/tests/broker_intake.sql)',
     'public.documents | Users can insert documents into their own sessions', 'the employer''s own documents in their own intake',
     'public.documents | Users can update documents in their own sessions', 'the employer''s own documents',
     'public.documents | Users can delete documents in their own sessions', 'the employer''s own documents',

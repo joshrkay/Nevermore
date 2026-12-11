@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { HOME_PATH } from "@/data/home";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { LogOut, Menu as MenuIcon, ShieldCheck } from "lucide-react";
 import LegalLinks from "@/components/LegalLinks";
@@ -9,12 +10,14 @@ import {
 } from "@/components/ui/sidebar";
 import { SheetTitle } from "@/components/ui/sheet";
 import { firmHostname } from "@/lib/firmHost";
+import { NewQuoteHost } from "@/components/newquote/NewQuoteHost";
 import ClosingBanner from "./ClosingBanner";
 import ConnectionBanner from "./ConnectionBanner";
 import MailboxNotice from "./MailboxNotice";
+import MenuSearch from "./MenuSearch";
 import SupportBanner, { SupportEnded } from "./SupportBanner";
 import { useSupportOver } from "./useSupportOver";
-import { badgeText, MENU_ITEMS, SETTINGS_ITEM, type MenuItem } from "./menu";
+import { badgeText, MENU_ITEMS, NEW_QUOTE_ITEM, SETTINGS_ITEM, type MenuItem } from "./menu";
 import { useMenuCounts } from "./useMenuCounts";
 import { useWorkspace, WorkspaceProvider } from "./useWorkspace";
 
@@ -48,16 +51,19 @@ const MenuBody = () => {
   const { isMobile, setOpenMobile } = useSidebar();
   // Choosing an item closes the menu opened over the page, including the item for the page already shown.
   const close = () => setOpenMobile(false);
-  const { pathname, search } = useLocation();
+  const location = useLocation();
+  const { pathname, search } = location;
   const params = new URLSearchParams(search);
   const { signOut } = useAuth();
-  const { firm, role, isPlatformAdmin, person } = useWorkspace();
+  const { firm, role, isPlatformAdmin, person, supportEndsAt } = useWorkspace();
+  // The search box goes with the page when the support hour ends (as in Frame): it would otherwise go on showing results after the session is over.
+  const supportOver = useSupportOver(supportEndsAt);
   const counts = useMenuCounts();
   return (
     <>
       {isMobile && <SheetTitle className="sr-only">Menu</SheetTitle>}
       <SidebarHeader className="p-3">
-        <Link to="/advisor" onClick={close} className="flex items-center gap-3 rounded-md p-1 outline-none ring-sidebar-ring focus-visible:ring-2">
+        <Link to={HOME_PATH} onClick={close} className="flex items-center gap-3 rounded-md p-1 outline-none ring-sidebar-ring focus-visible:ring-2">
           <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-sidebar-primary font-semibold text-sidebar-primary-foreground">
             {firm ? initial(firm.name) : ""}
           </span>
@@ -67,10 +73,16 @@ const MenuBody = () => {
           </span>
         </Link>
       </SidebarHeader>
+      {!supportOver && <MenuSearch />}
       <SidebarContent>
         <SidebarGroup className="flex-1">
           <nav aria-label="Workspace" className="flex h-full flex-col">
             <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild>
+                  <Link to={NEW_QUOTE_ITEM.to} state={{ backgroundLocation: location }} onClick={close}><NEW_QUOTE_ITEM.icon aria-hidden="true" /><span className="min-w-0 truncate">{NEW_QUOTE_ITEM.label}</span></Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               {MENU_ITEMS.map((item) => <Item key={item.key} item={item} pathname={pathname} search={params} onChoose={close} count={item.countKey ? counts[item.countKey] : undefined} />)}
             </SidebarMenu>
             <SidebarMenu className="mt-auto">
@@ -153,6 +165,7 @@ const Frame = () => {
       <ConnectionBanner />
       <MailboxNotice />
       {supportOver ? <SupportEnded /> : <Outlet />}
+      {!supportOver && <NewQuoteHost />}
       <div className="flex justify-center pb-8 pt-4"><LegalLinks compact /></div>
     </>
   );

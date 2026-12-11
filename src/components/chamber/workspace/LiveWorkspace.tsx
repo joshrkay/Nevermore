@@ -17,12 +17,27 @@ import WorkersCompTab from "./WorkersCompTab";
 import DependentsTab from "./DependentsTab";
 import ReviewTab from "./ReviewTab";
 import { VerifiedFieldsContext } from "./VerifiedFieldsContext";
+import { BrokerEntryContext } from "./BrokerEntryContext";
 import { RequestedFieldsContext } from "./RequestedFieldsContext";
 import { NO_REQUESTED_FIELDS } from "@/data/informationRequest";
 import PEOMatchTab, { type PEOMatchTabProps } from "../PEOMatchTab";
 import ReckoningTab from "../ReckoningTab";
 import ExtraQuestionsSection from "../ExtraQuestionsSection";
 import { askedPeos, NO_EXTRA_ANSWERS, type ExtraAnswers, type ExtraQuestionRef } from "@/data/extraAnswers";
+
+/**
+ * What the Upload tab says to the broker working an intake the firm started (D-1912). A file belongs to the client's own intake: the database takes one only from the person whose intake it is, so a drop box
+ * here would take a file, spin, and fail. The broker says what they know on the other tabs or to Lenore, and invites the client, who can add files once they have taken the intake over.
+ */
+const BrokerFilesNote = () => (
+  <section aria-labelledby="broker-files-note" className="p-4 space-y-2 text-sm">
+    <h3 id="broker-files-note" className="font-medium">Files come from the client</h3>
+    <p>
+      A census or a policy document is added by the client, to their own intake. Until then, enter what you know on the Company, Payroll and Your Team tabs, or tell Lenore.
+    </p>
+    <p className="text-muted-foreground">Invite the client when you are ready. Once they accept the invitation they can add files here.</p>
+  </section>
+);
 
 const WORKSPACE_TABS = [
   { key: "upload", label: "① Upload" },
@@ -69,6 +84,8 @@ interface LiveWorkspaceProps {
   requestedQuestions?: readonly ExtraQuestionRef[];
   /** The PEOs the database lists, when the page already reads them (usePeoCatalog); otherwise PEO Match reads them. */
   peoCatalog?: { peos: PeoRecord[]; status: PeoCatalogStatus };
+  /** A member of the firm working an intake the firm started, as the broker (D-1751): the employer's own steps, Certify & sign and the FEIN, are left to the employer. */
+  brokerEntry?: boolean;
 }
 
 const NO_REQUESTED_QUESTIONS: readonly ExtraQuestionRef[] = [];
@@ -115,6 +132,7 @@ const LiveWorkspace = ({
   onExtraAnswers,
   requestedQuestions = NO_REQUESTED_QUESTIONS,
   peoCatalog,
+  brokerEntry = false,
 }: LiveWorkspaceProps) => {
   const onAction = isDemo ? undefined : onFieldAction;
   const [activeTab, setActiveTab] = useState("upload");
@@ -148,7 +166,7 @@ const LiveWorkspace = ({
 
       {/* Tab bar */}
       <div className="border-b border-border flex overflow-x-auto flex-shrink-0">
-        {WORKSPACE_TABS.map(tab => (
+        {WORKSPACE_TABS.filter((tab) => !(brokerEntry && tab.key === "reckoning")).map(tab => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
@@ -165,10 +183,12 @@ const LiveWorkspace = ({
       </div>
 
       {/* Tab content */}
+      <BrokerEntryContext.Provider value={brokerEntry}>
       <VerifiedFieldsContext.Provider value={verified}>
         <RequestedFieldsContext.Provider value={requested}>
         <div className="flex-1 overflow-y-auto">
-          {activeTab === "upload" && <UploadTab documents={documents} sessionId={documentSessionId} canStart={!isDemo && Boolean(ensureIntake)} data={data} provenance={provenance} onResolveCandidates={handleResolve} />}
+          {activeTab === "upload" && brokerEntry && <BrokerFilesNote />}
+          {activeTab === "upload" && !brokerEntry && <UploadTab documents={documents} sessionId={documentSessionId} canStart={!isDemo && Boolean(ensureIntake)} data={data} provenance={provenance} onResolveCandidates={handleResolve} />}
           {activeTab === "company" && <CompanyTab data={data} isDemo={isDemo} provenance={provenance} onAction={onAction} />}
           {activeTab === "payroll" && <PayrollTab data={data} provenance={provenance} onAction={onAction} />}
           {activeTab === "benefits" && <BenefitsTab data={data} provenance={provenance} onAction={onAction} />}
@@ -191,7 +211,7 @@ const LiveWorkspace = ({
               data={data}
               selectedPeo={chosenPeo}
               onSelect={setChosenPeo}
-              onProceed={() => setActiveTab("reckoning")}
+              onProceed={() => setActiveTab(brokerEntry ? "review" : "reckoning")}
               extraAnswers={extraAnswers}
               onExtraAnswers={isDemo ? undefined : onExtraAnswers}
               requestedQuestions={requestedQuestions}
@@ -214,6 +234,7 @@ const LiveWorkspace = ({
         </div>
         </RequestedFieldsContext.Provider>
       </VerifiedFieldsContext.Provider>
+      </BrokerEntryContext.Provider>
     </div>
   );
 };

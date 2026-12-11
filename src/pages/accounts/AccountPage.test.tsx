@@ -3,30 +3,39 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setSignedInUser } from "@/lib/signedInUser";
 import { toast } from "sonner";
 import type { AccountConflict, AccountPage as Page } from "@/lib/accountPageApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
 import { allStatuses, expectStatusesOutsideBusy, spoken } from "@/test/loading";
+import { Refusal } from "@/lib/refusal";
 
 // An account's page through a faked client (story CRM-A2.1b): what a person sees and does. The database's own rules (who may see an account, who may change
 // it, what the files are) are tested in supabase/tests/account_page.sql; here the client answers and the page draws it.
 
 const signOut = vi.fn();
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { email: "dana@example.com" }, signOut }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1", email: "dana@example.com" }, signOut }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 const client = { getAccountPage: vi.fn(), listAccountTab: vi.fn(), listAccountFiles: vi.fn(), updateAccount: vi.fn(), getSubmissionAccount: vi.fn() };
 vi.mock("@/lib/accountPageApi", async () => ({ ...(await vi.importActual<object>("@/lib/accountPageApi")), ...client }));
+const renewalsClient = { getAccountRenewals: vi.fn() };
+vi.mock("@/lib/renewalsApi", async () => ({ ...(await vi.importActual<object>("@/lib/renewalsApi")), ...renewalsClient }));
 const actions = { archiveAccount: vi.fn(), restoreAccount: vi.fn(), deleteAccount: vi.fn(), changeAccountOwner: vi.fn() };
 vi.mock("@/lib/accountActionsApi", () => actions);
 const listFirmMembers = vi.fn();
 vi.mock("@/lib/accountsApi", async () => ({ ...(await vi.importActual<object>("@/lib/accountsApi")), listFirmMembers: (...a: unknown[]) => listFirmMembers(...a) }));
 vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn(), useToast: () => ({ toasts: [] }) }));
-const advisor = { documentUrl: vi.fn(), recordActivity: vi.fn() };
+const advisor = { documentUrl: vi.fn(), recordActivity: vi.fn(), fetchMyMailbox: vi.fn() };
+const conversations = { getConversation: vi.fn(), sendConversationMessage: vi.fn(), workTheQueue: vi.fn(), listAttachableFiles: vi.fn(), getAccountMessages: vi.fn() };
+vi.mock("@/lib/conversationApi", async () => ({ ...(await vi.importActual<object>("@/lib/conversationApi")), ...conversations }));
 vi.mock("@/lib/advisorApi", () => advisor);
 
+const search = { noteRecentRecord: vi.fn() };
+vi.mock("@/lib/searchApi", async () => ({ ...(await vi.importActual<object>("@/lib/searchApi")), ...search }));
+
 const { default: AccountPage } = await import("./AccountPage");
-const { AccountError } = await import("@/lib/accountPageApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -52,7 +61,7 @@ const tabOf = <R,>(rows: R[], count = rows.length) => ({ count, rows });
 const pageOf = <R,>(all: R[], o: { limit?: number; offset?: number } = {}) => {
   const limit = o.limit ?? 50;
   const offset = o.offset ?? 0;
-  if (limit > 100 || limit < 0 || offset < 0) throw new AccountError("invalid", "A page is 0 to 100 rows, from a place that is not before the first", "22023");
+  if (limit > 100 || limit < 0 || offset < 0) throw new Refusal("invalid", "A page is 0 to 100 rows, from a place that is not before the first", "22023");
   return tabOf(all.slice(offset, offset + limit), all.length);
 };
 /** A fake of `listAccountTab` and `listAccountFiles` over a list of rows, with the database's page rule. */
@@ -96,10 +105,89 @@ const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
 const panel = (name: RegExp | string) => screen.getByRole("region", { name });
 
 beforeEach(() => {
-  for (const fn of [...Object.values(client), ...Object.values(advisor), ...Object.values(actions), signOut]) fn.mockReset();
+  // The app's identity boundary says who is signed in; these pages render without it.
+  setSignedInUser("u1");
+  for (const fn of [...Object.values(client), ...Object.values(renewalsClient), ...Object.values(advisor), ...Object.values(actions), signOut]) fn.mockReset();
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
   client.getAccountPage.mockResolvedValue(page());
+  for (const fn of Object.values(conversations)) fn.mockReset();
+  advisor.fetchMyMailbox.mockResolvedValue({ connected: true, provider: "google", address: "dana@example.com" });
+  conversations.getConversation.mockResolvedValue({ conversationId: null, messages: [], mailbox: { connected: true, lastSendFailed: false } });
+  conversations.listAttachableFiles.mockResolvedValue([]);
+  conversations.getAccountMessages.mockResolvedValue([]);
+  renewalsClient.getAccountRenewals.mockResolvedValue({ count: 1, canChange: true, rows: [{
+    id: "r1", version: 1, kind: "current_plan", withWhom: "Aetna", renewsOn: "2027-01-01", daysAway: 50, opportunity: null, notRenewedOn: null, done: false, outcome: null, madeByWin: false,
+  }] });
+});
+
+describe("AccountPage: Email", () => {
+  // Catches: an account's page with no Email (CRM-E1.2's first criterion), an Email that offers contacts of another account, or that writes to someone
+  // other than the contact chosen; and coming back anywhere but here, to the same contact, after connecting a mailbox (D-650).
+  it("asks which of the account's contacts, then opens the place to write for the one chosen", async () => {
+    const user = userEvent.setup();
+    client.listAccountTab.mockResolvedValue(tabOf([contact(2), contact(1)], 2));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Email" }));
+    const dialog = await screen.findByRole("dialog", { name: "Which contact?" });
+    expect(within(dialog).getAllByRole("button", { name: /^Write to / })[0]).toHaveTextContent("Elena Marsh");
+    expect(client.listAccountTab).toHaveBeenCalledWith("f1", "a1", "contacts", { limit: 100, offset: 0 });
+    await user.click(within(dialog).getByRole("button", { name: /^Write to Elena Marsh/ }));
+    expect(await screen.findByRole("region", { name: "Emails" })).toBeInTheDocument();
+    expect(conversations.getConversation).toHaveBeenCalledWith("f1", "c1");
+  });
+
+  // Catches: the account's page not showing the mail with its contacts (CRM-E1.3: one message shown on every record it belongs to, from 6.4's
+  // account_conversation_messages), or a message not saying which contact it is with.
+  it("shows the emails with the account's contacts on its Overview, newest first, each naming its contact", async () => {
+    conversations.getAccountMessages.mockResolvedValue([
+      { id: "m2", direction: "inbound", from: "elena@harborview.example", to: [], subject: "Re: Your renewal", body: "Friday?", status: "received",
+        failureKind: null, failureReason: null, at: "2026-11-11T09:00:00+00:00", contactId: "c1" },
+      { id: "m1", direction: "outbound", from: "dana@example.com", to: ["elena@harborview.example"], subject: "Your renewal", body: "Hi", status: "sent",
+        failureKind: null, failureReason: null, at: "2026-11-10T09:00:00+00:00", contactId: "c1" },
+    ]);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Emails with the account's contacts" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Re: Your renewal");
+    expect(items[0]).toHaveTextContent("Elena Marsh");
+    expect(items[1]).toHaveTextContent("Your renewal");
+    expect(conversations.getAccountMessages).toHaveBeenCalledWith("f1", { accountId: "a1" });
+  });
+
+  // Catches: coming back from connecting a mailbox to the account's page with the place to write closed, so the unsent message seems lost (D-653).
+  it("back from connecting a mailbox, opens the place to write for the contact being written to", async () => {
+    client.listAccountTab.mockResolvedValue(tabOf([contact(2), contact(1)], 2));
+    renderPage("/accounts/a1?email=c1");
+    const dialog = await screen.findByRole("dialog", { name: "Write to Elena Marsh" });
+    expect(await within(dialog).findByRole("region", { name: "Emails" })).toBeInTheDocument();
+    expect(conversations.getConversation).toHaveBeenCalledWith("f1", "c1");
+  });
+});
+
+describe("AccountPage: the menu's recent records", () => {
+  // Catches: a record that never reaches the search box's "last five opened" because no page notes it (CRM-S1.2a).
+  it("notes the account as opened once its page has loaded, once", async () => {
+    search.noteRecentRecord.mockReset().mockResolvedValue(true);
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(search.noteRecentRecord).toHaveBeenCalledWith("f1", "account", "a1"));
+    expect(search.noteRecentRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it("notes nothing for a page that isn't there, and shows the page whatever the note does", async () => {
+    search.noteRecentRecord.mockReset().mockRejectedValue(new Error("down"));
+    client.getAccountPage.mockResolvedValue(null);
+    renderPage();
+    await screen.findByText(/isn.t available|not available|couldn.t find|can.t be found/i);
+    expect(search.noteRecentRecord).not.toHaveBeenCalled();
+  });
+
+  it("is not stopped by a failing note", async () => {
+    search.noteRecentRecord.mockReset().mockRejectedValue(new Error("down"));
+    renderPage();
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+  });
 });
 
 describe("AccountPage: from one account to another", () => {
@@ -134,13 +222,15 @@ describe("AccountPage: from one account to another", () => {
 });
 
 describe("AccountPage: the header and the tabs", () => {
-  // Catches: a header that leaves out a fact the screen shows, or shows buttons that belong to later stories (D-186, no dead buttons).
+  // Catches: a header that leaves out a fact the screen shows, or shows buttons that belong to later stories (D-186, no dead buttons). New opportunity is no longer one of them: it is built (CRM-A2.3, D-436).
   it("shows the name, status, industry, location, employees, website and owner, and no button that does nothing", async () => {
     renderPage();
     expect(await screen.findByRole("heading", { level: 1, name: "Harborview Dental Group" })).toBeInTheDocument();
     expect(screen.getByText("Prospect")).toBeInTheDocument();
     expect(screen.getByText("Dental practice · Portland, OR · 45 employees · harborviewdental.example · Owner Dana Reyes")).toBeInTheDocument();
-    for (const gone of ["Email", "New opportunity", "Add a contact", "Restore"]) {
+    // Email is CRM-E1.2's, here since slice 6.3 ("AccountPage: Email"); New opportunity is CRM-A2.3's.
+    expect(screen.getByRole("button", { name: "New opportunity" })).toBeInTheDocument();
+    for (const gone of ["Add a contact", "Restore"]) {
       expect(screen.queryByRole("button", { name: gone }), gone).toBeNull();
       expect(screen.queryByRole("link", { name: gone }), gone).toBeNull();
     }
@@ -154,12 +244,11 @@ describe("AccountPage: the header and the tabs", () => {
     expect(screen.getByText("No owner")).toBeInTheDocument();
   });
 
-  // Catches: a Renewals tab (D-186), a missing tab, or a count that is not the database's.
-  it("has the six tabs, each with its count, and no Renewals tab", async () => {
+  // Catches: a missing tab, the Renewals tab out of its place (screen 17: after Quotes), or a count that is not the database's (the Renewals count is the renewals', not the page's).
+  it("has the seven tabs, each with its count, Renewals after Quotes", async () => {
     renderPage();
     await screen.findByRole("heading", { level: 1 });
-    expect(tabNames()).toEqual(["Overview", "Contacts2", "Opportunities2", "Quotes2", "Activity14", "Files1"]);
-    expect(screen.queryByRole("tab", { name: /Renewals/ })).toBeNull();
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Contacts2", "Opportunities2", "Quotes2", "Renewals1", "Activity14", "Files1"]));
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -193,6 +282,7 @@ describe("AccountPage: the Overview", () => {
     expect(row("Current provider")).toHaveTextContent("Payroll vendor");
     expect(row("Source")).toHaveTextContent("Employer's intake · Kline CPA");
     expect(row("Owner")).toHaveTextContent("Dana Reyes");
+    // The renewals are their own panel and tab, not a row of the details.
     expect(within(details).queryByText(/Renewal/)).toBeNull();
   });
 
@@ -204,8 +294,8 @@ describe("AccountPage: the Overview", () => {
     expect(within(details).getByText("Address").nextElementSibling).toHaveTextContent("Not provided");
   });
 
-  // Catches: the page's lists not showing the rows or their count, a Renewals list (D-186), a "See all" that opens nothing.
-  it("shows each list's rows with its count and a See all, and no Renewals", async () => {
+  // Catches: the page's lists not showing the rows or their count, a Renewals list missing from the Overview (D-454), a "See all" that opens nothing.
+  it("shows each list's rows with its count and a See all, Renewals among them", async () => {
     renderPage();
     const contacts = await screen.findByRole("region", { name: /Contacts/ });
     expect(within(contacts).getByRole("heading", { name: /Contacts\s*2/ })).toBeInTheDocument();
@@ -218,12 +308,15 @@ describe("AccountPage: the Overview", () => {
     expect(within(opportunities).getByText("Jan 1, 2027")).toBeInTheDocument();
     const quotes = screen.getByRole("region", { name: /Quotes/ });
     expect(within(quotes).getAllByRole("row")).toHaveLength(3);
-    expect(within(quotes).getAllByText("Waiting")).toHaveLength(2);
+    expect(within(quotes).getAllByRole("cell", { name: "Sent" })).toHaveLength(2);
     const activity = screen.getByRole("region", { name: /Recent activity/ });
     expect(within(activity).getByText("Employees changed from 40 to 45")).toBeInTheDocument();
     expect(within(activity).getByText("Account created")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /Renewals/ })).toBeNull();
-    expect(screen.getAllByRole("link", { name: /^See all/ }).map((l) => l.textContent)).toEqual(["See all contacts", "See all opportunities", "See all quotes", "See all activity"]);
+    const renewals = await screen.findByRole("region", { name: /Renewals/ });
+    expect(within(renewals).getByText("The employer's current plan")).toBeInTheDocument();
+    expect(within(renewals).getByText("Aetna")).toBeInTheDocument();
+    expect(within(renewals).getByText("in 50 days")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /^See all/ }).map((l) => l.textContent)).toEqual(["See all contacts", "See all opportunities", "See all quotes", "See all renewals", "See all activity"]);
   });
 
   // Catches: "See all" that goes nowhere, or opens another tab.
@@ -240,14 +333,13 @@ describe("AccountPage: the Overview", () => {
 });
 
 describe("AccountPage: every name opens its record", () => {
-  // Catches: an opportunity or a quote opening nothing, or an opportunity with no submission linking to one (D-187).
-  it("opens an opportunity's and a quote's submission, and shows an opportunity with none as plain text", async () => {
+  // Catches: an opportunity's name still opening its submission (D-187, replaced by D-430), or one with no intake opening nothing; and a quote's PEO losing its link.
+  it("opens an opportunity's own page from its name, with an intake or without, and a quote's own page from its PEO (CRM-Q3.2)", async () => {
     renderPage();
     const opportunities = await screen.findByRole("region", { name: /Opportunities/ });
-    expect(within(opportunities).getByRole("link", { name: "Search 1" })).toHaveAttribute("href", "/advisor/submissions/i1");
-    expect(within(opportunities).queryByRole("link", { name: "A search with no intake" })).toBeNull();
-    expect(within(opportunities).getByText("A search with no intake")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: /Quotes/ })).getByRole("link", { name: "PEO 1" })).toHaveAttribute("href", "/advisor/submissions/i1");
+    expect(within(opportunities).getByRole("link", { name: "Search 1" })).toHaveAttribute("href", "/opportunities/o1");
+    expect(within(opportunities).getByRole("link", { name: "A search with no intake" })).toHaveAttribute("href", "/opportunities/o2");
+    expect(within(screen.getByRole("region", { name: /Quotes/ })).getByRole("link", { name: "PEO 1" })).toHaveAttribute("href", "/quotes/1");
   });
 
   // Catches: a contact's name that opens nothing, or still opens the Contacts tab instead of the contact's own page (CRM-C1.1).
@@ -280,7 +372,7 @@ describe("AccountPage: a contact named in the address, when a page fails", () =>
   it("asks for the failed page once, and says so", async () => {
     const all = Array.from({ length: 130 }, (_, i) => contact(i + 1000));
     client.listAccountTab.mockImplementation(async (_f: string, _a: string, _t: string, o?: { limit?: number; offset?: number }) => {
-      if (o?.offset === 50) throw new AccountError("failed", "Couldn't load the list. Try again.");
+      if (o?.offset === 50) throw new Refusal("failed", "Couldn't load the list. Try again.");
       return pageOf(all, o);
     });
     renderPage("/accounts/a1?tab=contacts&contact=c2");
@@ -431,7 +523,7 @@ describe("AccountPage: the tabs' own lists", () => {
     const user = userEvent.setup();
     const all = Array.from({ length: 80 }, (_, i) => quote(i + 1));
     client.listAccountTab.mockImplementation(async (_f: string, _a: string, _t: string, o?: { limit?: number; offset?: number }) => {
-      if (o?.offset === 50) throw new AccountError("failed", "Couldn't load the list. Try again.");
+      if (o?.offset === 50) throw new Refusal("failed", "Couldn't load the list. Try again.");
       return pageOf(all, o);
     });
     renderPage("/accounts/a1?tab=quotes");
@@ -541,9 +633,9 @@ describe("AccountPage: where focus goes", () => {
 
   // Catches: the database's answer to a number out of range shown as the generic failure, not under Employees.
   it("puts the database's answer to a number out of range under Employees", async () => {
-    const { AccountError } = await import("@/lib/accountPageApi");
+    
     const user = userEvent.setup();
-    client.updateAccount.mockRejectedValue(new AccountError("invalid", "Enter a number up to 2,147,483,647.", "22003"));
+    client.updateAccount.mockRejectedValue(new Refusal("invalid", "Enter a number up to 2,147,483,647.", "22003"));
     renderPage();
     await user.click(await screen.findByRole("button", { name: /^Edit/ }));
     await user.type(screen.getByLabelText("Industry"), "s");
@@ -615,14 +707,14 @@ describe("AccountPage: the states", () => {
     expectStatusesOutsideBusy();
   });
 
-  // Catches: an empty list that is blank, or one that points at an action that does not exist yet. Add a contact exists since CRM-A2.2 (AccountContacts.test.tsx).
+  // Catches: an empty list that is blank, or one that points at an action that does not exist yet. Add a contact exists since CRM-A2.2 (AccountContacts.test.tsx) and New opportunity since CRM-A2.3 (AccountNewOpportunity.test.tsx).
   it("says a new account's lists in one line each, with no action that does not exist yet", async () => {
     client.getAccountPage.mockResolvedValue(page({}, { contacts: tabOf([]), opportunities: tabOf([]), quotes: tabOf([]), files: tabOf([]), activity: tabOf([change(2, { kind: "created", field: null, from: null, to: null })], 1) }));
     renderPage();
     expect(await screen.findByText("No contacts yet.")).toBeInTheDocument();
     expect(screen.getByText("No opportunities yet.")).toBeInTheDocument();
     expect(screen.getByText("No quotes yet.")).toBeInTheDocument();
-    for (const gone of [/New opportunity/, /New quote/]) {
+    for (const gone of [/New quote/]) {
       expect(screen.queryByRole("button", { name: gone })).toBeNull();
       expect(screen.queryByRole("link", { name: gone })).toBeNull();
     }
@@ -645,7 +737,7 @@ describe("AccountPage: the states", () => {
   // Catches: a failed list that takes the page with it, shows the failure's own text, or has no way to try again.
   it("says a list failed on its own, with Try again, and the rest of the page stays", async () => {
     const user = userEvent.setup();
-    client.listAccountTab.mockRejectedValueOnce(new AccountError("failed", "Couldn't load the list. Try again.")).mockResolvedValue(tabOf([contact(1)], 1));
+    client.listAccountTab.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the list. Try again.")).mockResolvedValue(tabOf([contact(1)], 1));
     renderPage("/accounts/a1?tab=contacts");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("We couldn't load the contacts.");
@@ -658,7 +750,7 @@ describe("AccountPage: the states", () => {
 
   it("says the whole page failed, with Try again, when the account could not be read at all", async () => {
     const user = userEvent.setup();
-    client.getAccountPage.mockRejectedValueOnce(new AccountError("failed", "Couldn't load the account. Try again.")).mockResolvedValue(page());
+    client.getAccountPage.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the account. Try again.")).mockResolvedValue(page());
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't load this account.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -699,7 +791,7 @@ describe("AccountPage: the states", () => {
   });
 
   it("says an address that is no account at all isn't available", async () => {
-    client.getAccountPage.mockRejectedValue(new AccountError("failed", "Couldn't load the account. Try again.", "22P02"));
+    client.getAccountPage.mockRejectedValue(new Refusal("failed", "Couldn't load the account. Try again.", "22P02"));
     renderPage("/accounts/not-an-id");
     expect(await screen.findByRole("heading", { name: "This account isn't available." })).toBeInTheDocument();
   });
@@ -823,7 +915,7 @@ describe("AccountPage: edit in place", () => {
 
   // Catches: a refusal shown in our words and not the database's, a form that closes over a refusal, a lost edit.
   it("shows a refusal in the database's words and keeps what was typed", async () => {
-    client.updateAccount.mockRejectedValue(new AccountError("notAllowed", "Only the account's owner, a lead of the owner's team or an owner of the firm can change it", "42501"));
+    client.updateAccount.mockRejectedValue(new Refusal("notAllowed", "Only the account's owner, a lead of the owner's team or an owner of the firm can change it", "42501"));
     renderPage();
     const user = await open();
     await user.type(screen.getByLabelText("Industry"), " group");
@@ -833,7 +925,7 @@ describe("AccountPage: edit in place", () => {
   });
 
   it("says what the database says of a closing firm", async () => {
-    client.updateAccount.mockRejectedValue(new AccountError("readOnly", "This firm is closing, so nothing can be changed.", "PT423"));
+    client.updateAccount.mockRejectedValue(new Refusal("readOnly", "This firm is closing, so nothing can be changed.", "PT423"));
     renderPage();
     const user = await open();
     await user.click(screen.getByRole("button", { name: "Save" }));

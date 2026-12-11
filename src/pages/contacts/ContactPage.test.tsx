@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setSignedInUser } from "@/lib/signedInUser";
 import { toast } from "sonner";
 import type { ContactConflict, ContactPage as Page } from "@/lib/contactPageApi";
 import type { ActivityItem } from "@/lib/activityApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // A contact's page through a faked client (story CRM-C1.1, screen 18): what a person sees and does. The database's own rules (who may see a contact, who may change
 // it, the main contact, the version) are tested in supabase/tests/contact_page.sql; here the client answers and the page draws it.
@@ -27,8 +29,15 @@ vi.mock("@/lib/accountsApi", async () => ({ ...(await vi.importActual<object>("@
 const listAccountOwners = vi.fn();
 vi.mock("@/lib/accountCreateApi", async () => ({ ...(await vi.importActual<object>("@/lib/accountCreateApi")), listAccountOwners: (...a: unknown[]) => listAccountOwners(...a) }));
 
+const conversations = { getConversation: vi.fn(), sendConversationMessage: vi.fn(), workTheQueue: vi.fn(), listAttachableFiles: vi.fn() };
+vi.mock("@/lib/conversationApi", async () => ({ ...(await vi.importActual<object>("@/lib/conversationApi")), ...conversations }));
+const fetchMyMailbox = vi.fn();
+vi.mock("@/lib/advisorApi", async () => ({ ...(await vi.importActual<object>("@/lib/advisorApi")), fetchMyMailbox: () => fetchMyMailbox() }));
+const search = { noteRecentRecord: vi.fn() };
+vi.mock("@/lib/searchApi", async () => ({ ...(await vi.importActual<object>("@/lib/searchApi")), ...search }));
+
 const { default: ContactPage } = await import("./ContactPage");
-const { ContactError } = await import("@/lib/contactApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -78,14 +87,45 @@ const invalidated = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.map((c)
 const panel = (name: RegExp | string) => screen.getByRole("region", { name });
 
 beforeEach(() => {
+  // The app's identity boundary says who is signed in; these pages render without it.
+  setSignedInUser("u1");
   for (const fn of [...Object.values(client), ...Object.values(activity), ...Object.values(contacts), listFirmMembers, listAccountOwners, signOut]) fn.mockReset();
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
   client.getContactPage.mockResolvedValue(page());
+  for (const fn of [...Object.values(conversations), fetchMyMailbox]) fn.mockReset();
+  conversations.getConversation.mockResolvedValue({ conversationId: null, messages: [], mailbox: { connected: true, lastSendFailed: false } });
+  conversations.listAttachableFiles.mockResolvedValue([]);
+  fetchMyMailbox.mockResolvedValue({ connected: true, provider: "google", address: "dana@example.com" });
   serveActivity([call, note, task]);
   listFirmMembers.mockResolvedValue([{ value: "u1", label: "Dana Reyes" }, { value: "u2", label: "Marcus Hale" }]);
   listAccountOwners.mockResolvedValue([{ value: "u1", label: "Dana Reyes" }]);
   activity.getActivityOptions.mockResolvedValue({ contacts: [{ id: "c1", name: "Elena Marsh", title: null }], opportunities: [], people: [{ id: "u1", name: "Dana Reyes" }] });
+});
+
+describe("ContactPage: the menu's recent records", () => {
+  // Catches: a record that never reaches the search box's "last five opened" because no page notes it (CRM-S1.2a).
+  it("notes the contact as opened once its page has loaded, once", async () => {
+    search.noteRecentRecord.mockReset().mockResolvedValue(true);
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(search.noteRecentRecord).toHaveBeenCalledWith("f1", "contact", "c1"));
+    expect(search.noteRecentRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it("notes nothing for a page that isn't there, and shows the page whatever the note does", async () => {
+    search.noteRecentRecord.mockReset().mockRejectedValue(new Error("down"));
+    client.getContactPage.mockResolvedValue(null);
+    renderPage();
+    await screen.findByText(/isn.t available|not available|couldn.t find|can.t be found/i);
+    expect(search.noteRecentRecord).not.toHaveBeenCalled();
+  });
+
+  it("is not stopped by a failing note", async () => {
+    search.noteRecentRecord.mockReset().mockRejectedValue(new Error("down"));
+    renderPage();
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+  });
 });
 
 describe("ContactPage: the header", () => {
@@ -163,14 +203,27 @@ describe("ContactPage: the details", () => {
   });
 });
 
+describe("ContactPage: the emails", () => {
+  // Catches: a contact's page with no place to write (CRM-E1.2's first criterion), one that writes to another record, or one that comes back elsewhere
+  // after connecting a mailbox (D-650).
+  it("shows the emails with the contact and a place to write, for this contact, coming back here after connecting", async () => {
+    conversations.getConversation.mockResolvedValue({ conversationId: null, messages: [], mailbox: { connected: false, lastSendFailed: false } });
+    fetchMyMailbox.mockResolvedValue({ connected: false });
+    renderPage();
+    const emails = await screen.findByRole("region", { name: "Emails" });
+    expect(await within(emails).findByText("No emails yet")).toBeInTheDocument();
+    expect(await within(emails).findByText("Connect your email to write from here")).toBeInTheDocument();
+    expect(conversations.getConversation).toHaveBeenCalledWith("f1", "c1");
+  });
+});
+
 describe("ContactPage: the opportunities", () => {
   // Catches: an opportunity that opens nothing (D-187: its submission's page, or plain text with none), or one shown without its stage.
-  it("lists the opportunities the contact is on, each named with its stage, opening its submission until it has a page", async () => {
+  it("lists the opportunities the contact is on, each named with its stage, opening its own page (D-430)", async () => {
     renderPage();
     const list = within(await screen.findByRole("region", { name: /Opportunities/ }));
-    expect(list.getByRole("link", { name: "Search 1" })).toHaveAttribute("href", "/advisor/submissions/i1");
-    expect(list.getByText("A search with no intake")).not.toHaveAttribute("href");
-    expect(list.queryByRole("link", { name: "A search with no intake" })).toBeNull();
+    expect(list.getByRole("link", { name: "Search 1" })).toHaveAttribute("href", "/opportunities/o1");
+    expect(list.getByRole("link", { name: "A search with no intake" })).toHaveAttribute("href", "/opportunities/o2");
     expect(list.getByText("In market")).toBeInTheDocument();
     expect(list.getAllByText(/^Main contact/)).toHaveLength(2);
   });
@@ -270,7 +323,7 @@ describe("ContactPage: calls, notes and tasks", () => {
   // Catches: this list failing and taking the page with it, or no way to ask again.
   it("fails on its own, with Try again, and the rest of the page stays", async () => {
     const user = userEvent.setup();
-    client.listContactActivity.mockRejectedValueOnce(new ContactError("failed", "Couldn't load the activity. Try again."));
+    client.listContactActivity.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the activity. Try again."));
     renderPage();
     const list = within(await screen.findByRole("region", { name: /Calls, notes and tasks/ }));
     expect(await list.findByRole("alert")).toBeInTheDocument();
@@ -473,7 +526,7 @@ describe("ContactPage: edit in place", () => {
 
   // Catches: the database's refusal (the level rule on the old main contact, a closing firm) lost, or shown as a failure to try again.
   it("shows the database's refusal in its own words and keeps what was typed", async () => {
-    client.updateContact.mockRejectedValue(new ContactError("notAllowed", "Only someone who may change Sam Park can make another contact the main one.", "42501"));
+    client.updateContact.mockRejectedValue(new Refusal("notAllowed", "Only someone who may change Sam Park can make another contact the main one.", "42501"));
     renderPage();
     const user = await open();
     await user.type(screen.getByLabelText("Title"), "!");
@@ -561,6 +614,22 @@ describe("ContactPage: edit in place", () => {
       expect(toast.success).not.toHaveBeenCalled();
     });
 
+    // Catches: Keep theirs putting an owner in the form that the box has no option for, so it shows the first option while Save sends the other (u2).
+    it("shows their owner after Keep theirs even when the person could not have chosen them, and saves that owner", async () => {
+      client.updateContact.mockResolvedValueOnce(conflict).mockResolvedValueOnce(saved({ version: 6, owner: { id: "u2", name: "Marcus Hale" } }));
+      renderPage();
+      const user = await open();
+      await waitFor(() => expect(listFirmMembers).toHaveBeenCalled());
+      await user.type(screen.getByLabelText("Title"), "!");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(await within(await screen.findByRole("alertdialog")).findByRole("button", { name: "Keep theirs" }));
+      await waitFor(() => expect(screen.getByLabelText("Owner")).toHaveValue("u2"));
+      expect(within(screen.getByLabelText("Owner")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Dana Reyes", "Marcus Hale"]);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(client.updateContact).toHaveBeenCalledTimes(2));
+      expect(client.updateContact.mock.calls[1][2]).toMatchObject({ ownerId: "u2" });
+    });
+
     // Catches: Keep mine saving again from the old version (refused again).
     it("saves again from the version that holds their change with Keep mine", async () => {
       client.updateContact.mockResolvedValueOnce(conflict).mockResolvedValueOnce(saved({ version: 6 }));
@@ -594,7 +663,7 @@ describe("ContactPage: the states", () => {
 
   it("says the whole page failed, with Try again", async () => {
     const user = userEvent.setup();
-    client.getContactPage.mockRejectedValueOnce(new ContactError("failed", "Couldn't load the contact. Try again."));
+    client.getContactPage.mockRejectedValueOnce(new Refusal("failed", "Couldn't load the contact. Try again."));
     renderPage();
     await user.click(await screen.findByRole("button", { name: /Try again/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Elena Marsh" })).toBeInTheDocument();

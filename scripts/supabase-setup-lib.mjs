@@ -1,7 +1,11 @@
 // Pure helpers for scripts/supabase-setup.mjs: parsing, validation, the SQL it runs and how it
 // reads the results. No I/O, so they are unit-tested (scripts/supabase-setup-lib.test.ts).
 
-export const FUNCTIONS = ["chamber-extract", "document-upload", "census-template-upload", "document-extract", "document-scan", "dispatch-outbox", "resend-webhook", "receive-mail", "held-mail", "mailbox", "purge-intakes", "ops-monitor"];
+export const FUNCTIONS = ["chamber-extract", "document-upload", "census-template-upload", "document-extract", "document-scan", "dispatch-outbox", "resend-webhook", "receive-mail", "held-mail", "mailbox", "invite-member", "send-mail", "bundle-link", "message-file", "purge-intakes", "ops-monitor", "contact-request", "peo-request", "quote-document-upload", "read-quote-document"];
+
+// The functions a visitor calls signed in nowhere, each checking a Cloudflare Turnstile token instead of a JWT: the 'contact me' form on a firm's link (slice 8.7b) and the
+// request form on the PEOs page (docs/SIGNUP_FLOWS_SPEC.md, W-6). An empty request gets their own 400, or their own 503 while TURNSTILE_SECRET_KEY is unset.
+export const PUBLIC_FUNCTIONS = ["contact-request", "peo-request"];
 
 /** What MALWARE_SCANNER may be (supabase/functions/_shared/malwareScan.ts). */
 export const MALWARE_SCANNERS = ["scanii", "clamav", "http", "none"];
@@ -88,6 +92,12 @@ export function checkSecrets(env) {
   // Sending works without it, so it is not one of the email secrets; only the bounces are lost.
   if (set("RESEND_API_KEY") && !set("RESEND_WEBHOOK_SECRET")) {
     warnings.push("Bounces and spam complaints are not processed until RESEND_WEBHOOK_SECRET is set: the signing secret of a Resend webhook pointed at the resend-webhook function (docs/NOTIFICATIONS.md)");
+  }
+
+  // The 'contact me' form on a firm's link is never open without Turnstile's check (slice 8.7b): with no secret the contact-request function refuses everyone, and so does the form
+  // with no site key. Not an error: the rest of the product works.
+  if (!set("TURNSTILE_SECRET_KEY")) {
+    warnings.push("The 'contact me' form on a firm's link and the request form on the PEOs page refuse everyone until TURNSTILE_SECRET_KEY is set (a Cloudflare Turnstile widget's secret key), with its site key as VITE_TURNSTILE_SITE_KEY in the app's build (docs/SUPABASE_SETUP.md)");
   }
 
   // The environment (ADR 0002): unset is production. A misspelt one would be read as production by the functions, so
@@ -219,7 +229,7 @@ export function resendKeyVerdict({ status, name }) {
   return { ok: null, detail: status ? `Resend answered ${status}${code}, so the key wasn't verified` : "Resend couldn't be reached, so the key wasn't verified" };
 }
 
-/** `Edgar Allan Advisory <intake@mail.example.com>` or a bare address, as the sender name and address. */
+/** `Nevermore <intake@mail.example.com>` or a bare address, as the sender name and address. */
 export function parseSender(from) {
   const v = (from ?? "").trim();
   const named = v.match(/^([^<>\r\n]{1,100})<([^<>\s]+@[^<>\s]+)>$/);
@@ -228,6 +238,13 @@ export function parseSender(from) {
 }
 
 const RESEND_SMTP_HOST = "smtp.resend.com";
+
+/**
+ * The name Supabase Auth's emails (sign-up, sign-in code, certify code, password reset) come from. It is the brand, never the operator
+ * (GLOSSARY.md: Nevermore, not Edgar Allan Advisory, in emails), so it is fixed here and not read from EMAIL_FROM: a secrets file whose
+ * EMAIL_FROM still names the operator would otherwise put that name back on every run. The address is still EMAIL_FROM's.
+ */
+export const AUTH_SENDER_NAME = "Nevermore";
 
 /**
  * The least the project's hourly cap on auth emails (`rate_limit_email_sent`) should be. Every prospect
@@ -264,6 +281,27 @@ export const SIGNUP_CONFIRM_TEMPLATE = [
   "<p>Or <a href=\"{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=email\">open this link</a> and click Confirm my email.</p>",
   "<p>If you didn't sign up, you can ignore this email.</p>",
 ].join("\n");
+
+/**
+ * The password-reset message (Supabase's "recovery" template). Supabase's default is a single-use link to its own verify endpoint, which a
+ * mail scanner opening it first uses up, and which signs the browser in the moment it is opened. This one links to the app's reset page with
+ * the token in the fragment (it never reaches a server or a Referer header), and the page verifies it only when the person clicks Continue.
+ * `{{ .RedirectTo }}` is the reset page on the site the person asked from, or the Site URL when Supabase didn't allow it (the app brings such a
+ * link to the reset page). There is no code: the reset page takes the link only.
+ */
+export const RECOVERY_SUBJECT = "Reset your password";
+export const RECOVERY_TEMPLATE = [
+  "<h2>Reset your password</h2>",
+  "<p>Someone asked to reset the password for {{ .Email }}. Open this link, click Continue, and choose a new one:</p>",
+  "<p><a href=\"{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=recovery\">Reset my password</a></p>",
+  "<p>If you didn't ask for this, you can ignore this email: your password hasn't changed.</p>",
+].join("\n");
+
+/** True when a password-reset template links to the app with the token (verified on a click), and not to Supabase's verify endpoint, which any GET uses up. */
+export function recoveryTemplateOk(content) {
+  const text = String(content ?? "");
+  return /token_hash=\{\{\s*\.TokenHash\s*\}\}&type=recovery/.test(text) && !text.includes(".ConfirmationURL") && !text.includes("/auth/v1/verify");
+}
 
 /** True when a template sends the 6-digit code itself: `{{ .Token }}`, not just `{{ .TokenHash }}`. */
 export function sendsOtpCode(content) {
@@ -332,6 +370,11 @@ export function authConfigPatch(current, env) {
     patch.mailer_templates_confirmation_content = SIGNUP_CONFIRM_TEMPLATE;
   }
 
+  if (!recoveryTemplateOk(c.mailer_templates_recovery_content)) {
+    patch.mailer_subjects_recovery = RECOVERY_SUBJECT;
+    patch.mailer_templates_recovery_content = RECOVERY_TEMPLATE;
+  }
+
   const sender = parseSender(env.EMAIL_FROM);
   const resendKey = (env.RESEND_API_KEY ?? "").trim();
   if (!resendKey || !sender) {
@@ -345,7 +388,7 @@ export function authConfigPatch(current, env) {
       smtp_user: "resend",
       smtp_pass: resendKey,
       smtp_admin_email: sender.email,
-      smtp_sender_name: sender.name || sender.email,
+      smtp_sender_name: AUTH_SENDER_NAME,
     });
   }
 
@@ -466,13 +509,26 @@ export const REMINDER_SCHEDULE_SQL = "select cron.schedule('remind-idle-intakes'
  */
 export const RETENTION_SCHEDULE_SQL = "select cron.schedule('run-retention', '41 3 * * *', 'select public.run_retention();');";
 
-/** Grants the advisor role to an existing account, and reports whether that account exists. */
-export function advisorSql(email) {
+/** The statement that grants one role to an existing account, and reports whether that account exists. The role is ours, never the caller's. */
+function roleGrantSql(email, role) {
   return [
     "with target as (select id from auth.users where lower(email) = lower(" + sqlLiteral(email) + "))",
-    ", granted as (insert into public.user_roles (user_id, role) select id, 'advisor' from target on conflict do nothing returning user_id)",
+    ", granted as (insert into public.user_roles (user_id, role) select id, '" + role + "' from target on conflict do nothing returning user_id)",
     "select (select count(*) from target)::int as accounts, (select count(*) from granted)::int as newly_granted;",
   ].join("\n");
+}
+
+/** Grants the advisor role to an existing account, and reports whether that account exists. */
+export function advisorSql(email) {
+  return roleGrantSql(email, "advisor");
+}
+
+/**
+ * Grants the platform admin role to an existing account, and reports whether that account exists: the first admin, who then
+ * approves or refuses the firms that sign up (/advisor/firms), without anyone touching the database.
+ */
+export function adminSql(email) {
+  return roleGrantSql(email, "admin");
 }
 
 /**
@@ -614,6 +670,8 @@ export function interpretChecks(seen, { localMigrations, appBaseUrl = null }) {
   const signupOk = !!ac && signupTemplateOk(ac.mailer_templates_confirmation_content);
   add("Sign-up email survives mail scanners", signupOk, ac ? (signupOk ? "6-digit code and a link that confirms on a click" : "the Confirm signup template must carry {{ .Token }} and an app link with {{ .TokenHash }}, not {{ .ConfirmationURL }}") : "auth config unreadable");
   add("Email code message", codeOk, ac ? (codeOk ? "6-digit code in the email-change template" : "the email-change template must send a 6-digit {{ .Token }}") : "auth config unreadable");
+  const recoveryOk = !!ac && recoveryTemplateOk(ac.mailer_templates_recovery_content);
+  add("Password-reset email survives mail scanners", recoveryOk, ac ? (recoveryOk ? "a link to the reset page that works on a click" : "the Reset password template must link to the app with {{ .TokenHash }} and type=recovery, not {{ .ConfirmationURL }}") : "auth config unreadable");
   const urlProblems = authUrlProblems(ac, appBaseUrl);
   add("Email links return to the site", urlProblems.length === 0, urlProblems.length === 0 ? `Site URL ${ac.site_url}, redirects allowed under it` : urlProblems.join("; "));
   const signInOk = !!ac && ac.mailer_otp_length === 6 && sendsOtpCode(ac.mailer_templates_magic_link_content);
@@ -639,8 +697,11 @@ export function interpretChecks(seen, { localMigrations, appBaseUrl = null }) {
     const p = seen.functions?.[fn];
     // A 401 with our own {"error":"Unauthorized"} body proves the function deployed and started:
     // the gateway answers 404 for a missing function and 5xx for one that can't boot.
-    const ok = !!p && p.status === 401 && p.ourError === true;
-    add(`Function ${fn}`, ok, p ? `answered ${p.status}${p.ourError ? " from the function itself" : ""}` : "not probed");
+    // contact-request is public (a visitor signs in nowhere): an empty request gets its own 400, or its own 503 while it is switched off for want of the Turnstile secret, which is a to-do.
+    const isPublic = PUBLIC_FUNCTIONS.includes(fn);
+    const ok = !!p && p.ourError === true && p.status === (isPublic ? 400 : 401);
+    const switchedOff = isPublic && !!p && p.ourError === true && p.status === 503;
+    add(`Function ${fn}`, ok, p ? `answered ${p.status}${p.ourError ? " from the function itself" : ""}${switchedOff ? ": TURNSTILE_SECRET_KEY is not set, so the 'contact me' form and the PEOs page's request form refuse everyone" : ""}` : "not probed", !switchedOff);
   }
 
   // Only when the secrets file has a key to try: a refused key breaks every email, so it fails the setup (QA H5).

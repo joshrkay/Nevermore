@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What the table pages ask the database about column choices and saved views (stories CRM-S3.1b and CRM-S3.4b, D-43;
 // 20261117120000_table_settings.sql). The database decides every rule: who reads a view, who changes, shares or unshares
@@ -52,26 +53,24 @@ export interface ColumnChoice {
   source: ColumnsSource;
 }
 
-type DbError = { code?: string; message?: string };
-
 const NOT_MEMBER = "You aren't a member of this firm.";
 const NOT_AVAILABLE = "That view isn't available.";
 
 /** The database words these refusals plainly itself (a name taken, the ceiling, something that can't be kept); anything else gets `fallback`. */
-function refusal(error: DbError, words: { notAllowed: string; fallback: string; databaseWords?: boolean }): Error {
-  switch (error.code) {
-    // For a change to a view, the database says which rule it was (only its saver; a shared view is the firm's and only an owner changes it), and a
-    // person told the wrong one can't act on it: its sentence shows. Elsewhere "not allowed" can only mean not a member.
-    case "42501": return new Error(words.databaseWords && error.message ? error.message : words.notAllowed);
-    case "PT404": return new Error(NOT_AVAILABLE);
-    // A closing firm and a support session can change nothing (ADR 0023, ADR 0024): trying again cannot work, so the database's own words show (D-178).
-    case "PT423":
-    case "PT409":
-    case "PT422":
-    case "22023": return new Error(error.message || words.fallback);
-    default: return new Error(words.fallback);
-  }
-}
+const refusal = (error: DbError, words: { notAllowed: string; fallback: string; databaseWords?: boolean }): Refusal =>
+  refusalOf(error, {
+    fallback: words.fallback,
+    notFound: NOT_AVAILABLE,
+    also: {
+      // For a change to a view, the database says which rule it was (only its saver; a shared view is the firm's and only an owner changes it), and a
+      // person told the wrong one can't act on it: its sentence shows. Elsewhere "not allowed" can only mean not a member.
+      "42501": { kind: "notAllowed", words: (said) => (words.databaseWords && said ? said : words.notAllowed) },
+      // A closing firm and a support session can change nothing (ADR 0023, ADR 0024): trying again cannot work, so the database's own words show (D-178).
+      PT423: "readOnly",
+      PT409: "invalid",
+      PT422: "invalid",
+    },
+  });
 
 const asList = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 

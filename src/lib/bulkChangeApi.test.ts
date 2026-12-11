@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { previewBulkChange, applyBulkChange, undoBulkChange, firmLabels, BulkChangeError, BULK_LIMIT, BULK_FIELDS } = await import("./bulkChangeApi");
+const { previewBulkChange, applyBulkChange, undoBulkChange, firmLabels, BULK_LIMIT, BULK_FIELDS } = await import("./bulkChangeApi");
 
 const caught = async (call: () => Promise<unknown>) => {
   try {
@@ -76,14 +77,14 @@ describe("bulkChangeApi", () => {
   ])("reads %s as %s", async (code, kind) => {
     rpc.mockResolvedValue({ data: null, error: { code, message: "In words." } });
     const e = await caught(() => applyBulkChange("f1", { action: "archive" }, { ids: ["a1"] }));
-    expect(e).toBeInstanceOf(BulkChangeError);
-    expect((e as InstanceType<typeof BulkChangeError>).kind).toBe(kind);
+    expect(e).toBeInstanceOf(Refusal);
+    expect((e as InstanceType<typeof Refusal>).kind).toBe(kind);
     if (code !== "XX000") expect((e as Error).message).toBe("In words.");
   });
 
   it("reads a malformed answer as a failure", async () => {
     rpc.mockResolvedValue({ data: { selected: "many" }, error: null });
-    expect(((await caught(() => previewBulkChange("f1", { action: "archive" }, { ids: ["a1"] }))) as InstanceType<typeof BulkChangeError>).kind).toBe("failed");
+    expect(((await caught(() => previewBulkChange("f1", { action: "archive" }, { ids: ["a1"] }))) as InstanceType<typeof Refusal>).kind).toBe("failed");
   });
 
   it("undoes by the change's id and names what it left", async () => {

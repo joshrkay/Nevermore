@@ -13,7 +13,7 @@
         { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
         {
           "key": "Content-Security-Policy-Report-Only",
-          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://challenges.cloudflare.com https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://bspdkpwziixcastxxpqv.supabase.co wss://api.elevenlabs.io; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://challenges.cloudflare.com https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://dvfwrjpkltqdkfudbahe.supabase.co wss://api.elevenlabs.io; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
@@ -25,8 +25,15 @@
       ]
     },
     {
-      "source": "/(start|profile|login|auth/.*|broker/.*|firms/.*|firm/.*|settings|join|choose-firm|accounts|accounts/.*|contacts/.*|advisor|advisor/.*|manuscript|manuscript/(?!demo$).*)",
+      "source": "/(b/.*|f|start|profile|login|forgot-password|reset-password|auth/.*|broker/.*|firms/.*|firm/.*|settings|join|intake-invite|client-intake/.*|choose-firm|inbox|leads|leads/.*|accounts|accounts/.*|contacts/.*|opportunities/.*|new-quote|new-quote/.*|quotes|quotes/.*|home|import|reports|advisor|advisor/.*|manuscript|manuscript/(?!demo$).*)",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+    },
+    {
+      "source": "/(b/.*|f)",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
     },
     {
       "source": "/assets/(.*)",

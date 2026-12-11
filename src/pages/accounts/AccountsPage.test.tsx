@@ -7,6 +7,8 @@ import type { AccountRow } from "@/lib/accountsApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
 import { blobBytes, blobText } from "@/test/blob";
 import { allStatuses, expectStatusesOutsideBusy } from "@/test/loading";
+import { formatDay } from "@/data/accountPage";
+import { Refusal } from "@/lib/refusal";
 
 // The Accounts page on the workspace's table frame (story CRM-A1.1a, screen 16). The database cuts the pages and runs the filters
 // (supabase/tests/accounts_query.sql); these tests are what a person sees and does through the page: the columns, the views and their counts, the
@@ -52,7 +54,7 @@ const downloadBlob = vi.fn();
 vi.mock("@/lib/downloadFile", () => ({ downloadBlob: (...a: unknown[]) => downloadBlob(...a) }));
 
 const { default: AccountsPage } = await import("./AccountsPage");
-const { ExportError } = await import("@/lib/exportApi");
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -65,8 +67,14 @@ const row = (over: Partial<AccountRow> = {}): AccountRow => ({
   created_at: "2026-10-28T10:00:00Z", owner: "u1", owner_name: "Dana Reyes", main_contact_id: "c1", main_contact_name: "Elena Marsh",
   main_contact_email: "elena@harborviewdental.example", main_contact_phone: "(503) 555-0142", opportunity_id: "o1", opportunity_name: "January 2027 PEO search",
   opportunity_stage: "in_market", target_start: "2027-01-01", open_opportunities: 1, quote_requests_sent: 3, quotes_received: 1, waiting_on_peo: true,
-  earliest_quote_expires_on: null, last_activity_at: "2026-11-11T10:00:00Z", labels: [], ...over,
+  earliest_quote_expires_on: null, last_activity_at: "2026-11-11T10:00:00Z", labels: [], renewal_date: null, ...over,
 });
+/** A day this many days from today, as the database sends a date (YYYY-MM-DD, in the person's own day). */
+const inDays = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const second = row({
   id: "a2", name: "Kestrel Software", city: "Seattle", state: "WA", status: "client", employees: 64, owner: "u2", owner_name: "Marcus Hale", main_contact_name: "Imani Cole",
   main_contact_email: null, main_contact_phone: "(541) 555-0134", opportunity_id: null, opportunity_name: null, opportunity_stage: null, target_start: null, open_opportunities: 0,
@@ -74,6 +82,7 @@ const second = row({
 });
 
 const ShowId = () => <p>Account page for {useParams().id}{useLocation().search}</p>;
+const OpenedFrom = () => <p data-testid="opened-from">{(useLocation().state as { backgroundLocation?: { pathname: string } } | null)?.backgroundLocation?.pathname ?? "nowhere"}</p>;
 const LocationProbe = () => <p data-testid="location">{useLocation().search}</p>;
 const renderAt = (url = "/accounts", ws: Workspace = workspace()) =>
   render(
@@ -83,6 +92,7 @@ const renderAt = (url = "/accounts", ws: Workspace = workspace()) =>
           <Routes>
             <Route path="/accounts" element={<><AccountsPage /><LocationProbe /></>} />
             <Route path="/accounts/:id" element={<ShowId />} />
+            <Route path="/new-quote" element={<OpenedFrom />} />
           </Routes>
         </MemoryRouter>
       </WorkspaceContext.Provider>
@@ -97,7 +107,7 @@ const asked = () => listAccounts.mock.lastCall![0] as { firmId: string | null; f
 beforeEach(() => {
   for (const fn of [saveView, listAccounts, countAccountViews, listFirmMembers, fetchMyColumns, setMyColumns, createAccount, listAccountOwners, firmLabels, exportRows, downloadBlob, signOut, ...Object.values(actions), mfa.listFactors, mfa.challengeAndVerify]) fn.mockReset();
   listAccounts.mockResolvedValue({ rows: [row(), second], total: 375 });
-  countAccountViews.mockImplementation(async (_firm: string, views: { name: string }[]) => views.map((v, i) => ({ name: v.name, total: [375, 21, 7, 31, 2][i] ?? 0 })));
+  countAccountViews.mockImplementation(async (_firm: string, views: { name: string }[]) => views.map((v, i) => ({ name: v.name, total: [375, 21, 7, 3, 31, 2][i] ?? 0 })));
   listFirmMembers.mockResolvedValue([{ value: "u1", label: "Dana Reyes" }, { value: "u2", label: "Marcus Hale" }]);
   listAccountOwners.mockResolvedValue([{ value: "u1", label: "Dana Reyes" }, { value: "u2", label: "Marcus Hale" }]);
   firmLabels.mockResolvedValue([{ id: "l1", name: "Hot lead" }, { id: "l2", name: "Referral" }]);
@@ -109,6 +119,17 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("the Accounts page: the table", () => {
+  // Catches: a former client (D-451, D-455) drawn with no mark in the default columns, so it reads as a prospect unless the Status column is turned on.
+  it("marks a former client in the Account column, as it marks a client, and a prospect not at all", async () => {
+    listAccounts.mockResolvedValue({ rows: [row(), second, row({ id: "a3", name: "Osprey Labs", status: "former_client" })], total: 3 });
+    renderAt();
+    await screen.findByRole("link", { name: "Osprey Labs" });
+    const [prospect, client, former] = within(body()).getAllByRole("row");
+    expect(within(former).getByText("Former client")).toBeInTheDocument();
+    expect(within(client).getByText("Client")).toBeInTheDocument();
+    expect(within(prospect).queryByText(/client|prospect/i)).not.toBeInTheDocument();
+  });
+
   // Catches: a table that asks the wrong firm, drops the table's own order, or says how many in all wrongly.
   it("asks for the firm's first page, newest activity first, and says which rows these are", async () => {
     renderAt();
@@ -118,11 +139,12 @@ describe("the Accounts page: the table", () => {
     expect(await screen.findByText("1 to 50 of 375 accounts")).toBeInTheDocument();
   });
 
-  // Catches: a default column missing or worded wrongly (screen 16), a Renewal column (D-186), or a column the story keeps for "other columns" shown at once.
+  // Catches: a default column missing or worded wrongly (screen 16), the Renewal column missing or out of its place, or a column the story keeps for "other columns" shown at once.
   it("shows the story's columns, each as screen 16 words it, and not the ones kept for the Columns menu", async () => {
+    listAccounts.mockResolvedValue({ rows: [row({ renewal_date: inDays(50) }), second], total: 375 });
     renderAt();
     await screen.findByRole("link", { name: "Harborview Dental Group" });
-    expect(headers()).toEqual(["Account", "Main contact", "Opportunity", "Quotes", "Employees", "Owner", "Last activity"]);
+    expect(headers()).toEqual(["Account", "Main contact", "Opportunity", "Quotes", "Renewal", "Employees", "Owner", "Last activity"]);
     const [first, kestrel] = within(body()).getAllByRole("row");
     // The name opens the account's page; the city and state sit under it.
     expect(within(first).getByRole("link", { name: "Harborview Dental Group" })).toHaveAttribute("href", "/accounts/a1");
@@ -135,6 +157,9 @@ describe("the Accounts page: the table", () => {
     expect(first).toHaveTextContent("In market");
     expect(first).toHaveTextContent("Jan 2027 start");
     expect(first).toHaveTextContent("1 of 3 back");
+    // The nearest renewal not done: its day and how far away it is (D-450); none says so.
+    expect(first).toHaveTextContent("in 50 days");
+    expect(kestrel).toHaveTextContent("None on file");
     expect(first).toHaveTextContent("45");
     expect(first).toHaveTextContent("Dana Reyes");
     expect(first).toHaveTextContent("Nov 11, 2026");
@@ -186,18 +211,18 @@ describe("the Accounts page: the table", () => {
 });
 
 describe("the Accounts page: views and filters", () => {
-  // Catches: a view the story lists missing, "Renewing in 120 days" shown before renewals exist (D-186), a count under the wrong tab.
-  it("offers the story's views with their counts, and not Renewing in 120 days", async () => {
+  // Catches: a view the story lists missing (Renewing in 120 days among them, D-450), a count under the wrong tab.
+  it("offers the story's views with their counts", async () => {
     renderAt();
     await screen.findByRole("link", { name: "Harborview Dental Group" });
     const tabs = await screen.findByRole("navigation", { name: /views|tabs/i }).catch(() => null);
     const text = (tabs ?? document.body).textContent ?? "";
     expect(text).toContain("All accounts");
-    for (const name of ["Open opportunities", "Waiting on quotes", "Clients", "Archived"]) expect(text).toContain(name);
-    expect(text).not.toContain("Renewing in 120 days");
+    for (const name of ["Open opportunities", "Waiting on quotes", "Renewing in 120 days", "Clients", "Archived"]) expect(text).toContain(name);
     await waitFor(() => expect(screen.getByRole("link", { name: /Open opportunities/ })).toHaveTextContent("21"));
     expect(screen.getByRole("link", { name: /All accounts/ })).toHaveTextContent("375");
     expect(screen.getByRole("link", { name: /Waiting on quotes/ })).toHaveTextContent("7");
+    expect(screen.getByRole("link", { name: /Renewing in 120 days/ })).toHaveTextContent("3");
     expect(screen.getByRole("link", { name: /Clients/ })).toHaveTextContent("31");
   });
 
@@ -205,6 +230,7 @@ describe("the Accounts page: views and filters", () => {
   it.each([
     ["Open opportunities", { field: "open_opportunities", op: "more_than", value: 0 }],
     ["Waiting on quotes", { field: "waiting_on_peo", op: "is", value: true }],
+    ["Renewing in 120 days", { field: "renewing_in_120_days", op: "is", value: true }],
     ["Clients", { field: "status", op: "any_of", value: ["client"] }],
     ["Archived", { field: "archived", op: "is", value: true }],
   ])("opens %s as its own filter", async (name, filter) => {
@@ -258,7 +284,7 @@ describe("the Accounts page: views and filters", () => {
   });
 
   // Catches: a view saved from the default layout keeping no columns (it would then show whatever the person has later, not what they saw).
-  it("saves a view from the default layout with the seven columns on screen", async () => {
+  it("saves a view from the default layout with the eight columns on screen", async () => {
     const user = userEvent.setup();
     renderAt();
     await screen.findByRole("link", { name: "Harborview Dental Group" });
@@ -267,7 +293,7 @@ describe("the Accounts page: views and filters", () => {
     await user.type(await screen.findByLabelText("Name"), "My view");
     await user.click(screen.getByRole("button", { name: "Save view" }));
     await waitFor(() => expect(saveView).toHaveBeenCalled());
-    expect(saveView.mock.calls[0][0]).toMatchObject({ table: "accounts", name: "My view", columns: ["account", "main_contact", "opportunity", "quotes", "employees", "owner", "last_activity"] });
+    expect(saveView.mock.calls[0][0]).toMatchObject({ table: "accounts", name: "My view", columns: ["account", "main_contact", "opportunity", "quotes", "renewal", "employees", "owner", "last_activity"] });
   });
 
   // Catches: an Owner chip showing a person's id when the firm's people could not be listed (D-227: "A member"); me and my team keep their words.
@@ -316,13 +342,20 @@ describe("the Accounts page: views and filters", () => {
 });
 
 describe("the Accounts page: states", () => {
-  // Catches: the story's "nothing yet" (Accounts are the businesses you quote for) missing, or offering New quote, New account or Import before they exist (D-186).
-  it("says accounts are the businesses you quote for when the firm has none, with only the buttons that do something (New account)", async () => {
+  // Catches: the story's "nothing yet" (Accounts are the businesses you quote for) missing, New quote not offered as the primary action now that it exists (CRM-Q2.1, D-160), New account
+  // dropped, or Import (CRM-X4.1, not built) offered before it exists (D-186).
+  it("says accounts are the businesses you quote for when the firm has none, offering New quote first and New account, and no Import", async () => {
     listAccounts.mockResolvedValue([]);
     renderAt();
     expect(await screen.findByText("Accounts are the businesses you quote for.")).toBeInTheDocument();
-    for (const name of ["New quote", "Import", "Export"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
-    for (const name of ["New quote", "New account", "Import"]) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+    const empty = document.querySelector<HTMLElement>("[data-empty]")!;
+    expect(within(empty).getByRole("link", { name: "New quote" })).toHaveAttribute("href", "/new-quote");
+    expect(within(empty).getByRole("button", { name: "New account" })).toBeInTheDocument();
+    expect(within(empty).getAllByRole("link").concat(within(empty).getAllByRole("button")).map((e) => e.textContent)).not.toContain("Import");
+    expect(within(empty).getByRole("link", { name: "New quote" }).compareDocumentPosition(within(empty).getByRole("button", { name: "New account" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // It opens over the Accounts page (D-1709), so closing returns here.
+    await userEvent.click(within(empty).getByRole("link", { name: "New quote" }));
+    expect(screen.getByTestId("opened-from")).toHaveTextContent("/accounts");
   });
 
   // Catches: a narrowed empty list saying the firm has no accounts, or not naming the filter, or not clearing it.
@@ -371,7 +404,7 @@ describe("the Accounts page: columns", () => {
     await user.click(await screen.findByLabelText("Website"));
     await waitFor(() => expect(setMyColumns).toHaveBeenCalled());
     expect(setMyColumns.mock.calls[0].slice(1, 3)).toEqual(["accounts", null]);
-    expect(setMyColumns.mock.calls[0][3]).toEqual(["account", "main_contact", "opportunity", "quotes", "employees", "owner", "last_activity", "website"]);
+    expect(setMyColumns.mock.calls[0][3]).toEqual(["account", "main_contact", "opportunity", "quotes", "renewal", "employees", "owner", "last_activity", "website"]);
   });
 
   // Catches: a kept column choice ignored on this table.
@@ -424,17 +457,61 @@ describe("the Accounts page: the Label column and filter (D-198)", () => {
   });
 });
 
+describe("the Accounts page: the Renewal column and its view (CRM-A2.4b, D-450)", () => {
+  // Catches: the renewal's fields not offered by "Add filter" once the Renewal column exists, or "Renewing in 120 days" given a column of its own (it is only a filter).
+  it("offers the renewal's date and Renewing in 120 days in Add filter, and only the date as a column", async () => {
+    const user = userEvent.setup();
+    renderAt();
+    await screen.findByRole("link", { name: "Harborview Dental Group" });
+    await user.click(screen.getByRole("button", { name: "Add filter" }));
+    expect(await screen.findByRole("button", { name: "Renewal date" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Renewing in 120 days" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /Columns/ }));
+    expect(await screen.findByLabelText("Renewal")).toBeChecked();
+    expect(screen.queryByLabelText("Renewing in 120 days")).not.toBeInTheDocument();
+  });
+
+  // Catches: a past renewal that is not done shown like any other (D-448: it is in the warning colour), or its days away worded wrongly.
+  it("says a past renewal 'ago' in the warning colour, and today as 'today'", async () => {
+    listAccounts.mockResolvedValue({ rows: [row({ renewal_date: inDays(-12) }), row({ id: "a3", name: "Third Co", renewal_date: inDays(0) })], total: 2 });
+    renderAt();
+    await screen.findByRole("link", { name: "Harborview Dental Group" });
+    const [past, today] = within(body()).getAllByRole("row");
+    const ago = within(past).getByText("12 days ago");
+    expect(ago.className).toContain("text-warning");
+    expect(within(today).getByText("today").className).not.toContain("text-warning");
+  });
+
+  // Catches: a typed ?sort=renewing_in_120_days sent to the database, which has no order for a filter-only field and refuses it, so the whole page breaks (D-450).
+  it("drops a sort in the address that names the filter-only field, and shows the rows in the table's own order", async () => {
+    renderAt("/accounts?sort=renewing_in_120_days");
+    await screen.findByRole("link", { name: "Harborview Dental Group" });
+    expect(listAccounts).toHaveBeenCalled();
+    for (const call of listAccounts.mock.calls) expect(call[0].sort?.field).not.toBe("renewing_in_120_days");
+  });
+
+  // Catches: the view opening in the table's own order (last activity) instead of soonest renewal first, or sorting the rows the wrong way (D-450).
+  it("opens Renewing in 120 days sorted by the renewal date, soonest first", async () => {
+    const user = userEvent.setup();
+    renderAt();
+    await screen.findByRole("link", { name: "Harborview Dental Group" });
+    await user.click(screen.getByRole("link", { name: /Renewing in 120 days/ }));
+    await waitFor(() => expect(listAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ sort: { field: "renewal_date", direction: "asc" } })));
+  });
+});
+
 describe("the Accounts page: Export", () => {
   const COLUMNS = [
     "name", "trade_name", "website", "city", "state", "employees", "industry", "states_of_operation", "current_provider", "source", "status", "owner", "main_contact",
     "main_contact_email", "main_contact_phone", "opportunity", "opportunity_stage", "target_start", "open_opportunities", "quote_requests_sent", "quotes_received",
-    "earliest_quote_expires_on", "last_activity_at", "created_at", "archived",
+    "earliest_quote_expires_on", "renewal_date", "last_activity_at", "created_at", "archived",
   ].map((id) => ({ id, label: id }));
   const exported = (over: Record<string, unknown> = {}) => ({
     name: "Harborview Dental Group", trade_name: null, website: "harborviewdental.example", city: "Portland", state: "OR", employees: 45, industry: "Dental practice",
     states_of_operation: "OR, WA", current_provider: null, source: "Employer's intake", status: "Prospect", owner: "Dana Reyes", main_contact: "Elena Marsh",
     main_contact_email: "elena@harborviewdental.example", main_contact_phone: null, opportunity: "January 2027 PEO search", opportunity_stage: "In market",
-    target_start: "2027-01-01", open_opportunities: 1, quote_requests_sent: 3, quotes_received: 1, earliest_quote_expires_on: null,
+    target_start: "2027-01-01", open_opportunities: 1, quote_requests_sent: 3, quotes_received: 1, earliest_quote_expires_on: null, renewal_date: inDays(50),
     last_activity_at: "2026-11-11T10:00:00+00:00", created_at: "2026-10-28T10:00:00+00:00", archived: false, ...over,
   });
   const answer = (rows: Record<string, unknown>[]) => ({ table: "accounts", label: "Accounts", columns: COLUMNS, rows, count: rows.length, skipped: 0, exportedAt: "2026-11-19T10:00:00+00:00" });
@@ -445,7 +522,7 @@ describe("the Accounts page: Export", () => {
   };
   const press = async (user: ReturnType<typeof userEvent.setup>) => user.click(await screen.findByRole("button", { name: "Export" }));
 
-  // Catches: an export of something other than what is on screen: the filters in force, the search, the time zone, and the columns shown, in order and worded as the page words them.
+  // Catches: an export of something other than what is on screen: the filters in force, the search, the time zone, and the columns shown (the Renewal column among them, D-223), in order and worded as the page words them.
   it("exports the accounts that match the filters and search in force, as a file of the columns shown", async () => {
     const user = userEvent.setup();
     exportRows.mockResolvedValue(answer([exported()]));
@@ -459,8 +536,8 @@ describe("the Accounts page: Export", () => {
     expect(name).toBe("accounts-2026-11-19.csv");
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(text).toBe(
-      "Account,Main contact,Opportunity,Quotes,Employees,Owner,Last activity\r\n" +
-      "Harborview Dental Group,\"Elena Marsh, elena@harborviewdental.example\",\"In market, Jan 2027 start\",1 of 3 back,45,Dana Reyes,2026-11-11\r\n",
+      "Account,Main contact,Opportunity,Quotes,Renewal,Employees,Owner,Last activity\r\n" +
+      `Harborview Dental Group,"Elena Marsh, elena@harborviewdental.example","In market, Jan 2027 start",1 of 3 back,"${formatDay(inDays(50))}, in 50 days",45,Dana Reyes,2026-11-11\r\n`,
     );
   });
 
@@ -534,7 +611,7 @@ describe("the Accounts page: Export", () => {
   // Catches: the database's refusal swallowed or shown as its own text.
   it("says in words why an export was refused", async () => {
     const user = userEvent.setup();
-    exportRows.mockRejectedValue(new ExportError("tooMany", "That is too many rows. Narrow it with a filter and export again."));
+    exportRows.mockRejectedValue(new Refusal("tooMany", "That is too many rows. Narrow it with a filter and export again."));
     renderAt();
     await press(user);
     expect(await screen.findByText("That is too many rows. Narrow it with a filter and export again.")).toBeInTheDocument();
@@ -546,7 +623,7 @@ describe("the Accounts page: Export", () => {
     const user = userEvent.setup();
     mfa.listFactors.mockResolvedValue({ data: { totp: [{ id: "factor-1" }], all: [] }, error: null });
     mfa.challengeAndVerify.mockResolvedValue({ data: {}, error: null });
-    exportRows.mockRejectedValueOnce(new ExportError("signInAgain", "Sign in again to export a whole table.")).mockResolvedValue(answer([exported()]));
+    exportRows.mockRejectedValueOnce(new Refusal("signInAgain", "Sign in again to export a whole table.")).mockResolvedValue(answer([exported()]));
     renderAt("/accounts?filter=status:any_of:client");
     await press(user);
     const dialog = await screen.findByRole("dialog");
@@ -604,16 +681,16 @@ describe("the Accounts page: New account", () => {
     expect(await screen.findByRole("button", { name: "New account" })).toBeInTheDocument();
   });
 
-  // Catches: a field of screen 23 missing or worded differently, "Save and add a contact" shown before the contact form exists (CRM-A2.2), the renewal date and the
-  // firm's own fields shown before their stories (D-186), or the maker not the owner by default (D-214).
-  it("opens the form with the story's fields, the person as the owner, and Save and add a contact", async () => {
+  // Catches: the long form coming back (D-2440: New account asks for a name and nothing else), "Save and add a contact" shown before the contact form exists
+  // (CRM-A2.2), or the renewal date and the firm's own fields shown before their stories (D-186).
+  it("opens the form with the account name as its only field, and Save and add a contact", async () => {
     const { dialog } = await open();
-    for (const label of ["Account name", "Trade name", "Website", "Phone", "Street", "City", "State", "ZIP", "Industry", "Employees", "States of operation", "Current PEO or payroll provider", "Owner"]) {
-      expect(within(dialog).getByLabelText(label)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Account name")).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("textbox")).toHaveLength(1);
+    for (const label of ["Trade name", "Website", "Phone", "Street", "City", "State", "ZIP", "Industry", "Employees", "States of operation", "Current PEO or payroll provider", "Owner"]) {
+      expect(within(dialog).queryByLabelText(label)).not.toBeInTheDocument();
     }
     expect(within(dialog).getByText("Required")).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getByLabelText("Owner")).toHaveValue("u1"));
-    expect(within(dialog).getByRole("option", { name: "Dana Reyes" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Save account" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Save and add a contact" })).toBeInTheDocument();
@@ -621,59 +698,25 @@ describe("the Accounts page: New account", () => {
   });
 
   // Catches: an account saved with no name, an error that is not in words, or a request sent for a form that is not right.
-  it("will not save without a name, a phone that is not one or a number of employees that is not a number, and says why in words", async () => {
+  it("will not save without a name, and says why in words", async () => {
     const { user, dialog } = await open();
-    await user.type(text(dialog, "Phone"), "call me");
-    await user.type(text(dialog, "Employees"), "forty");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));
     expect(await within(dialog).findByText("Enter the account's name.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Enter a phone number like (503) 555-0142. An extension can follow, like x12.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Enter a whole number, like 45.")).toBeInTheDocument();
     expect(createAccount).not.toHaveBeenCalled();
   });
 
-  // Catches: a state that is not a state accepted, the states of operation not checked, a state kept in lower case.
-  it("takes only states from the list, and the states of operation as codes", async () => {
-    const { user, dialog } = await open();
-    const states = within(text(dialog, "State") as HTMLElement);
-    expect(states.getByRole("option", { name: "OR" })).toBeInTheDocument();
-    await user.type(text(dialog, "Account name"), "Harborview Dental East");
-    await user.type(text(dialog, "States of operation"), "or, xx");
-    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
-    expect(await within(dialog).findByText("Use two-letter state codes from the list, like OR, WA.")).toBeInTheDocument();
-    expect(createAccount).not.toHaveBeenCalled();
-  });
-
-  // Catches: what is typed not sent (or sent untrimmed), the owner dropped, and the new account not opening (the story: on save the account opens).
-  it("saves what was typed for the firm, with the owner chosen, and opens the new account", async () => {
+  // Catches: what is typed not sent (or sent untrimmed), an owner named that nobody chose (the database makes the maker the owner when none is named, D-214), and the new
+  // account not opening (the story: on save the account opens).
+  it("saves the name for the firm with no owner named, and opens the new account", async () => {
     createAccount.mockResolvedValue(made);
-    const { user, dialog } = await open(workspace({ role: "Owner", isOwner: true }));
+    const { user, dialog } = await open();
     await user.type(text(dialog, "Account name"), "  Harborview Dental East ");
-    await user.type(text(dialog, "Website"), "harborviewdental.example");
-    await user.type(text(dialog, "Phone"), "(503) 555-0142 x12");
-    await user.type(text(dialog, "City"), "Gresham");
-    await user.selectOptions(text(dialog, "State"), "OR");
-    await user.type(text(dialog, "Employees"), "12");
-    await user.type(text(dialog, "States of operation"), "or, wa");
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
-    await user.selectOptions(text(dialog, "Owner"), "u2");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));
     expect(await screen.findByText("Account page for a9")).toBeInTheDocument();
     expect(createAccount).toHaveBeenCalledWith("f1", {
-      name: "Harborview Dental East", tradeName: "", website: "harborviewdental.example", phone: "(503) 555-0142 x12", street: "", city: "Gresham", state: "OR", postalCode: "",
-      industry: "", employees: 12, statesOfOperation: ["OR", "WA"], currentProvider: "", ownerId: "u2",
+      name: "Harborview Dental East", tradeName: "", website: "", phone: "", street: "", city: "", state: "", postalCode: "",
+      industry: "", employees: null, statesOfOperation: [], currentProvider: "", ownerId: null,
     });
-  });
-
-  // Catches: the maker not being the owner when nobody chose.
-  it("makes the person the owner by default", async () => {
-    createAccount.mockResolvedValue(made);
-    const { user, dialog } = await open();
-    await user.type(text(dialog, "Account name"), "Name only");
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
-    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
-    await waitFor(() => expect(createAccount).toHaveBeenCalled());
-    expect(createAccount.mock.calls[0][1]).toMatchObject({ name: "Name only", ownerId: "u1" });
   });
 
   // Catches: "Save and add a contact" (CRM-A1.2) only saving, so the person lands on the account with nothing open; or the contact form opening after a plain Save.
@@ -681,7 +724,6 @@ describe("the Accounts page: New account", () => {
     createAccount.mockResolvedValue(made);
     const { user, dialog } = await open();
     await user.type(text(dialog, "Account name"), "Harborview Dental East");
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
     await user.click(within(dialog).getByRole("button", { name: "Save and add a contact" }));
     expect(await screen.findByText("Account page for a9?addContact=1")).toBeInTheDocument();
     expect(createAccount).toHaveBeenCalledTimes(1);
@@ -709,34 +751,10 @@ describe("the Accounts page: New account", () => {
     expect(await screen.findByText("Account page for a9")).toBeInTheDocument();
   });
 
-  // Catches: the Owner choice offering a person the database will refuse (an agent anyone but themselves, a lead anyone outside their teams), as it did when it
-  // listed every member. The choices are the database's own (account_owner_choices), asked for this firm.
-  it("offers as owner only the people the database lists for the person, and nobody else of the firm", async () => {
-    listAccountOwners.mockResolvedValue([{ value: "u1", label: "Dana Reyes" }]);
-    const { dialog } = await open(workspace({ role: "Lead" }));
-    await waitFor(() => expect(listAccountOwners).toHaveBeenCalledWith("f1"));
-    expect(await within(dialog).findByRole("option", { name: "Dana Reyes" })).toBeInTheDocument();
-    expect(within(dialog).queryByRole("option", { name: "Marcus Hale" })).not.toBeInTheDocument();
-  });
-
-  // Catches: the form being unusable when the choices can't be loaded: the person can still make an account for themselves.
-  it("offers the person themselves when the choices could not be loaded", async () => {
-    listAccountOwners.mockRejectedValue(new Error("Couldn't load the firm's people."));
-    const { dialog } = await open(workspace({ role: "Lead" }));
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
-    expect(within(dialog).getAllByRole("option", { name: /Dana Reyes/ })).toHaveLength(1);
-    expect(within(dialog).queryByRole("option", { name: "Marcus Hale" })).not.toBeInTheDocument();
-  });
-
-  it("offers a firm's owner everyone the database lists", async () => {
-    const { dialog } = await open(workspace({ role: "Owner", isOwner: true }));
-    expect(await within(dialog).findByRole("option", { name: "Marcus Hale" })).toBeInTheDocument();
-  });
-
   // Catches: a refusal swallowed, the form closed and what was typed lost, or the database's words changed.
   it("says what the database refused beside Save and keeps what was typed", async () => {
-    const { AccountError } = await import("@/lib/accountPageApi");
-    createAccount.mockRejectedValue(new AccountError("readOnly", "Acme Benefits is closing. It can be read but not changed.", "PT423"));
+    
+    createAccount.mockRejectedValue(new Refusal("readOnly", "Acme Benefits is closing. It can be read but not changed.", "PT423"));
     const { user, dialog } = await open();
     await user.type(text(dialog, "Account name"), "Harborview Dental East");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));
@@ -745,27 +763,15 @@ describe("the Accounts page: New account", () => {
     expect(screen.queryByText(/Account page for/)).not.toBeInTheDocument();
   });
 
-  it("puts a refused owner under Owner", async () => {
-    const { AccountError } = await import("@/lib/accountPageApi");
-    createAccount.mockRejectedValue(new AccountError("notAllowed", "You can make an account only for yourself and, as a lead, for people on your teams.", "42501"));
+  // Catches: a refusal for who may make the account (a lead for someone outside their teams cannot happen now that no owner is chosen, but the database's level rule is still its
+  // to say) swallowed or shown as a connection failure.
+  it("shows a refusal of who may make the account in the database's words, not as a failure to connect", async () => {
+    
+    createAccount.mockRejectedValue(new Refusal("notAllowed", "You can make an account only for yourself and, as a lead, for people on your teams.", "42501"));
     const { user, dialog } = await open(workspace({ role: "Lead" }));
     await user.type(text(dialog, "Account name"), "Harborview Dental East");
-    await waitFor(() => expect(text(dialog, "Owner")).toHaveValue("u1"));
-    await user.selectOptions(text(dialog, "Owner"), "u2");
     await user.click(within(dialog).getByRole("button", { name: "Save account" }));
-    const message = await within(dialog).findByText("You can make an account only for yourself and, as a lead, for people on your teams.");
-    expect(text(dialog, "Owner")).toHaveAccessibleDescription(expect.stringContaining(message.textContent!));
-  });
-
-  // Catches: the database's answer to a number out of range shown as the generic failure, not under Employees.
-  it("puts the database's answer to a number out of range under Employees", async () => {
-    const { AccountError } = await import("@/lib/accountPageApi");
-    createAccount.mockRejectedValue(new AccountError("invalid", "Enter a number up to 2,147,483,647.", "22003"));
-    const { user, dialog } = await open();
-    await user.type(text(dialog, "Account name"), "Harborview Dental East");
-    await user.click(within(dialog).getByRole("button", { name: "Save account" }));
-    const message = await within(dialog).findByText("Enter a number up to 2,147,483,647.");
-    expect(text(dialog, "Employees")).toHaveAccessibleDescription(expect.stringContaining(message.textContent!));
+    expect(await within(dialog).findByText("You can make an account only for yourself and, as a lead, for people on your teams.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/Couldn't save the account/)).not.toBeInTheDocument();
   });
 

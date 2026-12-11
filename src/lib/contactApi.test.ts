@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { addContact, getAddContactContext, listMoveChoices, moveContact, ContactError } = await import("./contactApi");
+const { addContact, getAddContactContext, listMoveChoices, moveContact } = await import("./contactApi");
 
 const record = {
   id: "c1", version: 1, account_id: "a1", first_name: "Owen", last_name: "Park", title: "Owner", email: "owen@harborview.example", phone: "(503) 555-0140", mobile: null,
@@ -61,8 +62,8 @@ describe("addContact", () => {
     ["PT404", "That account isn't available", "notFound"],
   ])("puts the database's refusal %s into words and a kind", async (code, message, kind) => {
     rpc.mockResolvedValue({ data: null, error: { code, message } });
-    const e = (await caught(() => addContact("f1", "a1", input))) as InstanceType<typeof ContactError>;
-    expect(e).toBeInstanceOf(ContactError);
+    const e = (await caught(() => addContact("f1", "a1", input))) as InstanceType<typeof Refusal>;
+    expect(e).toBeInstanceOf(Refusal);
     expect(e.kind).toBe(kind);
     if (kind === "invalid" || kind === "notAllowed" || kind === "archived" || kind === "readOnly") expect(e.message).toBe(message);
   });
@@ -87,7 +88,7 @@ describe("moveContact", () => {
   });
   it("answers PT409 as a question to be agreed to, in the database's words", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "PT409", message: "Moving Owen Park takes 2 calls, notes and tasks off an opportunity on Harborview Dental. Move anyway?" } });
-    const e = (await caught(() => moveContact("f1", "c1", "a2", false))) as InstanceType<typeof ContactError>;
+    const e = (await caught(() => moveContact("f1", "c1", "a2", false))) as InstanceType<typeof Refusal>;
     expect(e.kind).toBe("confirm");
     expect(e.message).toBe("Moving Owen Park takes 2 calls, notes and tasks off an opportunity on Harborview Dental. Move anyway?");
   });

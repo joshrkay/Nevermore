@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { classifyApiError } from "@/lib/advisorApi";
+import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
 
 // What logging a call, a note or a task asks the database (story CRM-E1.5; 20261119180000_calls_notes_tasks.sql). Five calls: log one (a call may carry a
 // follow-up task, written in the same step), change a call or a task or a note's text, add to a note, mark a task done or open, and what the log form
@@ -47,15 +47,6 @@ export interface ActivityItem {
   editableUntil: string | null;
 }
 
-/** Why a call did not give an answer. The message is in words, the database's own where it says what to do. */
-export type ActivityFailure = "invalid" | "notAllowed" | "notFound" | "readOnly" | "failed";
-
-export class ActivityError extends Error {
-  constructor(readonly kind: ActivityFailure, message: string, readonly code?: string) {
-    super(message);
-  }
-}
-
 const nullableText = z.string().nullable();
 const ref = z.object({ id: z.string().min(1), name: nullableText });
 
@@ -96,25 +87,18 @@ export const activityItemOf = (a: ItemRow): ActivityItem => ({
 
 const FALLBACK = "Couldn't save that. Try again.";
 
-type DbError = { code?: string; message?: string };
-
 /** An ended session is said in its own words (and signs the person out); the database's refusals keep their plain words; anything else is a failure to try again. */
-function refusal(error: DbError, fallback: string): Error {
-  const ended = classifyApiError({ message: error.message ?? "", code: error.code }, "");
-  if (ended.unauthenticated) return ended;
-  switch (error.code) {
-    case "PT404": return new ActivityError("notFound", "That isn't available any more. Reload the page.", error.code);
-    case "55000": return new ActivityError("readOnly", error.message || "Nothing can be added to this account.", error.code);
-    case "PT423": return new ActivityError("readOnly", error.message || "This can't be changed right now.", error.code);
-    case "22023": return new ActivityError("invalid", error.message || fallback, error.code);
-    case "42501": return new ActivityError("notAllowed", error.message || "You can't change this.", error.code);
-    // The key to a contact or an opportunity of the account fails when that contact (CRM-A2.2's Move) or opportunity moved to another account a moment ago.
-    case "23503": return new ActivityError("invalid", /activities_contact_fkey/.test(error.message ?? "")
-      ? "That contact has just moved to another account. Refresh and try again."
-      : "That contact or opportunity has just moved to another account. Refresh and try again.", error.code);
-    default: return new ActivityError("failed", fallback, error.code);
-  }
-}
+const refusal = (error: DbError, fallback: string): Refusal =>
+  refusalOf(error, {
+    fallback,
+    also: {
+      "55000": { kind: "readOnly", words: "Nothing can be added to this account." },
+      // The key to a contact or an opportunity of the account fails when that contact (CRM-A2.2's Move) or opportunity moved to another account a moment ago.
+      "23503": { kind: "invalid", words: (said) => /activities_contact_fkey/.test(said)
+        ? "That contact has just moved to another account. Refresh and try again."
+        : "That contact or opportunity has just moved to another account. Refresh and try again." },
+    },
+  });
 
 /** What a person fills in to log a call, a note or a task. A field that does not belong to the kind is left out. Times are ISO text, days are YYYY-MM-DD. */
 export interface LogInput {
@@ -142,7 +126,7 @@ export interface Logged {
 
 const loggedSchema = z.object({ activity: activityItemSchema, follow_up: activityItemSchema.nullable() }) as unknown as z.ZodType<{ activity: ItemRow; follow_up: ItemRow | null }>;
 
-/** Logs a call, a note or a task on an account. A refusal is an `ActivityError`: `invalid` (the database says what is wrong, in words), `notAllowed`, `notFound`, `readOnly` (a closing firm, Nevermore support) or `failed`. */
+/** Logs a call, a note or a task on an account. A refusal is an `Refusal`: `invalid` (the database says what is wrong, in words), `notAllowed`, `notFound`, `readOnly` (a closing firm, Nevermore support) or `failed`. */
 export async function logActivity(firmId: string, input: LogInput): Promise<Logged> {
   const { data, error } = await supabase.rpc("log_activity", {
     p_kind: input.kind,
@@ -162,7 +146,29 @@ export async function logActivity(firmId: string, input: LogInput): Promise<Logg
   });
   if (error) throw refusal(error, FALLBACK);
   const parsed = loggedSchema.safeParse(data);
-  if (!parsed.success) throw new ActivityError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
+  return { activity: activityItemOf(parsed.data.activity), followUp: parsed.data.follow_up ? activityItemOf(parsed.data.follow_up) : null };
+}
+
+/** Logs a call, a note or a task on a lead (log_lead_activity, slice 8.5): as `logActivity`, with no contact or opportunity to name (D-807). A call on a New lead makes it Working (D-808). */
+export async function logLeadActivity(firmId: string, input: Omit<LogInput, "accountId" | "contactId" | "opportunityId"> & { leadId: string }): Promise<Logged> {
+  const { data, error } = await supabase.rpc("log_lead_activity", {
+    p_kind: input.kind,
+    p_lead_id: input.leadId,
+    p_at: input.at ?? null,
+    p_outcome: input.outcome ?? null,
+    p_body: input.body ?? null,
+    p_title: input.title ?? null,
+    p_due_on: input.dueOn ?? null,
+    p_for: input.forId ?? null,
+    p_follow_up_title: input.followUp?.title ?? null,
+    p_follow_up_due_on: input.followUp?.dueOn ?? null,
+    p_follow_up_for: input.followUp?.forId ?? null,
+    p_firm_id: firmId,
+  });
+  if (error) throw refusal(error, FALLBACK);
+  const parsed = loggedSchema.safeParse(data);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   return { activity: activityItemOf(parsed.data.activity), followUp: parsed.data.follow_up ? activityItemOf(parsed.data.follow_up) : null };
 }
 
@@ -194,7 +200,7 @@ export async function updateActivity(firmId: string, activityId: string, input: 
   });
   if (error) throw refusal(error, FALLBACK);
   const parsed = activityItemSchema.safeParse(data);
-  if (!parsed.success) throw new ActivityError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   return activityItemOf(parsed.data);
 }
 
@@ -203,7 +209,7 @@ export async function addToNote(firmId: string, noteId: string, text: string): P
   const { data, error } = await supabase.rpc("add_to_note", { p_activity_id: noteId, p_text: text, p_firm_id: firmId });
   if (error) throw refusal(error, FALLBACK);
   const parsed = activityItemSchema.safeParse(data);
-  if (!parsed.success) throw new ActivityError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   return activityItemOf(parsed.data);
 }
 
@@ -212,7 +218,7 @@ export async function setTaskDone(firmId: string, taskId: string, done: boolean)
   const { data, error } = await supabase.rpc("set_task_done", { p_activity_id: taskId, p_done: done, p_firm_id: firmId });
   if (error) throw refusal(error, FALLBACK);
   const parsed = activityItemSchema.safeParse(data);
-  if (!parsed.success) throw new ActivityError("failed", FALLBACK);
+  if (!parsed.success) throw new Refusal("failed", FALLBACK);
   return activityItemOf(parsed.data);
 }
 
@@ -235,6 +241,16 @@ export async function getActivityOptions(firmId: string, accountId: string): Pro
   if (error) throw refusal(error, "Couldn't load the choices. Try again.");
   if (data === null) return null;
   const parsed = optionsSchema.safeParse(data);
-  if (!parsed.success) throw new ActivityError("failed", "Couldn't load the choices. Try again.");
+  if (!parsed.success) throw new Refusal("failed", "Couldn't load the choices. Try again.");
+  return parsed.data;
+}
+
+/** The firm's members a task on a lead can be for (lead_activity_options): no contacts or opportunities, a lead has none. Null when the person may not see the lead. */
+export async function getLeadActivityOptions(firmId: string, leadId: string): Promise<ActivityOptions | null> {
+  const { data, error } = await supabase.rpc("lead_activity_options", { p_firm_id: firmId, p_lead_id: leadId });
+  if (error) throw refusal(error, "Couldn't load the choices. Try again.");
+  if (data === null) return null;
+  const parsed = optionsSchema.safeParse(data);
+  if (!parsed.success) throw new Refusal("failed", "Couldn't load the choices. Try again.");
   return parsed.data;
 }

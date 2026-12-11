@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { EMPTY_CHAMBER_DATA } from "@/data/chamberTypes";
+import { CARRIER_SEND_NOTICE } from "@/data/legalWording";
 import type { Manuscript } from "@/data/manuscript";
 import type { Supplement } from "@/data/peoSupplement";
 import { workersCompFilename, type WorkersCompApplication } from "@/data/workersCompApplication";
@@ -23,6 +24,7 @@ const api = {
   setStatus: vi.fn(),
   setNeedsAction: vi.fn(),
   requestInformation: vi.fn(),
+  askAboutQuestion: vi.fn(),
   addNote: vi.fn(),
   reviewField: vi.fn(),
   saveManuscriptVersion: vi.fn(),
@@ -37,11 +39,24 @@ const api = {
   correctQuoteRequestNote: vi.fn(),
   reissueQuoteRequestAddress: vi.fn(),
   recordActivity: vi.fn(),
+  fetchMyMailbox: vi.fn(),
 };
 vi.mock("@/lib/advisorApi", () => api);
+// Sending the bundle to a PEO (M-2.1): the send's steps and the composer's read, and the bundle link the send issues (6.6b).
+const peoSend = { loadPeoSendContext: vi.fn(), sendToPeo: vi.fn() };
+vi.mock("@/lib/peoSendApi", () => peoSend);
+// Following up and withdrawing (M-2.4), and the withdrawal offered with Won, Lost or Archived.
+const peoFollowUp = { followUpPeo: vi.fn(), withdrawFromPeo: vi.fn(), closeSubmissionAndWithdraw: vi.fn() };
+vi.mock("@/lib/peoFollowUpApi", () => peoFollowUp);
+const issueBundleLink = vi.fn();
+vi.mock("@/lib/bundleLink", () => ({ issueBundleLink: (...a: unknown[]) => issueBundleLink(...a), supabaseBundleLinkDeps: async () => ({}) }));
+vi.mock("@/lib/brokerAuth", () => ({ startBrokerSignIn: vi.fn() }));
+// Which PEOs the employer authorized (M-1.1): TriNet may receive the packet, Insperity was never authorized.
+const loadPeoAuthorizations = vi.fn(async (..._a: unknown[]) => [] as unknown[]);
+vi.mock("@/lib/peoAuthorizationsApi", () => ({ loadPeoAuthorizations: (...a: unknown[]) => loadPeoAuthorizations(...a) }));
 // The account that holds the submission (D-213), as the database answers it: its id and name, or null.
 const submissionAccount = vi.fn();
-vi.mock("@/lib/accountPageApi", () => ({ getSubmissionAccount: (...a: unknown[]) => submissionAccount(...a) }));
+vi.mock("@/lib/accountPageApi", async () => ({ ...(await vi.importActual<object>("@/lib/accountPageApi")), getSubmissionAccount: (...a: unknown[]) => submissionAccount(...a) }));
 // The intake as the database holds it at a download's click: what the page loaded, unless a test changes it since.
 let intakeNow: { status: string; data_sha256: string | null; version: string | null } | null = null;
 vi.mock("@/integrations/supabase/client", () => ({
@@ -77,6 +92,7 @@ const signedData = { ...EMPTY_CHAMBER_DATA, company_name: "Signed Co", employee_
 
 const detail = (over: Partial<SubmissionDetail> = {}): SubmissionDetail => ({
   id: "s1",
+  line: "peo",
   userId: "prospect-1",
   fileId: "EAA-2026-S1",
   intakeStatus: "submitted",
@@ -217,6 +233,54 @@ describe("AdvisorSubmissionPage", () => {
     api.loadSubmission.mockResolvedValue(detail());
     api.listEmailProblems.mockResolvedValue([]);
     intakeNow = null;
+  });
+
+  // Catches: New quote's step 3 not being able to draw this page for the intake of an opportunity (CRM-Q2.4, D-1770): the page reading only its address's id, so it cannot be placed in the overlay.
+  it("shows the submission it is given by prop, with no address naming one", async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/new-quote/o1"]}>
+          <AdvisorSubmissionPage submissionId="s7" embedded />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("heading", { name: "Signed Co" });
+    expect(api.loadSubmission).toHaveBeenCalledWith("s7", true);
+  });
+
+  // Catches: an address that names another submission (the route's :id) winning over the one New quote asked for, so the overlay shows the wrong intake. Found by mutation, not by a red test.
+  it("shows the submission it is given even when the address names another", async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/advisor/submissions/s1"]}>
+          <Routes><Route path="/advisor/submissions/:id" element={<AdvisorSubmissionPage submissionId="s7" embedded />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("heading", { name: "Signed Co" });
+    expect(api.loadSubmission).toHaveBeenCalledWith("s7", true);
+    expect(api.loadSubmission).not.toHaveBeenCalledWith("s1", expect.anything());
+  });
+
+  // Catches: the overlay showing a link to the all-submissions queue inside New quote, which would leave the flow (its own Back and Save and close are the way out).
+  it("embedded in New quote, shows no link back to all submissions, while loading and loaded", async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/new-quote/o1"]}>
+          <AdvisorSubmissionPage submissionId="s7" embedded />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("link", { name: /All submissions/ })).not.toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Signed Co" });
+    expect(screen.queryByRole("link", { name: /All submissions/ })).not.toBeInTheDocument();
+  });
+
+  // Catches: the certified line naming who and when but not which version, so a later certification (version 2) cannot be told from the first (CRM-Q2.4: "the version").
+  it("names the certified version on the certified line", async () => {
+    api.loadSubmission.mockResolvedValue(detail({ currentVersion: 2 }));
+    renderPage();
+    expect(await screen.findByText(/Certified by Jo Doe, CEO · .* · version 2/)).toBeInTheDocument();
   });
 
   // CRM-P2.3: a submission opened is written by the database when it hands the submission over, so the page asks for it
@@ -697,13 +761,13 @@ describe("AdvisorSubmissionPage", () => {
     expect(within(panel).getAllByText(/^Prospect ·/).length).toBe(2);
     fireEvent.change(within(panel).getByLabelText("Change status to"), { target: { value: "information_requested" } });
     expect(within(panel).getByText(/The prospect will see/)).toBeInTheDocument();
-    fireEvent.change(within(panel).getByLabelText("Change status to"), { target: { value: "lost" } });
+    fireEvent.change(within(panel).getByLabelText("Change status to"), { target: { value: "archived" } });
     // An internal status leaves the prospect with their last shared one.
     expect(within(panel).getByText(/The prospect will see: “Received\. .*” \(the status itself stays internal\)/)).toBeInTheDocument();
-    fireEvent.change(within(panel).getByLabelText("Internal note (optional)"), { target: { value: "Went with incumbent" } });
+    fireEvent.change(within(panel).getByLabelText("Internal note (optional)"), { target: { value: "Closed it out" } });
     api.setStatus.mockResolvedValue(undefined);
     fireEvent.click(within(panel).getByRole("button", { name: "Update status" }));
-    await waitFor(() => expect(api.setStatus).toHaveBeenCalledWith("s1", "lost", "Went with incumbent"));
+    await waitFor(() => expect(api.setStatus).toHaveBeenCalledWith("s1", "archived", "Closed it out"));
     await waitFor(() => expect(api.loadSubmission).toHaveBeenCalledTimes(2));
     expect(within(panel).queryByRole("option", { name: "Draft" })).not.toBeInTheDocument();
     // Refreshing after a change is not another opening of the submission.
@@ -979,7 +1043,9 @@ describe("AdvisorSubmissionPage", () => {
     await waitFor(() => expect(api.addNote).toHaveBeenCalledWith("s1", "Called the CFO"));
   });
 
-  describe("a save that fails (CRM-S2.3)", () => {
+  // Each renders the whole page and scans it by role: about 2 s alone, past the 5 s default under the full parallel run once each PEO card has its
+  // Send button (6.6), so these have more time.
+  describe("a save that fails (CRM-S2.3)", { timeout: 20_000 }, () => {
     // Catches: a failed save that says nothing beside the button (a toast that is gone in seconds), says the network's own words, clears what the person typed, or
     // leaves focus on the page where the button was.
     it("keeps a note's text, says in plain words beside its button that it was not saved, and puts focus back on the button", async () => {
@@ -1616,7 +1682,7 @@ describe("AdvisorSubmissionPage", () => {
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     renderPage();
     const panel = await panelOf("Status");
-    fireEvent.change(within(panel).getByLabelText("Change status to"), { target: { value: "lost" } });
+    fireEvent.change(within(panel).getByLabelText("Change status to"), { target: { value: "archived" } });
     api.setStatus.mockResolvedValue(undefined);
     expect(invalidate).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "Update status" }));
@@ -1647,6 +1713,31 @@ describe("AdvisorSubmissionPage", () => {
     invalidate.mockRestore();
   });
 
+  // M-1.1, D-608. Break caught: the advisor can't see who may receive the packet on the submission's page; asking the employer to add a PEO names
+  // answers (so it reads as a question about the intake), or sends without the advisor reading it.
+  it("shows who may receive the packet, and asks the employer to add a PEO through Ask the prospect, naming no answers", async () => {
+    loadPeoAuthorizations.mockResolvedValue([
+      { peo: "Insperity", state: "not_asked", signedAt: null, wordingVersion: null },
+      { peo: "TriNet", state: "authorized", signedAt: "2026-11-14T10:00:00Z", wordingVersion: "2026-11-draft-1" },
+    ]);
+    // An answer marked Needs follow-up, which a plain request would start with: the ask to add a PEO must name none.
+    api.loadSubmission.mockResolvedValue(detail({
+      pipelineStatus: "ready_for_market",
+      reviews: { pay_frequency: {
+        field: "pay_frequency", review_state: "follow_up", has_correction: false, corrected_value: null, reason: null, updated_by_email: "adv@example.com", updated_at: "2026-10-02T00:00:00Z",
+      } } as SubmissionDetail["reviews"],
+    }));
+    renderPage();
+    const panel = await screen.findByRole("region", { name: "Who may receive the packet" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Ask the employer to add Insperity" }));
+    const message = within(ask()).getByLabelText(/What do you need from them/i) as HTMLTextAreaElement;
+    expect(message.value).toMatch(/^We'd like to send your packet to Insperity\./);
+    expect(api.requestInformation).not.toHaveBeenCalled();
+    api.requestInformation.mockResolvedValue(undefined);
+    fireEvent.click(within(ask()).getByRole("button", { name: "Send request" }));
+    await waitFor(() => expect(api.requestInformation).toHaveBeenCalledWith("s1", message.value, [], []));
+  });
+
   it("puts an underwriter's question into Ask the prospect for the advisor to edit, without sending it or naming the PEO", async () => {
     api.loadSubmission.mockResolvedValue(detail({
       pipelineStatus: "sent_to_carrier",
@@ -1670,6 +1761,43 @@ describe("AdvisorSubmissionPage", () => {
     fireEvent.click(within(ask()).getByRole("button", { name: "Send request" }));
     await waitFor(() => expect(api.loadSubmission).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(within(ask()).getByLabelText(/What do you need from them/i)).toHaveValue(""));
+  });
+
+  // N-1.3. Break caught: the PEO's words copied into what the employer reads, or a request about the question sent as a plain one (nothing ties it to the question).
+  it("asks the employer about a PEO's open question in the agent's own words, tied to that quote request", async () => {
+    api.loadSubmission.mockResolvedValue(detail({
+      pipelineStatus: "sent_to_carrier",
+      quoteRequests: [{ id: 7, session_id: "s1", peo_name: "TriNet", status: "question_open", sent_version: 1, sent_on: "2026-11-10",
+        quote_received_on: null, quote_expires_on: null, proposed_start_on: null, admin_fee_pepm: null, note: null }],
+      quoteRequestMessages: [{ id: 3, quote_request_id: 7, session_id: "s1", direction: "received", is_automatic: false, new_sender: false, from_address: "dana@trinet.example", from_name: "Dana",
+        to_addresses: [], cc_addresses: [], subject: "Re: Reyes", body_text: "How many are part time?", body_truncated: false, headers: {}, sent_at: "2026-11-12T15:00:00Z", recorded_at: "2026-11-12T15:00:01Z",
+        held_reason: null, held_at: null, moved_by: null, moved_by_email: null, moved_from_quote_request_id: null, moved_note: null, address_local_part: "a.b", provider_message_id: "re_3" }],
+    }));
+    renderPage();
+    const quotes = await screen.findByRole("region", { name: "Quote requests" });
+    fireEvent.click(within(quotes).getByRole("button", { name: "Ask the prospect about this question" }));
+    const message = within(ask()).getByLabelText(/What do you need from them/i) as HTMLTextAreaElement;
+    expect(message.value).toBe("");
+    fireEvent.change(message, { target: { value: "How many of your employees work part time?" } });
+    api.askAboutQuestion.mockResolvedValue(undefined);
+    fireEvent.click(within(ask()).getByRole("button", { name: "Send request" }));
+    await waitFor(() => expect(api.askAboutQuestion).toHaveBeenCalledWith(7, "How many of your employees work part time?", [], []));
+    expect(api.requestInformation).not.toHaveBeenCalled();
+  });
+
+  // N-1.3. Break caught: the request sent and then not seen on the PEO's thread of the submission page, so the agent can't tell it waits or was answered.
+  it("shows on the PEO's thread what the employer was asked about its question", async () => {
+    api.loadSubmission.mockResolvedValue(detail({
+      pipelineStatus: "information_requested",
+      quoteRequests: [{ id: 7, session_id: "s1", peo_name: "TriNet", status: "question_open", sent_version: 1, sent_on: "2026-11-10",
+        quote_received_on: null, quote_expires_on: null, proposed_start_on: null, admin_fee_pepm: null, note: null }],
+      quoteRequestEvents: [{ id: 9, quote_request_id: 7, session_id: "s1", note_id: null, field: "asked_employer", old_value: null, new_value: "5", changed_by: "a1", changed_by_email: "adv@example.com", changed_at: "2026-11-12T16:00:01Z" }],
+      informationRequests: [{ id: 5, session_id: "s1", message: "How many of your employees work part time?", fields: [], extra_questions: [], requested_by: "adv-1", requested_by_email: "adv@example.com", requested_at: "2026-11-12T16:00:00Z" }],
+    }));
+    renderPage();
+    const threads = await screen.findByRole("region", { name: "PEO threads" });
+    fireEvent.click(within(threads).getByRole("button", { name: /TriNet/ }));
+    expect(await within(threads).findByText(/You asked the employer/)).toHaveTextContent("Waiting for their answer.");
   });
 
   describe("What each PEO still needs", () => {
@@ -1901,7 +2029,7 @@ describe("AdvisorSubmissionPage", () => {
       expect(justworks).toHaveTextContent("A check that isn't met is a warning. It never stops you sending.");
       expect(justworks).toHaveTextContent("Justworks's profile was last checked 2 Mar 2026 and may be out of date.");
       // Complete: its one main action is the bundle, beside its files.
-      expect(within(justworks).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Download Workers' compensation application data", "Download bundle"]);
+      expect(within(justworks).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Download Workers' compensation application data", "Download bundle", "Send to Justworks"]);
     });
 
     it("turns what a PEO still needs into a draft in Ask the prospect, for the advisor to edit and send: the click sends nothing", async () => {
@@ -2179,6 +2307,160 @@ describe("AdvisorSubmissionPage", () => {
         await waitFor(() => expect(api.recordQuoteSend).toHaveBeenCalledWith("s1", "Justworks", "2026-11-11"));
         expect(api.recordQuoteSend).toHaveBeenCalledTimes(1);
         await waitFor(() => expect(api.loadSubmission).toHaveBeenCalledTimes(2));
+      });
+
+      // Catches (ADR 0029): a workers' comp submission shown the PEOs to send to (the database refuses each) and none of its carriers, or a send to a
+      // carrier composed under words that say PEO.
+      it("lists the carriers of a workers' comp submission, and no PEO, and composes a send to one in a carrier's words", async () => {
+        peoCatalogRows = [...catalog(), { id: 9, name: "Granite Ridge Mutual", line: "workers_comp", profile: { version: 1, needed_to_quote: ["company_name"], sources: { answers: sourced } } }];
+        api.loadSubmission.mockResolvedValue(detail({ line: "workers_comp", pipelineStatus: "ready_for_market", currentVersion: 1, submission: { ...detail().submission!, version: 1 } }));
+        api.fetchMyMailbox.mockResolvedValue({ connected: true, provider: "google", address: "adv@example.com" });
+        peoSend.loadPeoSendContext.mockResolvedValue({ mailbox: { connected: true, address: "adv@example.com" }, contacts: [], reply_address: null });
+        renderPage();
+        const needs = await panel();
+        const carrier = (await within(needs).findByRole("heading", { name: "Granite Ridge Mutual" })).closest("article")!;
+        for (const peo of ["Justworks", "TriNet"]) expect(within(needs).queryByRole("heading", { name: peo })).toBeNull();
+        fireEvent.click(within(carrier).getByRole("button", { name: "Send to Granite Ridge Mutual" }));
+        const form = await within(carrier).findByRole("form", { name: "Send to Granite Ridge Mutual" });
+        expect(await within(form).findByText("Added under your note; you can't change it. The carrier gets a link, never the files.")).toBeInTheDocument();
+        expect(within(form).getByText(CARRIER_SEND_NOTICE)).toBeInTheDocument();
+      });
+
+      // Catches (M-2.1): no way to send a PEO its bundle from the submission page, a send of another PEO's bundle or another version, or a link issued
+      // for anything but the quote request the send made, with that PEO's own plan and the certified answers.
+      it("sends a PEO its bundle from its card, issuing the link from that PEO's plan for the quote request the send made", async () => {
+        api.loadSubmission.mockResolvedValue(detail({ pipelineStatus: "ready_for_market", currentVersion: 1, submission: { ...detail().submission!, version: 1 } }));
+        api.fetchMyMailbox.mockResolvedValue({ connected: true, provider: "google", address: "adv@example.com" });
+        peoSend.loadPeoSendContext.mockResolvedValue({ mailbox: { connected: true, address: "adv@example.com" }, contacts: [], reply_address: null });
+        peoSend.sendToPeo.mockResolvedValue({ quoteRequestId: 7, messageId: 41 });
+        issueBundleLink.mockResolvedValue({ url: "https://app.example/b/x", expiresAt: "2026-12-16T00:00:00Z", version: 1, notIncluded: [], id: 3, token: "t" });
+        renderPage();
+        const justworks = (await within(await panel()).findByRole("heading", { name: "Justworks" })).closest("article")!;
+        fireEvent.click(within(justworks).getByRole("button", { name: "Send to Justworks" }));
+        const form = await within(justworks).findByRole("form", { name: "Send to Justworks" });
+        fireEvent.change(within(form).getByLabelText("Other addresses"), { target: { value: "quotes@justworks.example" } });
+        fireEvent.change(within(form).getByLabelText("Your note"), { target: { value: "Here it is." } });
+        fireEvent.click(within(form).getByRole("button", { name: "Send" }));
+        await waitFor(() => expect(peoSend.sendToPeo).toHaveBeenCalledTimes(1));
+        const sent = peoSend.sendToPeo.mock.calls[0][0] as { sessionId: string; peo: string; to: string[]; issueLink: (id: number) => Promise<unknown> };
+        expect([sent.sessionId, sent.peo, sent.to]).toEqual(["s1", "Justworks", ["quotes@justworks.example"]]);
+        await expect(sent.issueLink(7)).resolves.toEqual({ id: 3, token: "t" });
+        const [input] = issueBundleLink.mock.calls[0] as [{ quoteRequestId: number; plan: { peo: string; version: number }; answers: { version: number } }];
+        expect([input.quoteRequestId, input.plan.peo, input.plan.version, input.answers.version]).toEqual([7, "Justworks", 1, 1]);
+      });
+
+      // Catches (M-2.3): a PEO holding an older certified version left with only a first send on its card, so the update is never offered there, or
+      // the offer made to a PEO that already holds the latest.
+      it("offers the update on the card of a PEO holding an older version, and a plain send where it holds the latest", async () => {
+        peoSend.sendToPeo.mockClear();
+        api.loadSubmission.mockResolvedValue(detail({
+          pipelineStatus: "sent_to_carrier", currentVersion: 2, submission: { ...detail().submission!, version: 2 },
+          quoteRequests: [
+            { id: 7, session_id: "s1", peo_name: "Justworks", status: "quoted", sent_version: 1, sent_on: "2026-11-02", quoted_version: 1,
+              quote_received_on: "2026-11-05", quote_expires_on: "2026-12-05", proposed_start_on: null, admin_fee_pepm: 110, note: null },
+            { id: 8, session_id: "s1", peo_name: "TriNet", status: "sent", sent_version: 2, sent_on: "2026-11-10", quoted_version: null,
+              quote_received_on: null, quote_expires_on: null, proposed_start_on: null, admin_fee_pepm: null, note: null },
+          ],
+        }));
+        renderPage();
+        const card = async (name: string) => (await within(await panel()).findByRole("heading", { name })).closest("article")!;
+        const justworks = await card("Justworks");
+        expect(within(justworks).getByText("Justworks has version 1. Version 2 is certified.")).toBeInTheDocument();
+        expect(within(justworks).getByRole("button", { name: "Send version 2 to Justworks" })).toBeInTheDocument();
+        const trinet = await card("TriNet");
+        expect(within(trinet).getByRole("button", { name: "Send to TriNet" })).toBeInTheDocument();
+        expect(peoSend.sendToPeo).not.toHaveBeenCalled();
+      });
+
+      // Catches (M-2.2): no way to send several PEOs at once from the submission page, or one offered over PEOs the panel doesn't list (one with
+      // no profile, one no longer listed), or ticking a PEO that isn't ready (TriNet misses answers and a document and fails its headcount check).
+      it("offers to send several PEOs at once, each listed PEO with a profile, the ready ones ticked", async () => {
+        api.loadSubmission.mockResolvedValue(detail({ pipelineStatus: "ready_for_market", currentVersion: 1, submission: { ...detail().submission!, version: 1 } }));
+        api.fetchMyMailbox.mockResolvedValue({ connected: true, provider: "google", address: "adv@example.com" });
+        peoSend.loadPeoSendContext.mockResolvedValue({ mailbox: { connected: true, address: "adv@example.com" }, contacts: [], reply_address: null });
+        // The employer's say is read now, and an unauthorized PEO isn't ticked (5.8, D-1784): both are authorized, so ticked or not follows readiness alone.
+        loadPeoAuthorizations.mockResolvedValue([
+          { peo: "Justworks", state: "authorized", signedAt: null, wordingVersion: null }, { peo: "TriNet", state: "authorized", signedAt: null, wordingVersion: null },
+        ]);
+        renderPage();
+        await within(await panel()).findByRole("heading", { name: "Justworks" });
+        fireEvent.click(within(await panel()).getByRole("button", { name: "Send to several PEOs" }));
+        const several = await within(await panel()).findByRole("region", { name: "Send to several PEOs" });
+        expect(within(several).getAllByRole("checkbox").map((b) => [b.getAttribute("aria-label") ?? b.closest("label")!.textContent, (b as HTMLInputElement).checked])).toEqual([
+          ["Justworks", true],
+          ["TriNet", false],
+        ]);
+      });
+
+      // Catches (M-2.4): no way to follow up with or withdraw from a PEO the product sent to, a follow-up to people the PEO was never sent to, or its
+      // fresh link issued from another PEO's plan or for another quote request.
+      it("offers Follow up and Withdraw on the card of a PEO sent through the product, the follow-up's link from that PEO's plan", async () => {
+        api.loadSubmission.mockResolvedValue(detail({
+          pipelineStatus: "sent_to_carrier", currentVersion: 1, submission: { ...detail().submission!, version: 1 },
+          quoteRequests: [{ id: 7, session_id: "s1", peo_name: "Justworks", status: "sent", sent_version: 1, sent_on: "2026-11-03",
+            quote_received_on: null, quote_expires_on: null, proposed_start_on: null, admin_fee_pepm: null, note: null, withdrawn_reason: null }],
+          quoteRequestMessages: [{ id: 41, quote_request_id: 7, session_id: "s1", direction: "sent", status: "sent", from_address: "adv@example.com",
+            to_addresses: ["quotes@justworks.example"], subject: "Acme: EAA-1, version 1", recorded_at: "2026-11-03T10:00:00Z" }] as unknown as SubmissionDetail["quoteRequestMessages"],
+        }));
+        api.fetchMyMailbox.mockResolvedValue({ connected: true, provider: "google", address: "adv@example.com" });
+        peoFollowUp.followUpPeo.mockResolvedValue({ quoteRequestId: 7, messageId: 52 });
+        issueBundleLink.mockResolvedValue({ url: "https://app.example/b/x", expiresAt: "2026-12-16T00:00:00Z", version: 1, notIncluded: [], id: 4, token: "u" });
+        renderPage();
+        const justworks = (await within(await panel()).findByRole("heading", { name: "Justworks" })).closest("article")!;
+        expect(within(justworks).getByRole("button", { name: "Withdraw from Justworks" })).toBeInTheDocument();
+        fireEvent.click(within(justworks).getByRole("button", { name: "Follow up with Justworks" }));
+        const form = await within(justworks).findByRole("form", { name: "Follow up with Justworks" });
+        expect(within(form).getByLabelText("To")).toHaveValue("quotes@justworks.example");
+        fireEvent.click(within(form).getByRole("button", { name: "Send" }));
+        await waitFor(() => expect(peoFollowUp.followUpPeo).toHaveBeenCalledTimes(1));
+        const sent = peoFollowUp.followUpPeo.mock.calls[0][0] as { quoteRequestId: number; issueLink: (id: number) => Promise<unknown> };
+        expect(sent.quoteRequestId).toBe(7);
+        await expect(sent.issueLink(7)).resolves.toEqual({ id: 4, token: "u" });
+        const [input] = issueBundleLink.mock.calls[0] as [{ quoteRequestId: number; plan: { peo: string; version: number } }];
+        expect([input.quoteRequestId, input.plan.peo, input.plan.version]).toEqual([7, "Justworks", 1]);
+      });
+
+      // Catches (N-1.2): a PEO that acknowledged, or has a question open, losing its Follow up and Withdraw buttons the moment its status moves off Sent, so the
+      // very PEO that has just asked something can't be written to from its card.
+      it("keeps Follow up and Withdraw on the card of a PEO that acknowledged or has a question open", async () => {
+        const request = (id: number, peo: string, status: string) => ({ id, session_id: "s1", peo_name: peo, status, sent_version: 1, sent_on: "2026-11-03",
+          quote_received_on: null, quote_expires_on: null, proposed_start_on: null, admin_fee_pepm: null, note: null, withdrawn_reason: null });
+        const message = (id: number, quoteRequestId: number, to: string) => ({ id, quote_request_id: quoteRequestId, session_id: "s1", direction: "sent", status: "sent",
+          from_address: "adv@example.com", to_addresses: [to], subject: "Acme: EAA-1, version 1", recorded_at: "2026-11-03T10:00:00Z" });
+        api.loadSubmission.mockResolvedValue(detail({
+          pipelineStatus: "sent_to_carrier", currentVersion: 1, submission: { ...detail().submission!, version: 1 },
+          quoteRequests: [request(7, "Justworks", "acknowledged"), request(8, "TriNet", "question_open")],
+          quoteRequestMessages: [message(41, 7, "quotes@justworks.example"), message(42, 8, "quotes@trinet.example")] as unknown as SubmissionDetail["quoteRequestMessages"],
+        }));
+        api.fetchMyMailbox.mockResolvedValue({ connected: true, provider: "google", address: "adv@example.com" });
+        renderPage();
+        const justworks = (await within(await panel()).findByRole("heading", { name: "Justworks" })).closest("article")!;
+        expect(within(justworks).getByRole("button", { name: "Follow up with Justworks" })).toBeInTheDocument();
+        expect(within(justworks).getByRole("button", { name: "Withdraw from Justworks" })).toBeInTheDocument();
+        const trinet = (await within(await panel()).findByRole("heading", { name: "TriNet" })).closest("article")!;
+        expect(within(trinet).getByRole("button", { name: "Follow up with TriNet" })).toBeInTheDocument();
+        expect(within(trinet).getByRole("button", { name: "Withdraw from TriNet" })).toBeInTheDocument();
+      });
+
+      // Catches (M-2.4): the console's stage control archiving a submission with no withdrawal offered to the PEO the product sent it to. (Won and Lost are marked on
+      // the opportunity, D-470, whose dialog has no withdrawal yet: D-1717, D-1719.)
+      it("offers the withdrawal when the status is changed to Archived, and sends it with the move", async () => {
+        api.loadSubmission.mockResolvedValue(detail({
+          pipelineStatus: "sent_to_carrier", currentVersion: 1, submission: { ...detail().submission!, version: 1 },
+          quoteRequests: [{ id: 7, session_id: "s1", peo_name: "Justworks", status: "sent", sent_version: 1, sent_on: "2026-11-03",
+            quote_received_on: null, quote_expires_on: null, proposed_start_on: null, admin_fee_pepm: null, note: null, withdrawn_reason: null }],
+          quoteRequestMessages: [{ id: 41, quote_request_id: 7, session_id: "s1", direction: "sent", status: "sent", from_address: "adv@example.com",
+            to_addresses: ["quotes@justworks.example"], subject: "Acme: EAA-1, version 1", recorded_at: "2026-11-03T10:00:00Z" }] as unknown as SubmissionDetail["quoteRequestMessages"],
+        }));
+        peoFollowUp.closeSubmissionAndWithdraw.mockResolvedValue({ messageIds: [52] });
+        renderPage();
+        const status = await panelOf("Status");
+        fireEvent.change(within(status).getByLabelText("Change status to"), { target: { value: "archived" } });
+        expect(within(status).getByRole("checkbox", { name: "Send a withdrawal to Justworks" })).toBeChecked();
+        fireEvent.click(within(status).getByRole("button", { name: "Update status" }));
+        await waitFor(() => expect(peoFollowUp.closeSubmissionAndWithdraw).toHaveBeenCalledTimes(1));
+        expect(peoFollowUp.closeSubmissionAndWithdraw.mock.calls[0][0]).toMatchObject({ sessionId: "s1", status: "archived", subject: "Re: Acme: EAA-1, version 1" });
+        expect(api.setStatus).not.toHaveBeenCalled();
       });
 
       // Catches: a send recorded from the bundle's "Sent this to ...?" question leaving the Quotes count one short for a minute.

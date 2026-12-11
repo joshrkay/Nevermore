@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { AccountRow } from "@/lib/accountsApi";
 import type { BulkOutcome, UndoOutcome } from "@/lib/bulkChangeApi";
 import { WorkspaceContext, type Workspace } from "@/components/workspace/workspaceContext";
+import { Refusal } from "@/lib/refusal";
 
 // Bulk edit on the Accounts page (story CRM-S3.7a, screens 35 and 36): the bar's actions, the dialog that says what will happen from the database's preview,
 // the change, Undo, every refusal in words, and Nevermore support. The database decides every rule (supabase/tests/bulk_changes.sql); these tests are what a
@@ -53,8 +54,8 @@ vi.mock("@/lib/exportApi", async () => ({ ...(await vi.importActual<object>("@/l
 vi.mock("@/lib/downloadFile", () => ({ downloadBlob: vi.fn() }));
 
 const { default: AccountsPage } = await import("./AccountsPage");
-const { BulkChangeError } = await import("@/lib/bulkChangeApi");
-const { ExportError } = await import("@/lib/exportApi");
+
+
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
   firm: { id: "f1", name: "Acme Benefits", address: "acme" }, role: "Lead", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null,
@@ -65,7 +66,7 @@ const row = (over: Partial<AccountRow> = {}): AccountRow => ({
   states_of_operation: [], current_provider: null, source: "employer_intake", status: "prospect", archived: false, archived_at: null,
   created_at: "2026-10-28T10:00:00Z", owner: "u1", owner_name: "Dana Reyes", main_contact_id: null, main_contact_name: null,
   main_contact_email: null, main_contact_phone: null, opportunity_id: null, opportunity_name: null, opportunity_stage: null, target_start: null, open_opportunities: 1,
-  quote_requests_sent: 0, quotes_received: 0, waiting_on_peo: false, earliest_quote_expires_on: null, last_activity_at: "2026-11-11T10:00:00Z", labels: [], ...over,
+  quote_requests_sent: 0, quotes_received: 0, waiting_on_peo: false, earliest_quote_expires_on: null, last_activity_at: "2026-11-11T10:00:00Z", labels: [], renewal_date: null, ...over,
 });
 const rows = [
   row(),
@@ -121,7 +122,9 @@ describe("the bulk bar", () => {
     const user = userEvent.setup();
     renderAt();
     await selectTwo(user);
-    expect(within(bar()!).getAllByRole("button").map((b) => b.textContent)).toEqual(["Change owner", "Set a field", "Label", "Archive", "Export", "Clear"]);
+    // Exactly two chosen also offers Merge (CRM-S4.3a), once the database has said the person may change both.
+    await within(bar()!).findByRole("button", { name: "Merge" });
+    expect(within(bar()!).getAllByRole("button").map((b) => b.textContent)).toEqual(["Change owner", "Set a field", "Label", "Archive", "Merge", "Export", "Clear"]);
   });
 
   // Catches (D-24, ADR 0024): Nevermore support being offered a change of anything.
@@ -137,7 +140,7 @@ describe("the bulk bar", () => {
   it("exports all that match with the step-up the toolbar's Export gives", async () => {
     const user = userEvent.setup();
     mfa.listFactors.mockResolvedValue({ data: { totp: [{ id: "factor-1" }], all: [] }, error: null });
-    exportRows.mockRejectedValueOnce(new ExportError("signInAgain", "Sign in again to export a whole table."));
+    exportRows.mockRejectedValueOnce(new Refusal("signInAgain", "Sign in again to export a whole table."));
     renderAt("/accounts?filter=status:any_of:client");
     await screen.findByRole("link", { name: "Solis Home Care" });
     await user.click(screen.getByRole("checkbox", { name: "Select all accounts on this page" }));
@@ -387,7 +390,7 @@ describe("refusals", () => {
   // Catches (ADR 0023): a closing firm's refusal shown as nothing, or as a technical text; and a change still offered.
   it("shows a closing firm's refusal in words, from the check, and makes no change", async () => {
     const user = userEvent.setup();
-    previewBulkChange.mockRejectedValue(new BulkChangeError("readOnly", "This firm is closing, so nothing in it can be changed. You can still export its records.", "PT423"));
+    previewBulkChange.mockRejectedValue(new Refusal("readOnly", "This firm is closing, so nothing in it can be changed. You can still export its records.", "PT423"));
     renderAt();
     await selectTwo(user);
     await user.click(barButton("Archive"));
@@ -400,7 +403,7 @@ describe("refusals", () => {
   // Catches: a refusal from the change itself swallowed; the dialog must stay open with what was chosen.
   it("shows the change's own refusal in the dialog and keeps the choices", async () => {
     const user = userEvent.setup();
-    applyBulkChange.mockRejectedValue(new BulkChangeError("notAllowed", "You can't change accounts in this firm.", "42501"));
+    applyBulkChange.mockRejectedValue(new Refusal("notAllowed", "You can't change accounts in this firm.", "42501"));
     renderAt();
     await selectTwo(user);
     await user.click(barButton("Change owner"));
@@ -419,7 +422,7 @@ describe("refusals", () => {
   // Catches: the over-1,000 refusal of the change itself (a selection that grew after the check) not shown.
   it("shows the cap's refusal when the change itself is refused for too many", async () => {
     const user = userEvent.setup();
-    applyBulkChange.mockRejectedValue(new BulkChangeError("tooMany", "That is 1,001 accounts. A bulk change takes at most 1,000: narrow the selection and try again.", "PT413"));
+    applyBulkChange.mockRejectedValue(new Refusal("tooMany", "That is 1,001 accounts. A bulk change takes at most 1,000: narrow the selection and try again.", "PT413"));
     renderAt();
     await selectTwo(user);
     await user.click(barButton("Archive"));
@@ -481,7 +484,7 @@ describe("Set a field", () => {
   // Catches: the database's words for a value it refuses (a phone) lost.
   it("shows the database's own words when the check refuses the value", async () => {
     const user = userEvent.setup();
-    previewBulkChange.mockRejectedValue(new BulkChangeError("invalid", "Enter a phone number like (503) 555-0142. An extension can follow, like x12.", "22023"));
+    previewBulkChange.mockRejectedValue(new Refusal("invalid", "Enter a phone number like (503) 555-0142. An extension can follow, like x12.", "22023"));
     renderAt();
     await selectTwo(user);
     await user.click(barButton("Set a field"));
@@ -599,7 +602,7 @@ describe("Undo", () => {
   // Catches: an expired undo answered with nothing, or Undo still offered after the database said it is too late.
   it("says in words that the ten minutes have passed, and offers no Undo again", async () => {
     const user = userEvent.setup();
-    undoBulkChange.mockRejectedValue(new BulkChangeError("expired", "That change was made more than 10 minutes ago, so it can no longer be undone.", "PT410"));
+    undoBulkChange.mockRejectedValue(new Refusal("expired", "That change was made more than 10 minutes ago, so it can no longer be undone.", "PT410"));
     renderAt();
     const result = await change(user);
     await user.click(within(result).getByRole("button", { name: "Undo" }));
@@ -609,7 +612,7 @@ describe("Undo", () => {
 
   it("says in words that the change was already undone", async () => {
     const user = userEvent.setup();
-    undoBulkChange.mockRejectedValue(new BulkChangeError("alreadyUndone", "That change was already undone.", "PT409"));
+    undoBulkChange.mockRejectedValue(new Refusal("alreadyUndone", "That change was already undone.", "PT409"));
     renderAt();
     const result = await change(user);
     await user.click(within(result).getByRole("button", { name: "Undo" }));
@@ -620,7 +623,7 @@ describe("Undo", () => {
   // Catches: a change that is not the person's, or whose membership changed, shown as a failure to retry.
   it("says in words when the change isn't theirs to undo", async () => {
     const user = userEvent.setup();
-    undoBulkChange.mockRejectedValue(new BulkChangeError("notFound", "That change isn't available to undo", "PT404"));
+    undoBulkChange.mockRejectedValue(new Refusal("notFound", "That change isn't available to undo", "PT404"));
     renderAt();
     const result = await change(user);
     await user.click(within(result).getByRole("button", { name: "Undo" }));
@@ -631,7 +634,7 @@ describe("Undo", () => {
   // Catches: a failed undo that can't be tried again, or one that says nothing.
   it("keeps Undo after a failure that may pass, and says so", async () => {
     const user = userEvent.setup();
-    undoBulkChange.mockRejectedValueOnce(new BulkChangeError("failed", "Couldn't undo that change. Try again.")).mockResolvedValue(undone());
+    undoBulkChange.mockRejectedValueOnce(new Refusal("failed", "Couldn't undo that change. Try again.")).mockResolvedValue(undone());
     renderAt();
     const result = await change(user);
     await user.click(within(result).getByRole("button", { name: "Undo" }));

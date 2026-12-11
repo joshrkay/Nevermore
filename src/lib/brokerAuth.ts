@@ -11,7 +11,8 @@ import { brokeredPreviewStorage } from "@/integrations/supabase/previewAuthStora
 import { brokerQueryParams, brokerScopes, SUPABASE_PROVIDER, type BrokerProvider } from "@/data/mailboxScopes";
 
 export const BROKER_CALLBACK_PATH = "/broker/callback";
-export const BROKER_DEFAULT_NEXT = "/advisor";
+/** Where a sign-in for no page in particular lands: Home (CRM-H1, D-2201). */
+export const BROKER_DEFAULT_NEXT = "/home";
 
 let client: SupabaseClient | null = null;
 
@@ -22,12 +23,13 @@ function pkceClient(): SupabaseClient {
   return client;
 }
 
-// A page of the advisor console, or the Accounts page or one account's page, then optionally its query string (a page's filters and its firm). The query takes the characters a query string is
+// The firm sign-up form (a broker who chose Google or Microsoft there comes back to it: docs/SIGNUP_FLOWS_SPEC.md, W-3), which takes no query. Or a page of the advisor console, the Accounts page or one account's page, a contact's page, the Leads page or one lead's page (8.5), or the inbox (places to write, and the inbox's banner, from which a mailbox is
+// connected: CRM-E1.1, D-650), then optionally its query string (a page's filters and its firm). The query takes the characters a query string is
 // written with and no backslash, space, control character, `<`, `>` or `#`.
-const NEXT_PATTERN = /^(?:\/advisor(?:\/[A-Za-z0-9._~\-/]*)?|\/accounts(?:\/[A-Za-z0-9._~-]+)?)(\?[A-Za-z0-9._~\-%=&+,:;@!$'()*/]*)?$/;
+const NEXT_PATTERN = /^(?:\/firms\/new|(?:\/home|\/import|\/reports|\/advisor(?:\/[A-Za-z0-9._~\-/]*)?|\/accounts(?:\/[A-Za-z0-9._~-]+)?|\/contacts\/[A-Za-z0-9._~-]+|\/leads(?:\/[A-Za-z0-9._~-]+)?|\/opportunities\/[A-Za-z0-9._~-]+|\/quotes\/[0-9]+|\/inbox)(\?[A-Za-z0-9._~\-%=&+,:;@!$'()*/]*)?)$/;
 
 /**
- * Where to go after signing in: a page of the advisor console, the Accounts page or an account's page, with its query string if it has one (a broker asked to sign in again for an export comes
+ * Where to go after signing in: a page of the advisor console, the Accounts page or an account's page, a contact's page or the Leads page, with its query string if it has one (a broker asked to sign in again for an export comes
  * back to the page they were on, with its filters and its firm), never anywhere else on or off this site: no other path, no `//` anywhere (which a
  * browser reads as another site), no `..`, no scheme, backslash, fragment or control character.
  */

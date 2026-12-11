@@ -135,6 +135,9 @@ export type Database = {
           intake_consent_id: string | null
           // When the prospect last saved anything. Set by the database.
           last_activity_at: string
+          // What this intake is for (20261126090000, ADR 0029): its opportunity's line, one of QUOTE_LINES. Set by the database when the
+          // intake is made and never changed: the database keeps it whatever the browser sends.
+          line: string
           // The intake schema version chamber_data follows (supabase/functions/_shared/intakeSchema.ts).
           schema_version: number
           // The referral code and campaign tags of the link the intake started from (20261106100000): short codes
@@ -150,7 +153,10 @@ export type Database = {
           submission: Json | null
           transcript: Json
           updated_at: string
-          user_id: string
+          // The employer; empty for a broker-started intake until its invitee accepts (20261123120000, D-1703).
+          user_id: string | null
+          // The member of the firm who started the intake, for a broker-started one; set by the database (20261123120000).
+          started_by: string | null
         }
         Insert: {
           chamber_data?: Json
@@ -164,8 +170,10 @@ export type Database = {
           id?: string
           intake_consent_id?: never
           last_activity_at?: never
+          line?: never
           referral_code?: string | null
           schema_version?: never
+          started_by?: never
           status?: string
           submission?: Json | null
           transcript?: Json
@@ -187,9 +195,11 @@ export type Database = {
           id?: string
           intake_consent_id?: never
           last_activity_at?: never
+          line?: never
           // The source is fixed when the intake is created: the database keeps it whatever an update sends.
           referral_code?: never
           schema_version?: never
+          started_by?: never
           status?: string
           submission?: Json | null
           transcript?: Json
@@ -317,6 +327,13 @@ export type Database = {
           sent_version: number | null
           // One of QUOTE_REQUEST_STATUSES (src/data/quoteRequests.ts).
           status: string
+          // M-2.3: the version a quote was given on, while quoted; older than sent_version after an update, until a new answer is recorded.
+          quoted_version?: number | null
+          // Why it was withdrawn (M-2.4), one of WITHDRAWAL_REASONS, for advisors only; cleared when a send reopens it.
+          withdrawn_reason?: string | null
+          // N-1.4: why the PEO declined, one of DECLINE_REASONS, and its own words; kept when the request moves on, replaced by a later decline.
+          decline_reason?: string | null
+          decline_words?: string | null
         }
         Insert: never
         Update: never
@@ -389,6 +406,22 @@ export type Database = {
           session_id: string | null
           subject: string | null
           to_addresses: string[]
+          // A message the product sent through the advisor's mailbox (direction 'sent', M-2.1, 20261122140000): its state, and why it failed.
+          status?: "queued" | "sent" | "failed" | null
+          failure_kind?: "mailbox" | "refused" | "uncertain" | "unavailable" | null
+          failure_reason?: string | null
+          message_id?: string | null
+          in_reply_to?: string | null
+          message_references?: string[]
+          sender_id?: string | null
+          bundle_link_id?: number | null
+          // M-2.3: the version the PEO held when this message is an update; null on every other message.
+          update_from_version?: number | null
+          // N-1.1 (20261125100000): what the AI suggested the reply means, and what the agent did with it. Never the reply's words.
+          suggested_status?: "acknowledged" | "question_open" | "quoted" | "declined" | null
+          suggestion_outcome?: "accepted" | "dismissed" | null
+          suggestion_decided_by?: string | null
+          suggestion_decided_at?: string | null
         }
         Insert: never
         Update: never
@@ -504,6 +537,45 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      // What a PEO quoted on a quote request, the whole offer (20261124140000). Firm members read it; it is written only through record_quote. A cost area that is null
+      // was not quoted (it is never an empty list or 0). The newest row of a quote request is its current quote.
+      quotes: {
+        Row: {
+          // A workers' comp quote's estimated annual premium in dollars, or null (20261126090000, ADR 0029). A quote holds only its
+          // line's areas (QUOTE_LINE_AREAS in src/data/lines.ts): the database refuses any other.
+          annual_premium: number | null
+          // The fee in dollars per employee per month, or in percent of payroll, as admin_fee_basis says; null with its basis.
+          admin_fee: number | null
+          // One of QUOTE_ADMIN_FEE_BASES (src/data/quoteRequests.ts).
+          admin_fee_basis: string | null
+          // The mail attachment (quote_request_message_attachments.id) the PEO's quote document is, or null (20261125090000): a file stored and scanned on the quote request's own mail.
+          document_attachment_id: number | null
+          // The experience modification a carrier applied, a factor from 0 to 10, or null (20261126090000).
+          experience_mod: number | null
+          expires_on: string | null
+          id: number
+          // One of QUOTE_KINDS: an estimate or a firm offer.
+          kind: string
+          // Each { plan, tier, monthly }, or null.
+          medical: Json | null
+          // A workers' comp quote's minimum premium in dollars, or null (20261126090000). 0 is a figure, not a blank.
+          minimum_premium: number | null
+          note: string | null
+          // Each { name, amount }, or null.
+          one_off_fees: Json | null
+          proposed_start_on: string | null
+          quote_request_id: number
+          received_on: string | null
+          session_id: string
+          // Each { state, charge: 'employer_rate' } or { state, charge: 'peo_rate', rate }, or null.
+          unemployment: Json | null
+          // Each { state, class_code, rate per 100 dollars of payroll }, or null.
+          workers_comp: Json | null
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       // Who refers employers, by the code in their link (20261106100000). Advisors read it; it is written only
       // through advisor_add_referral_partner and advisor_update_referral_partner.
       // PEOs and their requirement profiles (20261115090000). Advisors read the PEOs and the published versions
@@ -515,6 +587,8 @@ export type Database = {
           created_at: string
           created_by: string | null
           id: number
+          // The line this market quotes (20261126090000, ADR 0029): 'peo' for a PEO, 'workers_comp' for a carrier. Never changed.
+          line: string
           // False once an admin stops listing the PEO; a PEO is never deleted.
           listed: boolean
           name: string
@@ -752,8 +826,9 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      // Adds a market (20261115090000; 20261126090000 adds its line, ADR 0029): a PEO when no line is named, a carrier for 'workers_comp'.
       admin_add_peo: {
-        Args: { p_name: string }
+        Args: { p_name: string; p_line?: string | null }
         Returns: Json
       }
       admin_save_peo_profile: {
@@ -855,6 +930,59 @@ export type Database = {
         Args: { p_firm_id: string | null; p_views: Json; p_search?: string | null; p_time_zone?: string }
         Returns: { view_name: string; total: number }[]
       }
+      // The leads table's query (20261121110500): {rows, total, page, page_size}; src/lib/leadsApi.ts reads it.
+      leads_list: {
+        Args: {
+          p_firm_id: string | null
+          p_filters?: Json
+          p_sort?: string | null
+          p_direction?: string
+          p_page?: number
+          p_search?: string | null
+          p_time_zone?: string
+        }
+        Returns: Json
+      }
+      leads_view_counts: {
+        Args: { p_firm_id: string | null; p_views: Json; p_search?: string | null; p_time_zone?: string }
+        Returns: { view_name: string; total: number }[]
+      }
+      // The quotes table's query (20261123180000, CRM-Q4.1): {rows, total, page, page_size}, one row for each PEO of each opportunity and one for each New quote
+      // left half done; src/lib/quotesApi.ts reads it.
+      quotes_list: {
+        Args: {
+          p_firm_id: string | null
+          p_filters?: Json
+          p_sort?: string | null
+          p_direction?: string
+          p_page?: number
+          p_search?: string | null
+          p_time_zone?: string
+        }
+        Returns: Json
+      }
+      quotes_view_counts: {
+        Args: { p_firm_id: string | null; p_views: Json; p_search?: string | null; p_time_zone?: string }
+        Returns: { view_name: string; total: number }[]
+      }
+      // The inbox (20261122150000, CRM-E1.4): {rows, total, page, page_size}, every message on the threads the caller may see, newest first;
+      // src/lib/inboxApi.ts reads it.
+      inbox_list: {
+        Args: {
+          p_firm_id: string | null
+          p_filters?: Json
+          p_sort?: string | null
+          p_direction?: string
+          p_page?: number
+          p_search?: string | null
+          p_time_zone?: string
+        }
+        Returns: Json
+      }
+      inbox_view_counts: {
+        Args: { p_firm_id: string | null; p_views: Json; p_search?: string | null; p_time_zone?: string }
+        Returns: { view_name: string; total: number }[]
+      }
       // The firm's current members by id and name, for the Owner filter (20261119130000).
       firm_member_choices: {
         Args: { p_firm_id: string | null }
@@ -863,6 +991,11 @@ export type Database = {
       // An account's page (20261119140000): {account, can_change, tabs: {contacts, opportunities, quotes, activity, files}}, each tab {count, rows} with its first five
       // rows; null, the same as for an account that is not there, for anyone who may not see the account. src/lib/accountPageApi.ts reads it.
       account_page: {
+        Args: { p_firm_id: string; p_account_id: string }
+        Returns: Json
+      }
+      // What the account's latest certified intake says where the account differs (20261123190000): {field: value}, only for those fields; null for anyone who may not see the account.
+      account_intake_says: {
         Args: { p_firm_id: string; p_account_id: string }
         Returns: Json
       }
@@ -899,6 +1032,34 @@ export type Database = {
           p_owner_id?: string | null
           p_is_main?: boolean
           p_do_not_email?: boolean
+          p_firm_id?: string | null
+          p_version?: number | null
+        }
+        Returns: Json
+      }
+      // The opportunity's page (20261120120000): the opportunity with its stage, account, owner, main contact, quote requests, intake summary and contacts; raises PT404 for one
+      // that is not there or may not be seen. Its activity (calls, notes, tasks, history and the quote requests' events, newest first): {count, rows}. And the save of its own fields
+      // from a version: {conflict: false, record} or the conflict answer.
+      opportunity_page: {
+        Args: { p_firm_id: string; p_opportunity_id: string }
+        Returns: Json
+      }
+      opportunity_activity: {
+        Args: { p_firm_id: string; p_opportunity_id: string; p_filter?: string; p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
+      update_opportunity: {
+        Args: {
+          p_opportunity_id: string
+          p_name: string
+          p_target_start: string | null
+          p_employees: number | null
+          p_main_contact_id: string | null
+          p_expected_close: string | null
+          p_value: number | null
+          p_source: string | null
+          p_next_step: string | null
+          p_owner_id?: string | null
           p_firm_id?: string | null
           p_version?: number | null
         }
@@ -1000,6 +1161,90 @@ export type Database = {
           p_current_provider: string | null
           p_owner_id?: string | null
           p_firm_id?: string | null
+          // Added by hand unless said; New quote's step 1 says 'new_quote' (20261123130000).
+          p_source?: string
+        }
+        Returns: Json
+      }
+      // Making a lead by hand (20261121095500): answers the lead's own fields (crm_lead_fields).
+      create_lead: {
+        Args: {
+          p_name: string
+          p_title?: string | null
+          p_business?: string | null
+          p_email?: string | null
+          p_phone?: string | null
+          p_city?: string | null
+          p_state?: string | null
+          p_employees?: number | null
+          p_current_provider?: string | null
+          p_note?: string | null
+          p_owner_id?: string | null
+          p_firm_id?: string | null
+        }
+        Returns: Json
+      }
+      // Writing to a contact or a lead (20261122090000): records the message queued on the record's conversation and answers it
+      // (conversation_message_fields). PT404 a record the caller may not see; PT409 Do not email, no email, a lead in the bin or converted; PT412 no mailbox.
+      send_conversation_message: {
+        Args: {
+          p_contact_id?: string | null
+          p_lead_id?: string | null
+          p_subject?: string | null
+          p_body?: string | null
+          p_cc?: string[] | null
+          p_in_reply_to?: string | null
+          p_firm_id?: string | null
+          // Files from the contact's account's files, each sent as an expiring link (20261122160000, D-605); 22023 for any other.
+          p_document_ids?: string[] | null
+        }
+        Returns: Json
+      }
+      // The files a message to this contact may carry (20261122160000): [{id, file_name, category, created_at}]; PT404 a contact the caller may not see.
+      conversation_files_for: {
+        Args: {
+          p_contact_id: string
+          p_firm_id?: string | null
+        }
+        Returns: Json
+      }
+      // A contact's or a lead's conversation, newest first: {conversation, messages, mailbox: {connected, last_send_failed}} (20261122090000).
+      conversation_for: {
+        Args: {
+          p_contact_id?: string | null
+          p_lead_id?: string | null
+          p_firm_id?: string | null
+        }
+        Returns: Json
+      }
+      // Replies come back (20261122130000, CRM-E1.3): a conversation opened clears its new-mail mark for the firm, answering {last_opened_at}; a new sender
+      // offered on a contact's conversation added as a contact on its account (add_contact's answer); an account's or an opportunity's mail, {messages}.
+      open_conversation: {
+        Args: {
+          p_conversation_id: string
+          p_seen_through?: string | null
+          p_firm_id?: string | null
+        }
+        Returns: Json
+      }
+      add_sender_as_contact: {
+        Args: {
+          p_message_id: string
+          p_first_name?: string | null
+          p_last_name?: string | null
+          p_title?: string | null
+          p_phone?: string | null
+          p_mobile?: string | null
+          p_owner_id?: string | null
+          p_firm_id?: string | null
+        }
+        Returns: Json
+      }
+      account_conversation_messages: {
+        Args: {
+          p_account_id?: string | null
+          p_opportunity_id?: string | null
+          p_firm_id?: string | null
         }
         Returns: Json
       }
@@ -1024,12 +1269,211 @@ export type Database = {
       move_contact: { Args: { p_contact_id: string; p_to_account_id: string; p_confirm?: boolean; p_firm_id?: string | null }; Returns: Json }
       contact_move_choices: { Args: { p_firm_id: string | null; p_contact_id: string; p_search?: string }; Returns: { id: string; name: string }[] }
       add_contact_context: { Args: { p_firm_id: string | null; p_account_id: string }; Returns: Json }
+      // New opportunity on an account (20261120130000): the context is what the form needs ({account: {id, name, archived, employees}, main_contact, contacts, partners, owners});
+      // opportunity_create makes it (stage Qualifying, no intake) and answers {record} with its stage and referral_partner_code.
+      opportunity_create_context: { Args: { p_firm_id: string | null; p_account_id: string }; Returns: Json }
+      opportunity_create: {
+        Args: {
+          p_account_id: string
+          p_name: string | null
+          p_target_start: string | null
+          p_employees: number | null
+          p_main_contact_id: string | null
+          p_expected_close: string | null
+          p_value: number | null
+          p_source: string | null
+          p_referral_partner_code: string | null
+          p_next_step: string | null
+          p_owner_id?: string | null
+          p_firm_id?: string | null
+          // Start the renewal (20261121160000, D-449): the renewal this opportunity works, linked in the same transaction.
+          p_renewal_id?: string | null
+          // What is being quoted (20261126090000, ADR 0029): one of QUOTE_LINES. Left out, a PEO search.
+          p_line?: string | null
+        }
+        Returns: Json
+      }
+      // Won, lost and reopened (20261120121000, restated by 20261121170000): each all or none, from the version the person started from, and answering
+      // {conflict: false, record: {id, stage, version, ...}} or {conflict: true, currentVersion, current: {stage}, changed}. A win and a reopening move the
+      // opportunity's version (won_at and won_by are tracked fields), and the answer names the new one.
+      opportunity_mark_won: {
+        Args: {
+          p_opportunity_id: string
+          p_quote_request_id: number
+          p_start_date?: string | null
+          p_renewal_date?: string | null
+          p_broker_of_record?: string | null
+          p_firm_id?: string | null
+          p_version?: number | null
+          p_commission_basis?: string | null
+          p_commission_rate?: number | null
+          p_commission_expected_yearly?: number | null
+          p_time_zone?: string
+        }
+        Returns: Json
+      }
+      // opportunity_mark_won and one withdrawal queued on each PEO still open, in one transaction: the won answer and {message_ids}.
+      opportunity_mark_won_and_withdraw: {
+        Args: {
+          p_opportunity_id: string
+          p_quote_request_id: number
+          p_start_date: string | null
+          p_renewal_date: string | null
+          p_broker_of_record: string | null
+          p_firm_id: string | null
+          p_version: number | null
+          p_commission_basis: string | null
+          p_commission_rate: number | null
+          p_commission_expected_yearly: number | null
+          p_time_zone: string
+          p_subject: string
+          p_body: string
+        }
+        Returns: Json
+      }
+      // opportunity_mark_lost and one withdrawal queued on every PEO still open, in one transaction.
+      opportunity_mark_lost_and_withdraw: {
+        Args: { p_opportunity_id: string; p_reason: string; p_note: string | null; p_firm_id: string | null; p_version: number | null; p_subject: string; p_body: string }
+        Returns: Json
+      }
+      opportunity_mark_lost: {
+        Args: { p_opportunity_id: string; p_reason: string; p_note?: string | null; p_firm_id?: string | null; p_version?: number | null }
+        Returns: Json
+      }
+      opportunity_reopen: { Args: { p_opportunity_id: string; p_firm_id?: string | null; p_version?: number | null }; Returns: Json }
+      // Commission received (20261120121000): record one against a placement ({payment, received_to_date, expected_yearly}), save one from its version ({conflict: false,
+      // record, received_to_date, expected_yearly} or {conflict: true, currentVersion, current: {received_on, amount, note}, changed}), delete one from its version
+      // ({deleted: true, amount, received_to_date} or the same conflict), and add, change or clear a placement's expected commission from the placement's version.
+      record_commission_payment: {
+        Args: { p_placement_id: string; p_received_on: string; p_amount: number; p_note?: string | null; p_firm_id?: string | null }
+        Returns: Json
+      }
+      update_commission_payment: {
+        Args: { p_payment_id: string; p_received_on: string; p_amount: number; p_note?: string | null; p_firm_id?: string | null; p_version?: number | null }
+        Returns: Json
+      }
+      delete_commission_payment: { Args: { p_payment_id: string; p_firm_id?: string | null; p_version?: number | null }; Returns: Json }
+      set_placement_commission: {
+        Args: {
+          p_placement_id: string
+          p_firm_id?: string | null
+          p_version?: number | null
+          p_basis?: string | null
+          p_rate?: number | null
+          p_expected_yearly?: number | null
+        }
+        Returns: Json
+      }
+      // How an opportunity ended, in one read (20261121170000): {lost_reason, lost_note, placement, renewal, payments, received_to_date, quotes}; raises PT404 as opportunity_page does.
+      opportunity_outcome: { Args: { p_firm_id: string; p_opportunity_id: string }; Returns: Json }
+      // The comparison of an opportunity's quotes and the notes on it (20261125110000, N-3.1, N-3.2): {can_add, columns: [{quote_request_id, peo_name, status, quote}], notes};
+      // raises PT404 as opportunity_page does. add_comparison_note adds a note (internal or client) and answers {id, body}.
+      opportunity_quote_comparison: { Args: { p_firm_id: string; p_opportunity_id: string }; Returns: Json }
+      add_comparison_note: {
+        Args: { p_firm_id: string; p_opportunity_id: string; p_quote_request_id: number | null; p_area: string | null; p_visibility: string; p_body: string }
+        Returns: Json
+      }
+      // The duplicate warning for a new lead (20261202090000, BR-5.4).
+      duplicate_lead_check: { Args: { p_firm_id: string; p_name: string; p_business: string | null; p_email: string | null; p_state: string | null }; Returns: Json }
+      // Merging two leads (20261207090000, CRM-S4.3, BR-5.4): the preview, the merge, and where a merged-away lead's address leads.
+      merge_leads_preview: { Args: { p_firm_id: string; p_kept_id: string; p_removed_id: string }; Returns: Json }
+      merge_leads: { Args: { p_kept_id: string; p_removed_id: string; p_choices?: Json; p_kept_version?: number | null; p_removed_version?: number | null; p_firm_id?: string | null }; Returns: Json }
+      resolve_merged_lead: { Args: { p_firm_id: string; p_id: string }; Returns: Json | null }
+      // Leads in the menu's search (20261205090000, BR-5.4): the firm's leads that hold every word typed, five at most.
+      search_leads: { Args: { p_firm_id: string; p_query?: string | null }; Returns: Json }
+      // Reports (20261204090000, BR-6.1): the five reports in one read, worked out when asked.
+      firm_reports: { Args: { p_firm_id: string; p_from: string; p_to: string; p_whose?: string; p_line?: string | null; p_time_zone?: string }; Returns: Json }
+      // Templates and replies (20261203090000, BR-3.5, BR-3.4): a firm's own opening text by kind, an owner's change to one, and a plain reply on a thread.
+      firm_message_templates: { Args: { p_firm_id: string | null }; Returns: Json }
+      set_firm_message_template: { Args: { p_firm_id: string; p_kind: string; p_body: string }; Returns: undefined }
+      reply_to_peo: { Args: { p_quote_request_id: number; p_to: string[]; p_subject: string; p_note: string }; Returns: Json }
+      // Roles, teams and visibility (20261201090000, CRM-X1.1): an owner changes a member, keeps teams, and sets who sees what.
+      change_member: { Args: { p_firm_id: string; p_user_id: string; p_role: string; p_team_id: string | null }; Returns: undefined }
+      save_team: { Args: { p_firm_id: string; p_team_id: string | null; p_name: string; p_parent_team_id: string | null }; Returns: string }
+      delete_team: { Args: { p_firm_id: string; p_team_id: string }; Returns: undefined }
+      set_firm_visibility: { Args: { p_firm_id: string; p_visibility: string }; Returns: undefined }
+      firm_teams_page: { Args: { p_firm_id: string }; Returns: Json }
+      // Import (20261130090000, CRM-X4.1): a review that makes nothing, an import in requests of rows, the firm's imports, one's problems, and undoing one.
+      import_preview: { Args: { p_firm_id: string; p_kind: string; p_rows: Json }; Returns: Json }
+      start_import: { Args: { p_firm_id: string; p_kind: string; p_file_name: string | null; p_total_rows: number }; Returns: string }
+      import_rows: { Args: { p_firm_id: string; p_import_id: string; p_rows: Json }; Returns: Json }
+      imports_list: { Args: { p_firm_id: string }; Returns: Json }
+      import_problems: { Args: { p_firm_id: string; p_import_id: string }; Returns: Json }
+      undo_import: { Args: { p_firm_id: string; p_import_id: string }; Returns: Json }
+      // The daily summary (20261129090000, BR-3.3): a person's own settings for it, and the time zone their browser reports.
+      my_summary_settings: { Args: Record<PropertyKey, never>; Returns: Json }
+      set_my_summary_settings: { Args: { p_daily_summary: boolean; p_time_zone: string }; Returns: Json }
+      note_my_time_zone: { Args: { p_time_zone: string }; Returns: undefined }
+      // Email settings (20261208090000, CRM-X2.1): a person's own signature, and an owner's view of the firm's mailboxes with a reminder for the rest.
+      my_email_signature: { Args: Record<PropertyKey, never>; Returns: string | null }
+      set_my_email_signature: { Args: { p_signature: string }; Returns: string | null }
+      firm_mailbox_status: { Args: { p_firm_id: string }; Returns: Json }
+      remind_to_connect_mailbox: { Args: { p_firm_id: string }; Returns: Json }
+      // Home (20261128090000, CRM-H1): what needs a member, the counts and the panels, in one read.
+      home_page: { Args: { p_firm_id: string; p_whose?: string; p_time_zone?: string }; Returns: Json }
+      // Sendable (20261127090000; BR-1.3, BR-1.4, BR-2.2): a firm's own contacts at a PEO or carrier, its requests for one that isn't listed and a platform
+      // admin's answer, and the firm's producer number and licences on record with the admin's check.
+      firm_market_contacts_list: { Args: { p_firm_id: string }; Returns: Json }
+      add_firm_market_contact: {
+        Args: { p_firm_id: string; p_peo_id: number; p_name: string; p_role: string | null; p_email: string; p_phone: string | null }
+        Returns: Json
+      }
+      remove_firm_market_contact: { Args: { p_firm_id: string; p_contact_id: number }; Returns: undefined }
+      request_market: {
+        Args: { p_firm_id: string; p_name: string; p_line: string; p_contact_name: string | null; p_contact_email: string | null; p_note: string | null }
+        Returns: Json
+      }
+      firm_market_requests: { Args: { p_firm_id: string }; Returns: Json }
+      admin_market_requests: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_answer_market_request: { Args: { p_request_id: number; p_listed: boolean; p_answer: string | null; p_peo_id: number | null }; Returns: undefined }
+      firm_licence_record: { Args: { p_firm_id: string }; Returns: Json }
+      set_firm_npn: { Args: { p_firm_id: string; p_npn: string | null }; Returns: undefined }
+      add_firm_licence: {
+        Args: { p_firm_id: string; p_state: string; p_line: string; p_licence_number: string | null; p_expires_on: string | null }
+        Returns: Json
+      }
+      remove_firm_licence: { Args: { p_firm_id: string; p_licence_id: number }; Returns: undefined }
+      admin_firm_licence_record: { Args: { p_firm_id: string }; Returns: Json }
+      admin_record_licence_check: { Args: { p_firm_id: string }; Returns: undefined }
+      // Renewals (20261120110000, CRM-A2.4a): an account's renewals with days away, and adding, changing and deleting one from a version; "Didn't renew" and its undo.
+      account_renewals: { Args: { p_firm_id: string | null; p_account_id: string; p_time_zone?: string }; Returns: Json }
+      add_renewal: {
+        Args: { p_account_id: string; p_kind: string; p_with_whom: string; p_renews_on: string; p_placement_start_on?: string | null; p_firm_id?: string | null; p_time_zone?: string }
+        Returns: Json
+      }
+      update_renewal: {
+        Args: { p_renewal_id: string; p_with_whom: string; p_renews_on: string; p_firm_id?: string | null; p_version?: number | null; p_time_zone?: string }
+        Returns: Json
+      }
+      delete_renewal: { Args: { p_renewal_id: string; p_firm_id?: string | null; p_version?: number | null }; Returns: Json }
+      mark_renewal_not_renewed: {
+        Args: { p_renewal_id: string; p_not_renewed_on: string; p_firm_id?: string | null; p_version?: number | null; p_time_zone?: string }
+        Returns: Json
+      }
+      undo_renewal_not_renewed: { Args: { p_renewal_id: string; p_firm_id?: string | null; p_version?: number | null; p_time_zone?: string }; Returns: Json }
+      // Spotting a duplicate while typing (20261121090000): {matches, more}; a match the person may see in full, one they may not as a mask.
+      duplicate_account_check: { Args: { p_firm_id: string | null; p_name: string; p_website: string; p_state: string }; Returns: Json }
+      duplicate_contact_check: { Args: { p_firm_id: string | null; p_email: string }; Returns: Json }
       // Archive, restore and delete an account, and change its owner (20261119160000): archive and restore answer {changed, record}; delete {deleted, name}
       // (PT409 for an account that has an opportunity); the owner change {record, owner, opportunities_changed, opportunities_skipped}.
       archive_account: { Args: { p_account_id: string; p_firm_id?: string | null }; Returns: Json }
       restore_account: { Args: { p_account_id: string; p_firm_id?: string | null }; Returns: Json }
       delete_account: { Args: { p_account_id: string; p_firm_id?: string | null }; Returns: Json }
+      // Merging (20261121100000). The preview answers {kind, problem, differs, kept, removed, moves}; a merge {record, removed: {id, name}, moved}; keep separate
+      // {record, was_duplicate_of}; the old address {kind, id, name} (a contact adds account_id), or null. src/lib/mergeApi.ts reads them.
+      merge_preview: { Args: { p_firm_id: string | null; p_kind: string; p_kept_id: string; p_removed_id: string }; Returns: Json }
+      merge_accounts: {
+        Args: { p_kept_id: string; p_removed_id: string; p_choices?: Json; p_kept_version?: number | null; p_removed_version?: number | null; p_firm_id?: string | null }
+        Returns: Json
+      }
+      merge_contacts: {
+        Args: { p_kept_id: string; p_removed_id: string; p_choices?: Json; p_kept_version?: number | null; p_removed_version?: number | null; p_firm_id?: string | null }
+        Returns: Json
+      }
+      account_keep_separate: { Args: { p_account_id: string; p_firm_id?: string | null }; Returns: Json }
+      resolve_merged_record: { Args: { p_firm_id: string | null; p_kind: string; p_id: string }; Returns: Json | null }
       accounts_can_change: { Args: { p_firm_id?: string | null; p_ids: string[] }; Returns: string[] }
+      leads_can_convert: { Args: { p_firm_id: string; p_ids: string[] }; Returns: string[] }
       change_account_owner: {
         Args: { p_account_id: string; p_owner_id: string; p_change_open_opportunities?: boolean; p_firm_id?: string | null }
         Returns: Json
@@ -1047,6 +1491,23 @@ export type Database = {
       }
       bulk_accounts_undo: { Args: { p_change_id: string; p_firm_id?: string | null }; Returns: Json }
       firm_labels: { Args: { p_firm_id?: string | null }; Returns: Json }
+      // Bulk changes to leads, their undo, the bin and Restore (20261122210000; src/lib/leadsBulkApi.ts reads them).
+      bulk_leads_preview: {
+        Args: { p_firm_id: string; p_action: string; p_params?: Json; p_filters?: Json | null; p_ids?: Json | null }
+        Returns: Json
+      }
+      bulk_leads_change: {
+        Args: { p_firm_id: string; p_action: string; p_params?: Json; p_filters?: Json | null; p_ids?: Json | null }
+        Returns: Json
+      }
+      // Change the owner of the opportunities of quotes, or close their quote requests (20261123180000, CRM-Q4.1): {action, selected, requested, unavailable, changed, unchanged, skipped}.
+      bulk_quotes_change: {
+        Args: { p_firm_id: string; p_action: string; p_params?: Json; p_filters?: Json | null; p_ids?: Json | null }
+        Returns: Json
+      }
+      bulk_leads_undo: { Args: { p_change_id: string; p_firm_id?: string | null }; Returns: Json }
+      leads_bin: { Args: { p_firm_id: string; p_page?: number }; Returns: Json }
+      restore_leads: { Args: { p_firm_id: string; p_ids: Json }; Returns: Json }
       // A table taken out, with its record in the same step (20261119090000): one value, {table, label, columns, rows, count, skipped, exportedAt}.
       // src/lib/exportApi.ts reads it. p_ids is null for a whole table, or a list of the records' ids for a selection.
       export_rows: {
@@ -1186,9 +1647,57 @@ export type Database = {
         Args: { p_peo: string; p_sent_on?: string | null; p_session_id: string }
         Returns: Json
       }
+      // Accepts (records the status through the status function) or dismisses what a PEO's reply was suggested to mean (20261125100000).
+      advisor_decide_reply_suggestion: {
+        Args: { p_message_id: number; p_decision: "accept" | "dismiss" }
+        Returns: Json
+      }
+      // An underwriter's open question asked of the employer, as an information request tied to the quote request (20261125120000).
+      advisor_ask_about_question: {
+        Args: { p_quote_request_id: number; p_message: string; p_fields?: string[]; p_extra_questions?: Json }
+        Returns: Json
+      }
+      advisor_set_quote_request_status: {
+        Args: { p_quote_request_id: number; p_status: string }
+        Returns: Json
+      }
+      // A quote a PEO returned, the whole offer (20261124140000). Leave a cost area out and it stays "Not quoted"; an empty list or 0 is refused.
+      record_quote: {
+        Args: {
+          p_admin_fee?: number | null
+          p_admin_fee_basis?: string | null
+          // A workers' comp quote's figures (20261126090000, ADR 0029); refused on a PEO's quote.
+          p_annual_premium?: number | null
+          p_experience_mod?: number | null
+          p_expires_on?: string | null
+          p_kind: string
+          p_medical?: Json | null
+          p_minimum_premium?: number | null
+          p_note?: string | null
+          p_one_off_fees?: Json | null
+          p_quote_request_id: number
+          p_received_on?: string | null
+          p_start_on?: string | null
+          p_unemployment?: Json | null
+          p_workers_comp?: Json | null
+        }
+        Returns: Json
+      }
+      // Names a stored mail file of the quote request as a quote's document (20261125090000); the quote, as a row.
+      attach_quote_document: {
+        Args: { p_attachment_id: number; p_quote_id: number }
+        Returns: Json
+      }
+      // Starts the upload of a quote document recorded by hand (20261125090000): a hand-made message with one pending attachment. Answers { attachment_id, message_id, folder }.
+      start_quote_document_upload: {
+        Args: { p_content_type: string; p_file_name: string; p_quote_id: number; p_size_bytes: number }
+        Returns: Json
+      }
       advisor_update_quote_request: {
         Args: {
           p_admin_fee_pepm?: number | null
+          p_decline_reason?: string | null
+          p_decline_words?: string | null
           p_expires_on?: string | null
           p_note?: string | null
           p_quote_request_id: number
@@ -1218,9 +1727,180 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      // Sending the bundle to a PEO (M-2.1, 20261122140000): the send records the message queued and answers {quote_request_id, message_id};
+      // 42501, PT423, PT404, 22023 (not authorized, answers changed since certifying, stage, addresses, subject and note), PT412 no mailbox.
+      send_to_peo: {
+        Args: { p_session_id: string; p_peo: string; p_to: string[]; p_subject: string; p_note: string }
+        Returns: Json
+      }
+      // M-2.3: the newer certified version to a PEO holding an older one, on its thread; send_to_peo's every check, then what changed under the note.
+      send_peo_update: {
+        Args: { p_session_id: string; p_peo: string; p_to: string[]; p_subject: string; p_note: string }
+        Returns: Json
+      }
+      // Joins the bundle link to the message, which writes the fixed block under the note; PT404, PT409, 22023 for a link that isn't the message's.
+      attach_peo_link: {
+        Args: { p_message_id: number; p_link_id: number; p_token: string }
+        Returns: Json
+      }
+      // ---- CRM-L2.1: a lead's page (20261122220000_lead_page.sql) ----
+      // The page in one read: {lead, can_change, can_add, in_bin, can_reopen, stages, converted}; null for a lead the caller may not see.
+      lead_page: {
+        Args: { p_firm_id: string; p_lead_id: string }
+        Returns: Json
+      }
+      // A page of the lead's calls, notes and tasks, newest first: {count, rows}; null for a lead the caller may not see.
+      lead_activity: {
+        Args: { p_firm_id: string; p_lead_id: string; p_filter?: string; p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
+      // The firm's members a task on the lead can be for: {contacts: [], opportunities: [], people}.
+      lead_activity_options: {
+        Args: { p_firm_id: string; p_lead_id: string }
+        Returns: Json
+      }
+      // The save of a lead's own fields from a version: {conflict: false, record} or the conflict answer. A saved change makes a New lead Working.
+      update_lead: {
+        Args: {
+          p_lead_id: string
+          p_name: string
+          p_title?: string | null
+          p_business?: string | null
+          p_email?: string | null
+          p_phone?: string | null
+          p_city?: string | null
+          p_state?: string | null
+          p_employees?: number | null
+          p_current_provider?: string | null
+          p_note?: string | null
+          p_owner_id?: string | null
+          p_firm_id?: string | null
+          p_version?: number | null
+        }
+        Returns: Json
+      }
+      // Not a fit with one reason from the short list; answers the lead's fields.
+      mark_lead_not_fit: {
+        Args: { p_lead_id: string; p_reason: string; p_firm_id?: string | null }
+        Returns: Json
+      }
+      // Reopens a Not a fit lead: Working again; answers the lead's fields.
+      reopen_lead: {
+        Args: { p_lead_id: string; p_firm_id?: string | null }
+        Returns: Json
+      }
+      // A call, a note or a task on a lead: {activity, follow_up}. A call on a New lead makes it Working.
+      log_lead_activity: {
+        Args: {
+          p_kind: string
+          p_lead_id: string
+          p_at?: string | null
+          p_outcome?: string | null
+          p_body?: string | null
+          p_title?: string | null
+          p_due_on?: string | null
+          p_for?: string | null
+          p_follow_up_title?: string | null
+          p_follow_up_due_on?: string | null
+          p_follow_up_for?: string | null
+          p_firm_id?: string | null
+        }
+        Returns: Json
+      }
+      // ---- CRM-L2.2: converting a lead (20261122250000_convert_lead.sql) ----
+      // The accounts that may be the same business as the lead, by the duplicate match, only those the caller may see: {matches: [{id, name, city, state, reasons}]}.
+      lead_convert_context: {
+        Args: { p_firm_id: string; p_lead_id: string }
+        Returns: Json
+      }
+      // One step, all or none: the account (made, or p_account_id used), the contact, the opportunity; {account: {..., created}, contact | null, opportunity | null}.
+      convert_lead: {
+        Args: {
+          p_lead_id: string
+          p_account_id?: string | null
+          p_make_contact?: boolean | null
+          p_first_name?: string | null
+          p_last_name?: string | null
+          p_contact_email?: string | null
+          p_contact_phone?: string | null
+          p_make_opportunity?: boolean | null
+          p_opportunity_name?: string | null
+          p_target_start?: string | null
+          p_firm_id?: string | null
+        }
+        Returns: Json
+      }
+      // ---- M-2.4: follow up and withdraw (20261122190000_follow_up_and_withdraw.sql) ----
+      // A follow-up queued on the PEO's thread: {quote_request_id, message_id, version}; its fresh link is then joined by attach_peo_link.
+      follow_up_peo: {
+        Args: { p_quote_request_id: number; p_to: string[]; p_subject: string; p_note: string }
+        Returns: Json
+      }
+      // Closes the quote request with its reason, revokes its link and queues the withdrawal: {quote_request_id, message_id}.
+      withdraw_from_peo: {
+        Args: { p_quote_request_id: number; p_to: string[]; p_subject: string; p_note: string; p_reason: string }
+        Returns: Json
+      }
+      // set_submission_status to Won, Lost or Archived, and one withdrawal queued on each PEO still open: {message_ids}.
+      close_submission_and_withdraw: {
+        Args: { p_session_id: string; p_status: string; p_note: string | null; p_won_quote_request_id: number | null; p_subject: string; p_body: string }
+        Returns: Json
+      }
+      // What the composer reads: {mailbox: {connected, address}, contacts: [{name, role, email}], reply_address}.
+      peo_send_context: {
+        Args: { p_session_id: string; p_peo: string }
+        Returns: Json
+      }
+      peo_registered_elsewhere: {
+        Args: { p_session_id: string }
+        Returns: Json
+      }
+      peo_registration_statement: {
+        Args: { p_firm_id?: string }
+        Returns: Json
+      }
+      issue_bundle_link: {
+        Args: { p_quote_request_id: number; p_version: number; p_folder: string; p_files: Json; p_open_items?: Json }
+        Returns: Json
+      }
       firm_public_name: {
         Args: { p_address: string }
         Returns: string | null
+      }
+      // A visitor on a firm's public link asks to be contacted (20261122230000, CRM-L1.2b).
+      request_contact: {
+        Args: { p_address: string; p_name: string; p_email?: string; p_phone?: string; p_business?: string; p_message?: string }
+        Returns: string
+      }
+      // Whether the link at a firm address takes intakes now (20261123110000).
+      firm_takes_intakes: {
+        Args: { p_address: string }
+        Returns: boolean
+      }
+      // A broker starts an intake for a client, enters answers, invites the client and reminds them (20261123120000, slice 5.3: P-2.2, P-2.4).
+      start_broker_intake: {
+        Args: { p_opportunity_id: string; p_firm_id?: string }
+        Returns: Json
+      }
+      // Ways into New quote (20261209090000, #242): what an account's certified answers could start an intake from, and an intake started from them.
+      account_certified_answers: { Args: { p_account_id: string; p_firm_id?: string }; Returns: Json }
+      start_broker_intake_from_certified: { Args: { p_opportunity_id: string; p_firm_id?: string }; Returns: Json }
+      broker_may_enter_intake: {
+        Args: { p_intake_id: string }
+        Returns: boolean
+      }
+      intake_invite_status: {
+        Args: { p_intake_id: string }
+        Returns: Json
+      }
+      // The employer opens the link the firm sent: what the page shows before sign-in, and taking the intake over (20261123120000).
+      peek_intake_invite: {
+        Args: { p_token_hash: string; p_firm_address: string }
+        Returns: { firm_name: string; contact_name: string | null; expires_at: string; invited_by_name: string | null }[]
+      }
+      accept_intake_invite: {
+        Args: { p_token_hash: string; p_firm_address: string }
+        Returns: Json
       }
       // Signing up a firm and its approval (20261116170000).
       sign_up_firm: {
@@ -1446,6 +2126,28 @@ export type Database = {
         Args: { p_session_id: string }
         Returns: Json | null
       }
+      // M-1.1 (20261122100000): the employer authorizes or withdraws a PEO on their own intake; each PEO's state for the employer or the intake's firm.
+      set_peo_authorization: {
+        Args: { p_session_id: string; p_peo: string; p_authorized: boolean; p_version: string; p_text: string }
+        Returns: Json
+      }
+      peo_authorization_states: {
+        Args: { p_session_id: string }
+        Returns: { peo: string; state: string; signed_at: string | null; wording_version: string | null }[]
+      }
+      peo_authorization_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      // CRM-P2.5 (20261123200000): the employer ends a firm's access to their own intake; the firm that sees each of the caller's own intakes.
+      employer_end_firm_access: {
+        Args: { p_session_id: string }
+        Returns: Json
+      }
+      my_intake_firms: {
+        Args: Record<PropertyKey, never>
+        Returns: { session_id: string; firm_name: string; company: string | null; invited_by_name: string | null; invited_at: string | null }[]
+      }
       prospect_submission_status: {
         Args: { p_session_id: string }
         Returns: string | null
@@ -1481,7 +2183,7 @@ export type Database = {
         Args: { p_firm_id: string; p_table: string; p_key: string; p_limit?: number; p_after_at?: string | null; p_after_key?: string | null }
         Returns: {
           at: string
-          // 'quote_send' or 'quote_recorded' on a stage change a send or a quote made (ADR 0026); null otherwise.
+          // 'quote_send' or 'quote_recorded' on a stage change a send or a quote made (ADR 0026), 'quote_taken' on a win (D-473); null otherwise.
           cause: string | null
           // The PEO of the quote request that caused it.
           cause_peo: string | null
@@ -1490,8 +2192,10 @@ export type Database = {
           field: string | null
           // The value before and after, as it was: a JSON string, number or boolean; null when there was no value.
           from_value: Json | null
-          // 'created' (no field, no values), 'changed' (one field) or 'stage_changed' (an opportunity's stage, field 'stage').
+          // 'created' (no field, no values), 'changed' (one field), 'stage_changed' (an opportunity's stage, field 'stage') or 'merged' (the record absorbed another, 20261121100000).
           kind: string
+          // The name of the merged-away record an entry came from (copied in by a merge, or the 'merged' entry itself); null for every other entry.
+          merged_from: string | null
           to_value: Json | null
           who: string
           // 'member', 'nevermore' or 'system'.
@@ -1544,6 +2248,10 @@ export type Database = {
           p_value?: Json | null
         }
         Returns: Database["public"]["Tables"]["advisor_field_reviews"]["Row"]
+      }
+      revoke_bundle_link: {
+        Args: { p_quote_request_id: number; p_reason?: string }
+        Returns: number
       }
       revoke_chamber_session: {
         Args: { p_reason: string; p_session_id: string }
@@ -1612,6 +2320,20 @@ export type Database = {
         Returns: undefined
       }
       // ---- end CRM-S3.1b with S3.4b ----
+      // ---- CRM-S1.2b (20261119230000_search_everywhere.sql) ----
+      search_records: {
+        Args: { p_firm_id: string; p_query?: string | null }
+        Returns: Json
+      }
+      note_recent_record: {
+        Args: { p_kind: string; p_id: string; p_firm_id?: string | null }
+        Returns: boolean
+      }
+      my_recent_records: {
+        Args: { p_firm_id?: string | null; p_limit?: number }
+        Returns: Json
+      }
+      // ---- end CRM-S1.2b ----
     }
     Enums: {
       app_role: "advisor" | "admin"

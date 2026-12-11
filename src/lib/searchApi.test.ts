@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/lib/refusal";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-const { searchRecords, noteRecentRecord, myRecentRecords, SearchError } = await import("./searchApi");
+const { searchRecords, noteRecentRecord, myRecentRecords } = await import("./searchApi");
 
 const account = { kind: "account", id: "a1", name: "Alpine Roofing", trade_name: null, web_domain: "alpine-roof.com", phone: "(503) 555-0142", city: "Portland", state: "OR", archived: false };
 const contact = { kind: "contact", id: "c1", name: "Casey Contactson", title: null, email: "casey@alpine-roof.com", phone: null, account_id: "a1", account_name: "Alpine Roofing", archived: false };
@@ -47,7 +48,7 @@ describe("searchRecords", () => {
 
   it("refuses an answer with more than five of a kind or a missing group (a failure, never half a result)", async () => {
     rpc.mockResolvedValue({ data: { query: "x", accounts: { rows: Array(6).fill(account), more: true }, contacts: empty, opportunities: empty, quotes: empty }, error: null });
-    await expect(searchRecords("f1", "alpine")).rejects.toBeInstanceOf(SearchError);
+    await expect(searchRecords("f1", "alpine")).rejects.toBeInstanceOf(Refusal);
     rpc.mockResolvedValue({ data: { query: "x", accounts: empty }, error: null });
     await expect(searchRecords("f1", "alpine")).rejects.toThrow("Couldn't search just now. Try again.");
   });
@@ -62,7 +63,7 @@ describe("refusals", () => {
   it("keeps an ended session as unauthenticated, so the page signs the person out instead of retrying", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "PGRST301", message: "JWT expired" } });
     const e = await searchRecords("f1", "alpine").catch((x) => x);
-    expect(e).toBeInstanceOf(SearchError);
+    expect(e).toBeInstanceOf(Refusal);
     expect(e.unauthenticated).toBe(true);
     expect(e.forbidden).toBe(false);
     expect(e.message).toBe("Your session has expired. Sign in again to continue.");
