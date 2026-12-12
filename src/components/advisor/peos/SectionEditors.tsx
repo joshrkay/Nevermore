@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { IndustryMatches } from "@/components/workspace/IndustryMatches";
 import { ArrowDown, ArrowUp, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { CENSUS_TEMPLATE_COLUMNS } from "@/data/census";
@@ -224,6 +225,24 @@ const IndustriesFields = ({ id, hint, problem, rows, onChange }: { id: string; h
   );
 };
 
+/** The codes typed, as the editor reads them (commas or spaces), with one more at the end unless it is there already. */
+const withCode = (typed: string, code: string) => {
+  const codes = typed.split(/[\s,]+/).filter(Boolean);
+  return (codes.includes(code) ? codes : [...codes, code]).join(", ");
+};
+
+/** Finds an official industry by its words and adds its six-digit NAICS code to the excluded codes (ADR 0032). A shorter code is still typed by hand. */
+const NaicsFinder = ({ id, onAdd }: { id: string; onAdd: (code: string) => void }) => {
+  const [search, setSearch] = useState("");
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block text-xs text-muted-foreground">Find an industry to exclude</label>
+      <input id={id} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by industry or code" className={inputClass} />
+      <IndustryMatches typed={search} onPick={(code) => { onAdd(code); setSearch(""); }} />
+    </div>
+  );
+};
+
 export const RulesEditor = ({ peoId, base, basis, today, onSaved, onCancel, onReload }: EditorProps) => {
   // Each rule is its own edit, so a reload keeps the rules typed and takes the others from the newer draft.
   const [typed, setTyped] = useState<Partial<Record<RuleKey, string>>>({});
@@ -263,6 +282,9 @@ export const RulesEditor = ({ peoId, base, basis, today, onSaved, onCancel, onRe
                   {(p) => <input {...p} inputMode={r.input === "number" ? "decimal" : undefined} value={values[r.key]} onChange={onChange} className={inputClass} />}
                 </Field>
               )}
+            {r.part === "excluded_naics" && (
+              <NaicsFinder id={`${id}-find`} onAdd={(code) => setTyped({ ...typed, [r.key]: withCode(values[r.key], code) })} />
+            )}
             <SourceFields
               id={srcId(peoId, r.part)}
               label={whereChecked(r.part)}

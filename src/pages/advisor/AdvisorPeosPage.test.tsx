@@ -375,6 +375,41 @@ describe("AdvisorPeosPage", () => {
       expect(saved.rules.excludedIndustries).toEqual(["Trucking, long haul", "Roofing"]);
     });
 
+    // ADR 0031. Catches: the two workers' comp and industry rules missing from the editor, saved under the wrong key, or a mod typed "1.20" kept as text.
+    it("takes a maximum experience mod and excluded NAICS codes, each with where it was checked", async () => {
+      api.savePeoDraft.mockResolvedValue(undefined);
+      renderPage("/advisor/peos?peo=5");
+      fireEvent.click(await screen.findByRole("button", { name: "Edit What it won't take on" }));
+      const mod = screen.getByLabelText("Maximum experience mod");
+      expect(mod).toHaveAttribute("inputMode", "decimal");
+      expect(mod).toHaveAccessibleDescription("The highest workers' comp experience mod the PEO takes, such as 1.20. Leave it empty if not checked yet.");
+      fireEvent.change(mod, { target: { value: "1.20" } });
+      fireEvent.change(screen.getByLabelText("Excluded NAICS codes"), { target: { value: "2381, 484121" } });
+      for (const part of ["maximum experience mod", "excluded NAICS codes"]) {
+        const where = within(screen.getByRole("group", { name: new RegExp(`^Where the ${part} (was|were) checked$`) }));
+        fireEvent.click(where.getByLabelText("A document"));
+        fireEvent.change(where.getByLabelText("Document title"), { target: { value: "Channel partner agreement" } });
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+      await waitFor(() => expect(api.savePeoDraft).toHaveBeenCalled());
+      const [, saved] = api.savePeoDraft.mock.calls[0] as [number, EditableProfile];
+      expect(saved.rules.maxExperienceMod).toBe(1.2);
+      expect(saved.rules.excludedNaics).toEqual(["2381", "484121"]);
+      expect(saved.sources.max_experience_mod).toEqual({ kind: "document", name: "Channel partner agreement", checkedOn: "2026-11-11" });
+      expect(saved.sources.excluded_naics).toEqual({ kind: "document", name: "Channel partner agreement", checkedOn: "2026-11-11" });
+    });
+
+    // ADR 0032. Catches: an admin left to look NAICS codes up elsewhere, or a picked code that replaces the ones already listed.
+    it("finds an industry to exclude by its words and adds its NAICS code to the list", async () => {
+      renderPage("/advisor/peos?peo=5");
+      fireEvent.click(await screen.findByRole("button", { name: "Edit What it won't take on" }));
+      fireEvent.change(screen.getByLabelText("Excluded NAICS codes"), { target: { value: "11" } });
+      fireEvent.change(screen.getByRole("searchbox", { name: "Find an industry to exclude" }), { target: { value: "roofing" } });
+      fireEvent.click(within(screen.getByRole("list", { name: "Matching industries" })).getByRole("button", { name: "238160 Roofing Contractors" }));
+      expect(screen.getByLabelText("Excluded NAICS codes")).toHaveValue("11, 238160");
+      expect(screen.getByRole("searchbox", { name: "Find an industry to exclude" })).toHaveValue("");
+    });
+
     it("maps each excluded industry, in the PEO's own words, to the class codes it covers, and calls the enrolment rule minimum participation", async () => {
       api.savePeoDraft.mockResolvedValue(undefined);
       renderPage("/advisor/peos?peo=5");

@@ -126,7 +126,7 @@ describe("what Lenore is asked, and what she hears", () => {
 describe("askedPeos: whose extra questions the intake asks", () => {
   const peo = (id: number, name: string, questions: ExtraQuestion[], listed = true) => ({ id, name, listed, lastVerified: null, profile: {
     version: 1, neededToQuote: [], neededBeforeSigning: [], censusLayout: null, documents: [], extraQuestions: questions, sources: {}, publishedAt: null,
-    rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+    rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
   } });
   const catalog = [peo(3, "Justworks", [union]), peo(4, "Oasis", [union], false), peo(5, "TriNet", [drives, union])];
 

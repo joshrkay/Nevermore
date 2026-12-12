@@ -27,7 +27,7 @@ const { default: BundleDownload } = await import("./BundleDownload");
 const profile: RequirementProfile = {
   version: 2, neededToQuote: [], neededBeforeSigning: [], censusLayout: null, extraQuestions: [], sources: {}, publishedAt: null,
   documents: [{ category: "payroll_report", description: "Last quarter's payroll register" }, { category: "workers_comp_loss_runs", description: "Three years of loss runs" }],
-  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
 };
 const peo: PeoRecord = { id: 7, name: "Sample PEO", listed: true, lastVerified: "2026-11-01", profile };
 const doc = (over: Partial<ReviewedDocument> = {}): ReviewedDocument => ({

@@ -11,7 +11,7 @@ const profile = (over: Partial<RequirementProfile> = {}): RequirementProfile => 
   neededBeforeSigning: [],
   censusLayout: null,
   documents: [],
-  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
   extraQuestions: [],
   sources: {},
   publishedAt: "2026-11-01T00:00:00Z",

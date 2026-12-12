@@ -18,7 +18,7 @@ const { AccountDetailsPanel } = await import("./AccountDetails");
 
 const account: Details = {
   id: "a1", version: 3, name: "Harborview Dental Group", tradeName: null, website: "harborviewdental.example", webDomain: "harborviewdental.example",
-  phone: null, street: "410 SW Alder St", city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", employees: 45,
+  phone: null, street: "410 SW Alder St", city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", naicsCode: "621210", employees: 45,
   statesOfOperation: ["OR", "WA"], currentProvider: "Payroll vendor", source: "employer_intake", archivedAt: null,
   createdAt: "2026-10-28T10:00:00+00:00", updatedAt: "2026-11-01T10:00:00+00:00",
   status: "prospect", owner: null, sourcePartner: null, possibleDuplicateOf: null,
@@ -60,10 +60,21 @@ describe("the account's details: what the intake says", () => {
     await waitFor(() => expect(client.updateAccount).toHaveBeenCalledTimes(1));
     expect(client.updateAccount).toHaveBeenCalledWith("f1", "a1", {
       name: "Harborview Dental Group", tradeName: "", website: "harborviewdental.example", phone: "", street: "410 SW Alder St", city: "Portland", state: "OR",
-      postalCode: "97204", industry: "Dental practice", employees: 23, statesOfOperation: ["OR", "WA"], currentProvider: "Payroll vendor",
+      postalCode: "97204", industry: "Dental practice", naicsCode: "621210", employees: 23, statesOfOperation: ["OR", "WA"], currentProvider: "Payroll vendor",
     }, 3);
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ employees: 23 }));
     await waitFor(() => expect(screen.queryByText("The intake says 23")).toBeNull());
+  });
+
+  // ADR 0032. Catches: the intake's industry words taken onto the account beside a NAICS code picked for the words they replace.
+  it("Use it for the industry clears the account's industry code, which named the words it replaces", async () => {
+    const user = userEvent.setup();
+    client.getIntakeSays.mockResolvedValueOnce({ industry: "Orthodontics" }).mockResolvedValue({});
+    client.updateAccount.mockResolvedValue({ conflict: false, account: { ...account, industry: "Orthodontics", naicsCode: null, version: 4 } });
+    renderPanel();
+    await user.click(await within(row("Industry")).findByRole("button", { name: /^Use it/ }));
+    await waitFor(() => expect(client.updateAccount).toHaveBeenCalledTimes(1));
+    expect(client.updateAccount.mock.calls[0][2]).toMatchObject({ industry: "Orthodontics", naicsCode: "" });
   });
 
   // Catches: a field the intake disagrees on that the page never mentions (name, website, industry, provider), or a Use it that writes the intake's value to another field.

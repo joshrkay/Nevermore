@@ -94,6 +94,10 @@ function jumpTo(item: Pick<ReadinessItem, "field" | "section">) {
   target?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
 }
 
+/** The Review section a field is answered in: where "Go to" lands when its row isn't drawn (a field that doesn't apply yet). */
+const sectionOfField = (field: FieldKey): ReviewSection =>
+  (REVIEW_SECTIONS.find(({ key }) => REVIEW_FIELDS[key].includes(field))?.key ?? REVIEW_SECTIONS[0].key);
+
 /** Where the census is answered, for States of operation that the census decides. */
 const CENSUS_SPOT = { section: "workforce" as ReviewSection };
 
@@ -159,6 +163,7 @@ const ReviewTab = ({ data, provenance = {}, verified = NO_VERIFIED_FIELDS, onAct
   const needsReview = open
     .flatMap((item) => (item.field && STATUS_REASONS.has(item.reason) && !stillListed.has(item.field) ? [{ ...item, field: item.field }] : []))
     .sort((a, b) => priority(a.field) - priority(b.field));
+  const disagreements = open.filter((item) => item.reason === "Doesn't match");
   const checks = eligibilityChecks(data);
   const flaggedEmployees = data.census.filter(e => employeeFlag(e) !== null);
   const uploaded = documents.filter((d) => d.status !== "uploading");
@@ -257,6 +262,26 @@ const ReviewTab = ({ data, provenance = {}, verified = NO_VERIFIED_FIELDS, onAct
               </span>
             </p>
           ))}
+        </div>
+      )}
+
+      {/* Answers that disagree with each other (ADR 0033): both answers in words, and a way to the one to look at. Never a blocker. */}
+      {disagreements.length > 0 && (
+        <div role="region" aria-label="Answers that don't agree" className="bg-card border border-warning/40 rounded-xl p-4 text-sm space-y-2">
+          <p className="text-sm font-semibold text-warning">Answers that don't agree — {disagreements.length}</p>
+          <p className="text-xs text-muted-foreground">An underwriter will ask about these. Fix whichever answer is wrong; you can certify either way.</p>
+          <ul className="space-y-2">
+            {disagreements.map((item) => (
+              <li key={item.key}>
+                <span className="font-medium">{item.label}.</span> {item.detail}{" "}
+                {item.about && (
+                  <button type="button" onClick={() => jumpTo({ field: item.about!, section: sectionOfField(item.about!) })} className="text-xs font-medium text-primary underline underline-offset-2">
+                    Go to {(FIELD_LABELS[item.about] ?? item.label).toLowerCase()}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

@@ -328,7 +328,7 @@ describe("ChamberPage", () => {
     it("has Lenore ask the chosen PEO's extra questions, by text and voice, and keeps what she hears as their answers", () => {
       const drives = { key: "vehicles", text: "Do employees drive for work?", kind: "yes_no" as const };
       peoCatalog = [{ id: 5, name: "TriNet", listed: true, lastVerified: null, profile: { version: 1, neededToQuote: [], neededBeforeSigning: [], censusLayout: null, documents: [], extraQuestions: [drives], sources: {}, publishedAt: null,
-        rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null } } }];
+        rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null } } }];
       session.chosenPeo = "TriNet";
       renderPage();
       const question = { id: "5.vehicles", peo: "TriNet", text: "Do employees drive for work?", kind: "yes_no", answered: false };

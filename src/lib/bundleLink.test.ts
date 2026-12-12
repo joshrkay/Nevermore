@@ -19,7 +19,7 @@ const profile: RequirementProfile = {
   neededBeforeSigning: [],
   censusLayout: { peo: "Sample PEO", format: "csv", template: null, columns: [{ header: "Last Name", from: "last_name" }] },
   documents: [{ category: "payroll_report", description: "Last quarter's payroll register" }, { category: "workers_comp_loss_runs", description: "Three years of loss runs" }],
-  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
   extraQuestions: [],
   sources: {},
   publishedAt: "2026-11-01T00:00:00Z",

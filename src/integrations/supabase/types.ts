@@ -610,9 +610,13 @@ export type Database = {
           excluded_industries: string[] | null
           // { <industry, as excluded_industries words it>: [<class code>] } (20261115110000).
           excluded_industry_codes: Json
+          // NAICS codes of 2 to 6 digits the PEO won't take, each covering the codes that start with it (20261212090000, ADR 0031).
+          excluded_naics: string[] | null
           // [{ key, text, kind, choices? }]
           extra_questions: Json
           id: number
+          // The highest workers' comp experience mod the PEO takes (20261212090000, ADR 0031).
+          max_experience_mod: number | null
           min_enrolment_percent: number | null
           min_headcount: number | null
           needed_before_signing: string[]
@@ -1136,6 +1140,8 @@ export type Database = {
           p_current_provider: string | null
           p_firm_id?: string | null
           p_version?: number | null
+          // The industry's NAICS code (20261212100000, ADR 0032): not sent keeps the account's, '' clears it, six digits set it.
+          p_naics_code?: string | null
         }
         Returns: Json
       }

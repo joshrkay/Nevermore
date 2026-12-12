@@ -41,7 +41,7 @@ export const EMPTY_PROFILE: EditableProfile = {
   neededBeforeSigning: [],
   censusLayout: null,
   documents: [],
-  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
   extraQuestions: [],
   contacts: [],
   sources: {},
@@ -61,11 +61,14 @@ const STATE_SET = new Set(US_STATE_CODES);
 export const PROFILE_PATTERNS = {
   questionKey: "^[a-z][a-z0-9_]{0,39}$",
   classCode: "^[0-9]{4}$",
+  /** An excluded NAICS code (ADR 0031): a sector of 2 digits down to a full code of 6. */
+  naicsPrefix: "^[0-9]{2,6}$",
   link: "^https?://[^\\s]+$",
   email: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
 } as const;
 const QUESTION_KEY = new RegExp(PROFILE_PATTERNS.questionKey);
 const CLASS_CODE = new RegExp(PROFILE_PATTERNS.classCode);
+const NAICS_PREFIX = new RegExp(PROFILE_PATTERNS.naicsPrefix);
 const LINK = new RegExp(PROFILE_PATTERNS.link);
 const EMAIL = new RegExp(PROFILE_PATTERNS.email);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -148,6 +151,18 @@ const EDITOR_PARTS: Record<ProfilePart, EditorPart> = {
   min_enrolment_percent: {
     section: "rules", fields: ["rules.minEnrolmentPercent"], read: (p) => p.rules.minEnrolmentPercent,
     rule: { input: "number", hint: "The percent of employees eligible for the health plan who must enrol. Leave it empty if not checked yet.", show: (v: number) => `${v}%` },
+  },
+  max_experience_mod: {
+    section: "rules", fields: ["rules.maxExperienceMod"], read: (p) => p.rules.maxExperienceMod,
+    rule: { input: "number", hint: "The highest workers' comp experience mod the PEO takes, such as 1.20. Leave it empty if not checked yet.", show: (v: number) => v.toFixed(2) },
+  },
+  excluded_naics: {
+    section: "rules", fields: ["rules.excludedNaics"], read: (p) => p.rules.excludedNaics,
+    rule: {
+      input: "words",
+      hint: "NAICS codes, 2 to 6 digits each: 2381 excludes every code starting 2381. Leave it empty and give a source if it excludes none.",
+      show: (v: string[]) => joined(v) || "None",
+    },
   },
 };
 
@@ -272,6 +287,13 @@ export function profileProblems(p: EditableProfile, today: string): ProfileProbl
   }
   if (r.minEnrolmentPercent !== null && !(r.minEnrolmentPercent > 0 && r.minEnrolmentPercent <= 100)) {
     add("rules.minEnrolmentPercent", "A minimum participation is a percentage above 0 and up to 100");
+  }
+  // Two decimal places, as the database keeps it (numeric(4,2)): a mod is quoted as 1.20, never 1.205.
+  if (r.maxExperienceMod !== null && !(r.maxExperienceMod > 0 && r.maxExperienceMod <= caps.experienceMod && Math.abs(Math.round(r.maxExperienceMod * 100) - r.maxExperienceMod * 100) < 1e-9)) {
+    add("rules.maxExperienceMod", `A maximum experience mod is a number above 0 and up to ${caps.experienceMod}, to two decimal places, such as 1.20`);
+  }
+  if (r.excludedNaics !== null && (r.excludedNaics.length > caps.listItems || r.excludedNaics.some((c) => !NAICS_PREFIX.test(c)) || new Set(r.excludedNaics).size !== r.excludedNaics.length)) {
+    add("rules.excludedNaics", `Up to ${caps.listItems} excluded NAICS codes, each 2 to 6 digits and each once`);
   }
 
   // The extra questions.

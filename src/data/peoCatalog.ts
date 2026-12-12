@@ -126,6 +126,27 @@ export function peoFit(data: ChamberData, peo: PeoRecord, today: string): PeoFit
         // Minimum participation: the intake doesn't yet hold how many employees are eligible for the health plan or
         // how many will enrol, and nothing else (coverage tiers, waivers, headcount) stands in for them.
         return check("unknown", `${name} needs ${value}% of employees eligible for the health plan to enrol; the intake doesn't hold how many are eligible or how many will enrol yet.`);
+      case "max_experience_mod": {
+        // The employer's current mod only (wc_experience_mod): a loss history year's mod is history, never stands in for it.
+        const max = value as number;
+        const fact = `${name} takes groups with a workers' comp experience mod of ${max.toFixed(2)} or lower`;
+        const mod = data.wc_experience_mod;
+        if (mod === null || mod === undefined) return check("unknown", `${fact}; this employer's mod isn't given yet.`);
+        return check(mod <= max ? "meets" : "does_not_meet", `${fact}; this employer's is ${mod.toFixed(2)}.`);
+      }
+      case "excluded_naics": {
+        // A code the PEO excludes covers every code that starts with it (2381 covers 238160). Only the employer's NAICS code is compared, never the
+        // free-text industry.
+        const excluded = value as string[];
+        if (excluded.length === 0) return check("meets", `${name} excludes no NAICS codes.`);
+        const fact = `${name} won't take NAICS ${list(excluded)}`;
+        const naics = data.naics_code?.trim();
+        if (!naics) return check("unknown", `${fact}; this employer's NAICS code isn't given yet.`);
+        const hit = excluded.find((code) => naics.startsWith(code));
+        return hit
+          ? check("does_not_meet", `${name} won't take NAICS ${hit}; this employer's NAICS code is ${naics}.`)
+          : check("meets", `${fact}; this employer's NAICS code is ${naics}.`);
+      }
     }
   });
 }

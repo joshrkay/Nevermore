@@ -23,6 +23,8 @@ export const accountFieldsSchemaFor = (keptPhone?: string | null) => z.object({
   state: stateRule(),
   postal_code: text,
   industry: text,
+  // The industry's NAICS code, set only by picking an official industry (ADR 0032): six digits, or empty for none.
+  naics_code: text.regex(/^(\d{6})?$/).default(""),
   employees: wholeNumberRule(),
   states_of_operation: statesOfOperationRule(),
   current_provider: text,

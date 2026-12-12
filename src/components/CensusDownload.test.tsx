@@ -25,7 +25,7 @@ const COLUMNS: PeoCensusLayout["columns"] = [
 ];
 const peo = (name: string, layout: PeoCensusLayout | null, id = 5): PeoRecord => ({ id, name, listed: true, lastVerified: null, profile: {
   version: 2, neededToQuote: [], neededBeforeSigning: [], censusLayout: layout, documents: [], extraQuestions: [], sources: {}, publishedAt: null,
-  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
 } });
 const csvLayout: PeoCensusLayout = { peo: "TriNet", format: "csv", template: null, columns: COLUMNS };
 const catalog = [peo("TriNet", csvLayout), peo("Insperity", null, 2)];

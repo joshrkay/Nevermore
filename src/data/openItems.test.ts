@@ -22,7 +22,8 @@ const asQueue = (data: ChamberData, items: OpenItem[]) => {
   const missing = items.filter((i) => required.has(i.key));
   // Nor does the queue count a column the census lacks (K-2.1): like the census itself, it is something to upload.
   // Nor a state with no unemployment tax rate (K-4.2), which the prospect adds on the Payroll tab or from a notice.
-  const uploads = new Set(["Document needed", "Missing from the census", "Rate needed"]);
+  // Nor answers that disagree with each other (ADR 0033): the prospect settles them on Review; the queue counts fields.
+  const uploads = new Set(["Document needed", "Missing from the census", "Rate needed", "Doesn't match"]);
   return { missing: missing.map((i) => i.label), open_fields: items.filter((i) => !required.has(i.key) && !uploads.has(i.reason)).length };
 };
 
@@ -118,6 +119,20 @@ describe("openItems", () => {
 
     it("never holds an intake back from certifying", () => {
       expect(missingRequired(withCensus([person()]))).toEqual([]);
+    });
+  });
+
+  // ADR 0033: answers that disagree with each other, after the census and the rates, each with both answers in words.
+  describe("answers that disagree", () => {
+    it("lists each cross-check as an open item that says both answers, and points at the answer to look at", () => {
+      const items = openItems({ ...EMPTY_CHAMBER_DATA, company_name: "Acme", pay_frequency: "weekly", states: ["OR"], hq_state: "CA", employee_count: 40, exempt_count: 10, nonexempt_count: 20 }, {})
+        .filter((i) => i.reason === "Doesn't match");
+      expect(items.map((i) => [i.key, i.about, describeOpenItem(i)])).toEqual([
+        ["cross.exempt", "exempt_count", "Exempt and non-exempt counts — doesn't match: Exempt (10) and non-exempt (20) employees add up to 30, but you said 40 employees."],
+        ["cross.hq_state", "hq_state", "Headquarters state — doesn't match: Your headquarters is in CA, which isn't among your states of operation (OR)."],
+      ]);
+      // An item about a field, never one of the field's own: Review's lists by field don't show it twice.
+      expect(items.every((i) => i.field === undefined)).toBe(true);
     });
   });
 

@@ -103,7 +103,7 @@ describe("censusExport with dependents", () => {
 describe("censusLayoutFor: the census layout in the PEO's profile in use, or ours", () => {
   const peo = (name: string, layout: PeoCensusLayout | null, listed = true, id = 5): PeoRecord => ({ id, name, listed, lastVerified: null, profile: {
     version: 3, neededToQuote: [], neededBeforeSigning: [], censusLayout: layout, documents: [], extraQuestions: [], sources: {}, publishedAt: null,
-    rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+    rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
   } });
   const catalog = [peo("Sample PEO", SAMPLE_LAYOUT), peo("No Layout PEO", null, true, 6), peo("Delisted PEO", SAMPLE_LAYOUT, false, 7)];
 

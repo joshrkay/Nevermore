@@ -1248,3 +1248,32 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 3. Red once on the outsider step: `quote_comparison_notes` is closed to the API (403), not filtered to nothing. The step now holds that, and that the outsider's call to `opportunity_quote_comparison` is refused while the agent's same call answers with the note.
 4. Mutation: the comparison's percent-of-payroll wording changed in the app, the spec red; put back.
 5. `npx playwright test`: 39 passed.
+
+## Two more eligibility rules (ADR 0031): peo_appetite_rules.sql, 20261212090000_peo_appetite_rules.sql
+
+1. `peoCatalog.test.ts`: the fixed order of checks (seven now) and nine cases for the two rules, before any code. Nine red; green after `RULE_PARTS_IN_ORDER`, `EligibilityRules`, `RULE_KEYS`, `PART_NAMES`, the parser and two cases in `peoFit`. Typecheck then named fourteen test files whose hand-built rules lacked the two keys.
+2. `peoEditor.test.ts` (shape, `showRule`, a round trip through `profilePayload` and `parseProfileVersion`) and `AdvisorPeosPage.test.tsx` (the editor takes both, each sourced). The page needed no change: it renders from the table of rules.
+3. `supabase/tests/peo_appetite_rules.sql`, 7 cases with the migration: green on first run (it could not run before the migration). `schemaSync.test.ts` red on the cap and the NAICS pattern until it read the new migration.
+4. Mutation run. Browser: the mod's boundary, prefix matching, the NAICS "not given" case, duplicate codes and three decimal places, each red. One survived: dropping the guard for an intake with no mod field at all. Added a case for an intake saved before the field (it threw on `toFixed`); now red.
+5. The unit run: `manuscript.test.ts`, `QuoteRequestsPanel.test.tsx` and `PEOMatchTab.test.tsx` listed five checks; they list seven.
+6. SQL: `data_isolation.sql` red until the new migration was in its list. A mutation dropping the NAICS shape check from the migration: red ("a one-digit NAICS code was allowed").
+7. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (401 files, 7,868 tests), `npm run build`, `supabase/tests/run.sh` (all 152 files), `npx playwright test` (40 passed).
+
+## The industry from the NAICS list (ADR 0032): account_industry_code.sql, 20261212100000_account_industry_code.sql
+
+1. `CompanyTab.test.tsx`, two cases before code: a pick from the Industry box fills the industry and its code (red); words saved as typed keep the code (green already: the box saved words). Green after `IndustryMatches` under the intake's Industry box.
+2. `supabase/tests/account_industry_code.sql`, 4 groups with the migration (shape, update_account's keep / clear / set / refuse, start_broker_intake carrying the code, certification filling an empty code and keeping a picked one): green on first run.
+3. `AccountPage.test.tsx`, three cases (the code shown, a pick saved with its code, typing over clears it): red; green after `IndustryField`, once the field passed the label's id to its input rather than its wrapper. Typecheck named nine test files whose accounts lacked `naicsCode`; three save tests compared the whole edit and gained `naicsCode: ""`.
+4. `AdvisorPeosPage.test.tsx`: "Find an industry to exclude" adds a picked code to the list; red, then green.
+5. The unit run found "Use it" for the intake's industry keeping a code picked for the words it replaced: a case for it, red, then the industry's Use it clears the code.
+6. Mutations, each red: Use it keeping the code; typing over keeping the code; update_account clearing a code it wasn't sent; certification overwriting a picked code.
+7. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (401 files, 7,875 tests), `npm run build`, `supabase/tests/run.sh` (all 153 files), `npx playwright test` (40 passed).
+
+## Cross-checks (ADR 0033): crossChecks.ts
+
+1. `crossChecks.test.ts`, 11 cases before the module (red on the missing module), then green on first run.
+2. `openItems.test.ts`: the checks as open items, worded for the packet, with no `field`; red, then green. The queue's own copy of the list leaves "Doesn't match" out, as it does census columns and rates.
+3. `ReviewTab.test.tsx`: "Answers that don't agree" with both answers and Go to the answer's row, focused; red on the missing region, then on the test's own guess at the button's name (it is the field's own label), then green.
+4. The demo intake shows one (28 stated, a sample census of 5): left as it is, a fair catch.
+5. Mutations, each red: the census tolerance, COBRA counted as employees, the oldest loss year read as the newest, the mod's tolerance, checking states before any are given, the FEIN count, the current carrier.
+6. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `npm test` (402 files, 7,889 tests), `npm run build`, `npx playwright test` (40 passed). No migration, so no SQL change.

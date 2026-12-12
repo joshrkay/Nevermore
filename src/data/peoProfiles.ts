@@ -19,7 +19,9 @@ export type ExtraQuestionKind = (typeof EXTRA_QUESTION_KINDS)[number];
 export const PROFILE_SOURCE_KINDS = ["document", "person"] as const;
 export type ProfileSourceKind = (typeof PROFILE_SOURCE_KINDS)[number];
 /** The eligibility rules, as parts of a profile, in the order their checks always come in. */
-export const RULE_PARTS_IN_ORDER = ["min_headcount", "states_served", "excluded_industries", "excluded_class_codes", "min_enrolment_percent"] as const;
+export const RULE_PARTS_IN_ORDER = [
+  "min_headcount", "states_served", "excluded_industries", "excluded_class_codes", "min_enrolment_percent", "max_experience_mod", "excluded_naics",
+] as const;
 export type RulePart = (typeof RULE_PARTS_IN_ORDER)[number];
 /** The parts of a profile that each carry their own source and date: the sections, then each eligibility rule. */
 export const PROFILE_PARTS = ["answers", "census_layout", "documents", "extra_questions", "contacts", ...RULE_PARTS_IN_ORDER] as const;
@@ -51,6 +53,8 @@ export const PROFILE_CAPS = {
   contacts: 20,
   /** Class codes one excluded industry maps to. */
   industryCodes: 100,
+  /** The largest maximum experience mod a rule can hold: the intake's own ceiling for a mod (intakeSchema's LIMITS.experienceMod). */
+  experienceMod: 10,
 } as const;
 
 /** A PEO's census layout: its columns in order, the file it takes, and its own template file when it has one. */
@@ -83,6 +87,10 @@ export interface EligibilityRules {
   excludedClassCodes: string[] | null;
   /** Minimum participation: the share of employees eligible for the health plan who must enrol, as a percentage. */
   minEnrolmentPercent: number | null;
+  /** The highest workers' comp experience mod the PEO takes, such as 1.2 (ADR 0031). */
+  maxExperienceMod: number | null;
+  /** NAICS codes the PEO won't take, each 2 to 6 digits: an employer whose code starts with one is excluded (ADR 0031). */
+  excludedNaics: string[] | null;
 }
 
 /** Each eligibility rule's key in EligibilityRules, by its part: the one table both the editor and the checks read. */
@@ -92,6 +100,8 @@ export const RULE_KEYS = {
   excluded_industries: "excludedIndustries",
   excluded_class_codes: "excludedClassCodes",
   min_enrolment_percent: "minEnrolmentPercent",
+  max_experience_mod: "maxExperienceMod",
+  excluded_naics: "excludedNaics",
 } as const satisfies Record<RulePart, keyof EligibilityRules>;
 
 /** How people name a part of a profile: its name in a sentence, and whether it reads as one thing or many. */
@@ -114,6 +124,8 @@ export const PART_NAMES: Record<ProfilePart, PartName> = {
   excluded_industries: { label: "excluded industries", verb: "were" },
   excluded_class_codes: { label: "excluded class codes", verb: "were" },
   min_enrolment_percent: { label: "minimum participation", verb: "was" },
+  max_experience_mod: { label: "maximum experience mod", verb: "was" },
+  excluded_naics: { label: "excluded NAICS codes", verb: "were" },
 };
 
 /** The parts of a profile by the names the PEOs page gives them. */
@@ -174,6 +186,8 @@ function parseProfile(peo: string, p: Row): RequirementProfile {
       : {}),
     excludedClassCodes: list(p.excluded_class_codes),
     minEnrolmentPercent: num(p.min_enrolment_percent),
+    maxExperienceMod: num(p.max_experience_mod),
+    excludedNaics: list(p.excluded_naics),
   };
   const sources: Partial<Record<ProfilePart, ProfileSource>> = {};
   if (isRow(p.sources)) {

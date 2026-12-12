@@ -436,3 +436,29 @@ describe("ReviewTab: tables of rows", () => {
     expect(screen.queryByRole("table", { name: "Owners and officers" })).not.toBeInTheDocument();
   });
 });
+
+// ADR 0033. Catches: answers that disagree reaching the packet and the PEO unnoticed, a disagreement that blocks certifying, or one with no way to the answer.
+describe("ReviewTab: answers that don't agree", () => {
+  const data = { ...EMPTY_CHAMBER_DATA, company_name: "Acme", pay_frequency: "weekly", states: ["OR"], hq_state: "CA", employee_count: 40, exempt_count: 10, nonexempt_count: 20 };
+
+  it("lists each disagreement with both answers, and takes the prospect to the answer to look at", () => {
+    const onProceed = vi.fn();
+    render(<ReviewTab data={data} onProceed={onProceed} onAction={() => {}} />);
+    const region = screen.getByRole("region", { name: "Answers that don't agree" });
+    expect(within(region).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect.stringContaining("Exempt (10) and non-exempt (20) employees add up to 30, but you said 40 employees."),
+      expect.stringContaining("Your headquarters is in CA, which isn't among your states of operation (OR)."),
+    ]);
+    const go = within(region).getByRole("button", { name: `Go to ${FIELD_LABELS.hq_state.toLowerCase()}` });
+    // The headquarters state's own row, where it is answered: the button goes there and puts the keyboard on its Add or Edit.
+    const answer = document.getElementById("review-field-hq_state")!.querySelector("button")!;
+    fireEvent.click(go);
+    expect(answer).toHaveFocus();
+    expect(onProceed).not.toHaveBeenCalled();
+  });
+
+  it("says nothing when the answers agree", () => {
+    render(<ReviewTab data={{ ...data, hq_state: "OR", exempt_count: 20 }} onProceed={() => {}} onAction={() => {}} />);
+    expect(screen.queryByRole("region", { name: "Answers that don't agree" })).toBeNull();
+  });
+});

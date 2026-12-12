@@ -102,6 +102,7 @@ const FIELD_WORDS: Record<string, string> = {
   state: "state",
   postal_code: "postal code",
   industry: "industry",
+  naics_code: "industry code",
   employees: "employees",
   states_of_operation: "states of operation",
   current_provider: "current provider",
@@ -140,7 +141,7 @@ export function activityWords(row: ChangeRow): string {
 /** What the form holds while it is open: every editable field as text, under the database's column names, so the conflict's comparison lines up with it. */
 export type AccountForm = {
   name: string; trade_name: string; website: string; phone: string; street: string; city: string; state: string; postal_code: string;
-  industry: string; employees: string; states_of_operation: string; current_provider: string;
+  industry: string; naics_code: string; employees: string; states_of_operation: string; current_provider: string;
 };
 
 export const formOf = (a: AccountEditable): AccountForm => ({
@@ -153,6 +154,7 @@ export const formOf = (a: AccountEditable): AccountForm => ({
   state: a.state ?? "",
   postal_code: a.postalCode ?? "",
   industry: a.industry ?? "",
+  naics_code: a.naicsCode ?? "",
   employees: a.employees === null ? "" : String(a.employees),
   states_of_operation: a.statesOfOperation.join(", "),
   current_provider: a.currentProvider ?? "",
@@ -171,6 +173,7 @@ export const editOf = (f: AccountForm): AccountEdit => ({
   state: f.state,
   postalCode: f.postal_code,
   industry: f.industry,
+  naicsCode: f.naics_code,
   employees: f.employees.trim() === "" ? null : Number(f.employees),
   statesOfOperation: statesOf(f.states_of_operation),
   currentProvider: f.current_provider,

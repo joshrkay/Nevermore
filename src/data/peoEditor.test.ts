@@ -14,7 +14,7 @@ const FULL: EditableProfile = {
     { header: "Last Name", from: "last_name" }, { header: "First Name", from: "first_name" }, { header: "SSN", from: null },
   ] },
   documents: [{ category: "workers_comp_loss_runs", description: "Three years of loss runs" }],
-  rules: { minHeadcount: 5, statesServed: ["CA", "NY"], excludedIndustries: ["Trucking"], excludedClassCodes: ["7219"], minEnrolmentPercent: 75 },
+  rules: { minHeadcount: 5, statesServed: ["CA", "NY"], excludedIndustries: ["Trucking"], excludedClassCodes: ["7219"], minEnrolmentPercent: 75, maxExperienceMod: null, excludedNaics: null },
   extraQuestions: [
     { key: "uses_drivers", text: "Do any employees drive for work?", kind: "yes_no" },
     { key: "union", text: "Which union?", kind: "choice", choices: ["None", "Teamsters"] },
@@ -86,6 +86,24 @@ describe("profileProblems: the database's rules, next to each field", () => {
     expect(problems(rules({ minEnrolmentPercent: 0 }))).toEqual([{ path: "rules.minEnrolmentPercent", message: "A minimum participation is a percentage above 0 and up to 100" }]);
     expect(problems(rules({ minEnrolmentPercent: 101 }))[0].path).toBe("rules.minEnrolmentPercent");
     expect(problems(rules({ minEnrolmentPercent: 100, minHeadcount: 100000 }))).toEqual([]);
+  });
+
+  it("refuses a maximum experience mod and excluded NAICS codes the database refuses (ADR 0031)", () => {
+    const rules = (over: object) => ({ rules: { ...EMPTY_PROFILE.rules, ...over } });
+    const MOD = "A maximum experience mod is a number above 0 and up to 10, to two decimal places, such as 1.20";
+    expect(problems(rules({ maxExperienceMod: 0 }))).toEqual([{ path: "rules.maxExperienceMod", message: MOD }]);
+    expect(problems(rules({ maxExperienceMod: 10.01 }))[0].path).toBe("rules.maxExperienceMod");
+    expect(problems(rules({ maxExperienceMod: 1.205 }))[0].path).toBe("rules.maxExperienceMod");
+    expect(problems(rules({ maxExperienceMod: 1.2 }))).toEqual([]);
+    expect(problems(rules({ maxExperienceMod: 10 }))).toEqual([]);
+    const NAICS = "Up to 100 excluded NAICS codes, each 2 to 6 digits and each once";
+    expect(problems(rules({ excludedNaics: ["2"] }))).toEqual([{ path: "rules.excludedNaics", message: NAICS }]);
+    expect(problems(rules({ excludedNaics: ["2381601"] }))[0].path).toBe("rules.excludedNaics");
+    expect(problems(rules({ excludedNaics: ["23A1"] }))[0].path).toBe("rules.excludedNaics");
+    expect(problems(rules({ excludedNaics: ["2381", "2381"] }))[0].path).toBe("rules.excludedNaics");
+    expect(problems(rules({ excludedNaics: Array.from({ length: 101 }, (_, i) => String(100000 + i)) }))[0].path).toBe("rules.excludedNaics");
+    expect(problems(rules({ excludedNaics: ["11", "2381", "484121"] }))).toEqual([]);
+    expect(problems(rules({ excludedNaics: [] }))).toEqual([]);
   });
 
   it("refuses extra questions the database refuses", () => {
@@ -166,6 +184,15 @@ describe("describeSource", () => {
 });
 
 describe("a profile version, to and from the database", () => {
+  it("sends the maximum experience mod and the excluded NAICS codes in their own columns, and reads them back (ADR 0031)", () => {
+    const p: EditableProfile = { ...EMPTY_PROFILE, rules: { ...EMPTY_PROFILE.rules, maxExperienceMod: 1.2, excludedNaics: ["2381", "11"] }, sources: { max_experience_mod: guide, excluded_naics: guide } };
+    const payload = profilePayload(p);
+    expect(payload).toMatchObject({ max_experience_mod: 1.2, excluded_naics: ["2381", "11"] });
+    const back = parseProfileVersion("TriNet", { id: 1, version: 2, status: "draft", ...payload, sources: payload.sources }, []);
+    expect(back.profile.rules).toMatchObject({ maxExperienceMod: 1.2, excludedNaics: ["2381", "11"] });
+    expect(Object.keys(back.profile.sources).sort()).toEqual(["excluded_naics", "max_experience_mod"]);
+  });
+
   it("sends the editor's profile as admin_save_peo_profile takes it, and reads the stored row back the same", () => {
     const payload = profilePayload(FULL);
     expect(payload).toMatchObject({
@@ -259,6 +286,10 @@ describe("the parts of a profile, from one table", () => {
   it("shows a rule checked with nothing excluded as None", () => {
     expect(showRule({ ...EMPTY_PROFILE, rules: { ...EMPTY_PROFILE.rules, excludedClassCodes: [], excludedIndustries: [] } }, "excludedClassCodes")).toBe("None");
     expect(showRule({ ...EMPTY_PROFILE, rules: { ...EMPTY_PROFILE.rules, excludedIndustries: [] } }, "excludedIndustries")).toBe("None");
+    expect(showRule({ ...EMPTY_PROFILE, rules: { ...EMPTY_PROFILE.rules, maxExperienceMod: 1.2 } }, "maxExperienceMod")).toBe("1.20");
+    expect(showRule({ ...EMPTY_PROFILE, rules: { ...EMPTY_PROFILE.rules, excludedNaics: ["2381", "484121"] } }, "excludedNaics")).toBe("2381, 484121");
+    expect(showRule({ ...EMPTY_PROFILE, rules: { ...EMPTY_PROFILE.rules, excludedNaics: [] } }, "excludedNaics")).toBe("None");
+    expect(showRule(EMPTY_PROFILE, "maxExperienceMod")).toBe("Not checked yet");
   });
 
   it("asks for the source of a rule checked with nothing excluded: it says something", () => {

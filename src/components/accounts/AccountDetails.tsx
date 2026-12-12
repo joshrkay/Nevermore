@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { IndustryField } from "./IndustryField";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -38,6 +39,7 @@ const conflictFields = (ownerName: (id: string) => string) => ({
   state: { label: "State" },
   postal_code: { label: "ZIP" },
   industry: { label: "Industry" },
+  naics_code: { label: "Industry code" },
   employees: { label: "Employees" },
   states_of_operation: { label: "States of operation", format: (v: unknown) => (Array.isArray(v) ? valueWords(v as string[]) : String(v)) },
   current_provider: { label: "Current provider" },
@@ -133,7 +135,8 @@ export function AccountDetailsPanel({ firmId, account, canChange, onSaved }: {
   const takeIntakeValue = async (change: Partial<AccountForm>) => {
     setUsing(true);
     try {
-      const answer = await updateAccount(firmId, account.id, editOf({ ...formOf(account), ...change }), account.version);
+      // The intake's industry is words: a code picked for the account's own words no longer names them (ADR 0032).
+      const answer = await updateAccount(firmId, account.id, editOf({ ...formOf(account), ...change, ...(change.industry !== undefined ? { naics_code: "" } : {}) }), account.version);
       if (!("account" in answer)) {
         toast.error("The account changed since this page was loaded. Reload the page and try again.");
         return;
@@ -181,7 +184,7 @@ export function AccountDetailsPanel({ firmId, account, canChange, onSaved }: {
             </Field>
           </div>
           <Field name="postal_code" label="ZIP">{(field) => <Input {...field} />}</Field>
-          <Field name="industry" label="Industry">{(field) => <Input {...field} />}</Field>
+          <Field name="industry" label="Industry" help="Pick an official industry to add its NAICS code, or keep your own words.">{(field) => <IndustryField field={field} />}</Field>
           <Field name="employees" label="Employees">{(field) => <Input {...field} inputMode="numeric" />}</Field>
           <Field name="states_of_operation" label="States of operation" help="Two-letter state codes, separated by commas, like OR, WA.">{(field) => <Input {...field} />}</Field>
           <Field name="current_provider" label="Current PEO or payroll provider">{(field) => <Input {...field} />}</Field>
@@ -193,7 +196,7 @@ export function AccountDetailsPanel({ firmId, account, canChange, onSaved }: {
           <Row label="Website"><Given value={account.website} />{suggest(says.website, "the website", { website: says.website })}</Row>
           <Row label="Phone"><Given value={account.phone} /></Row>
           <Row label="Address">{address.length > 0 ? address.map((line) => <span key={line} className="block">{line}</span>) : <Given value={null} />}{suggest(says.street, "the street", { street: says.street })}{suggest(says.state, "the state", { state: says.state })}</Row>
-          <Row label="Industry"><Given value={account.industry} />{suggest(says.industry, "the industry", { industry: says.industry })}</Row>
+          <Row label="Industry"><Given value={account.industry && account.naicsCode ? `${account.industry} · NAICS ${account.naicsCode}` : account.industry} />{suggest(says.industry, "the industry", { industry: says.industry })}</Row>
           <Row label="Employees"><Given value={account.employees === null ? null : account.employees.toLocaleString("en-US")} />{suggest(says.employees, "employees", { employees: String(says.employees) })}</Row>
           <Row label="States"><Given value={account.statesOfOperation.length > 0 ? account.statesOfOperation.join(", ") : null} />{suggest(says.statesOfOperation?.join(", "), "the states of operation", { states_of_operation: says.statesOfOperation?.join(", ") })}</Row>
           <Row label="Current provider"><Given value={account.currentProvider} />{suggest(says.currentProvider, "the current provider", { current_provider: says.currentProvider })}</Row>

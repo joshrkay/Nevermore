@@ -47,7 +47,7 @@ const doneTask = item({ type: "task", id: "task2", title: "Call the broker", due
 const tabOf = <R,>(rows: R[], count = rows.length) => ({ count, rows });
 const account = {
   id: "a1", version: 3, name: "Harborview Dental Group", tradeName: null, website: null, webDomain: null, phone: null, street: null, city: "Portland", state: "OR", postalCode: null,
-  industry: "Dental practice", employees: 45, statesOfOperation: ["OR"], currentProvider: null, source: "added_by_hand" as const, archivedAt: null as string | null,
+  industry: "Dental practice", naicsCode: null, employees: 45, statesOfOperation: ["OR"], currentProvider: null, source: "added_by_hand" as const, archivedAt: null as string | null,
   createdAt: "2026-10-28T10:00:00+00:00", updatedAt: "2026-11-01T10:00:00+00:00", status: "prospect" as const, owner: { id: "u1", name: "Dana Reyes" }, sourcePartner: null,
 };
 const contact1 = { id: "c1", firstName: "Elena", lastName: "Marsh", title: "Practice Manager", email: "elena@harborview.example", phone: null, mobile: null, isMain: true, doNotEmail: false };

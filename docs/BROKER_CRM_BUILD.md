@@ -1915,3 +1915,41 @@ What still stood between a broker and a quote, found by driving a lead to a quot
 | D-2471 | **The Converted banner offers Start a quote** where the lead became an opportunity and the person can act (not in a support session). It opens New quote at that opportunity over the lead, as "Convert and start a quote" does (D-2431). D-2443's toast stays, but a toast is gone in seconds, so after a one-click convert it was the lead's only way into New quote; the banner is the lasting one (#242's "a lead's own start a quote"). The person's right to start the intake is the database's to decide at step 2, which says a refusal in words (D-2437). |
 | D-2472 | **Mark the one chosen** (CRM-Q4.2; D-788's third gap). The comparison gets a last row, Chosen, with "Mark the one chosen" under each PEO (or carrier) whose quote can be taken, which is status quoted, the same list Mark won offers (D-463). It opens Mark won or lost (`CloseOpportunityDialog`, `initialQuote`) with Won and that quote picked; the dates, broker and commission default as D-465 and D-466 say, and nothing is marked until the person saves. The row is drawn only where Mark won or lost is offered (`canClose`: someone who may change an open opportunity, not in a support session), and only when some column is quoted. Mark won or lost from the header still opens with no quote picked unless only one can be taken. |
 | D-2473 | **Not built.** Download as PDF and Email it to the contact: both put the comparison in front of the client, which waits on counsel (QP-D2, N-3.3, D-2458), and the notes marked for the client go with them. A quote added by hand for a PEO never sent to (D-785). A Start a quote on a contact's page (D-2438). |
+
+## Two more eligibility rules: the experience mod and NAICS codes
+
+The first of the research's recommendations (`docs/research/2026-12-12-peo-first-principles.md`, section 6): PEOs publish rules of the shape a
+requirement profile holds, and two common ones were missing (ADR 0031). Migration `20261212090000_peo_appetite_rules.sql`, SQL test
+`supabase/tests/peo_appetite_rules.sql`.
+
+| # | Decision |
+| --- | --- |
+| D-2470 | **Two rules after the existing five**: `max_experience_mod` (numeric(4,2), above 0 and up to 10) and `excluded_naics` (up to 100 codes of 2 to 6 digits, each once). Both null until sourced, sourced only when set and before publishing, carried by `admin_recheck_peo_profile`, read through `peo_catalog()` (which returns every column) |
+| D-2471 | **The checks.** The mod compares `wc_experience_mod` only, never a loss history year's mod: at or below meets, above doesn't, none given (or an intake saved before the field) can't be told. NAICS compares `naics_code` only, never the free-text industry: an excluded code covers every code starting with it (2381 covers 238160), so a full code covers itself alone; an empty sourced list excludes none |
+| D-2472 | **Where they show.** Everywhere the checks already do, with no screen changed: the prospect's PEO tab, the quote requests panel, Send to several PEOs, the PEOs page and the packet. The editor takes the mod as a number (decimal keyboard) and the codes as words, each with where and when it was checked. A failed check stays a warning |
+| D-2473 | **The database's words are the editor's**: "A maximum experience mod is a number above 0 and up to 10, to two decimal places, such as 1.20" and "Up to 100 excluded NAICS codes, each 2 to 6 digits and each once". A mod sent with three decimal places is refused by `peo_profile_mod`, never rounded into one the admin didn't type. `schemaSync.test.ts` holds the parts list, the cap and the NAICS pattern equal |
+| D-2474 | **Not built.** A "meets with conditions" outcome for a workers' comp carve-out (ADR 0031); a maximum workers' comp manual rate (needs state loss costs); minimum participation stays "can't tell yet" (the intake doesn't hold eligible and enrolling counts) |
+
+## The industry from the NAICS list
+
+The founder's ask (2026-12-12): the industry as an autocomplete with its NAICS code (ADR 0032). Migration `20261212100000_account_industry_code.sql`,
+SQL test `supabase/tests/account_industry_code.sql`.
+
+| # | Decision |
+| --- | --- |
+| D-2480 | **One list of matches, `IndustryMatches`**, over `searchNaics` (2022 NAICS): from two characters typed, at most 8, each its code and title, picked with a click. Shown under the intake's Industry box, the account details' Industry box and the profile editor's "Find an industry to exclude" |
+| D-2481 | **The intake**: a pick writes `industry` (the title) and `naics_code` (the code) as two edits; saving the words as typed keeps the code (it has its own field, where a mismatch shows) |
+| D-2482 | **The account**: `accounts.naics_code` (six digits or null). A pick sets the words and the code; typing over the picked title clears the code (no box of its own on an account); the details show "Title · NAICS 238160". `update_account(…, p_naics_code)`: null keeps, '' clears, six digits set, anything else 22023 "An industry code is a six-digit NAICS code, such as 238160". The old fifteen-argument signature is dropped; positional calls still resolve |
+| D-2483 | **The chain**: `start_broker_intake` writes the account's code into the new intake (a broker's entry, for the employer to confirm); `teach_account_from_intake` fills an empty account code from the certified intake, and keeps one the firm picked |
+| D-2484 | **Not built**: an industry on New account or New quote (neither asks for one); the code in the accounts table, its filters and export; bulk changes, import and merge reading or writing it |
+
+## Cross-checks: answers that disagree
+
+The research's recommendation for the next build: catch contradictions before a PEO's underwriter does (ADR 0033). No migration.
+
+| # | Decision |
+| --- | --- |
+| D-2490 | **Seven checks, one pure function** (`crossChecks`): employee count and census (W-2, not on COBRA; off by 2+ and 10%+ of the stated count), exempt and non-exempt counts (exact), census work states and states of operation, headquarters state, experience mod and the newest loss-run year that gives one (more than 0.005), first-time medical coverage beside a current plan or carrier, FEIN count and legal entities listed. A side not given is never a disagreement |
+| D-2491 | **They are open items**, reason "Doesn't match", with `detail` (both answers) and `about` (the answer to look at), after the census and rate items. Never blocking, not counted by the advisor queue (its SQL copy is unchanged), never an item of a field's own |
+| D-2492 | **Review** shows "Answers that don't agree" between Recommended and Needs your review, each with Go to the answer (its row, or its section when the row isn't drawn). The packet lists each as "Label — doesn't match: sentence" |
+| D-2493 | **Not built**: census payroll against a register, NAICS against class codes, premium against loss runs; Lenore raising them in conversation |

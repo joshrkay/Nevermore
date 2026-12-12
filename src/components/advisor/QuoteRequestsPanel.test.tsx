@@ -546,7 +546,7 @@ describe("QuoteRequestsPanel", () => {
     const row = screen.getByTestId("quote-request-7");
     const checks = within(within(row).getByRole("list", { name: "Eligibility checks for TriNet" })).getAllByRole("listitem");
     expect(checks.map((c) => c.textContent?.split(":")[0])).toEqual([
-      "Doesn't meet · Minimum headcount", "Can't tell yet · States served", "Can't tell yet · Excluded industries", "Can't tell yet · Excluded class codes", "Can't tell yet · Minimum participation",
+      "Doesn't meet · Minimum headcount", "Can't tell yet · States served", "Can't tell yet · Excluded industries", "Can't tell yet · Excluded class codes", "Can't tell yet · Minimum participation", "Can't tell yet · Maximum experience mod", "Can't tell yet · Excluded NAICS codes",
     ]);
     expect(checks[0]).toHaveTextContent("TriNet takes groups of 10 or more employees; this employer has 8.checked 1 Nov 2026");
     expect(row).toHaveTextContent("A check that isn't met is a warning. It never stops you sending.");

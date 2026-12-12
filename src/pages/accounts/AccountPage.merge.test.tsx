@@ -33,7 +33,7 @@ const contact = (n: number) => ({
 const tabOf = <R,>(rows: R[]) => ({ count: rows.length, rows });
 const account = {
   id: "a1", version: 3, name: "Harborview Dental LLC", tradeName: null, website: null, webDomain: null, phone: null, street: null, city: null, state: null, postalCode: null,
-  industry: null, employees: null, statesOfOperation: [], currentProvider: null, source: "employer_intake" as const, archivedAt: null,
+  industry: null, naicsCode: null, employees: null, statesOfOperation: [], currentProvider: null, source: "employer_intake" as const, archivedAt: null,
   createdAt: "2026-10-28T10:00:00+00:00", updatedAt: "2026-11-01T10:00:00+00:00", status: "prospect" as const, owner: { id: "u1", name: "Dana Reyes" }, sourcePartner: null,
   possibleDuplicateOf: { id: "a9", name: "Harborview Dental" } as { id: string | null; name: string | null } | null,
 };

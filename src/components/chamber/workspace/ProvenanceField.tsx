@@ -18,6 +18,7 @@ import {
 } from "@/data/provenance";
 import { isRequiredField } from "@/data/readiness";
 import { searchNaics } from "../../../../supabase/functions/_shared/naics2022.ts";
+import { IndustryMatches } from "@/components/workspace/IndustryMatches";
 import { useVerifiedFields } from "./VerifiedFieldsContext";
 import { useBrokerEntry } from "./BrokerEntryContext";
 import { useRequestedFields } from "./RequestedFieldsContext";
@@ -199,6 +200,17 @@ const ProvenanceField = ({ label, field, display, raw, provenance, onAction, edi
               placeholder={kind === "list" ? "Comma-separated" : kind === "fein" ? "12-3456789" : undefined}
               className="text-xs bg-background border border-border rounded px-2 py-1 min-w-0 flex-1"
             />
+          )}
+          {field === "industry" && (
+            // The industry in words, with the official industries that match (ADR 0032): picking one fills the words and the NAICS code together. Saving
+            // the words as typed keeps them and leaves the code as it was.
+            <div className="w-full order-last">
+              <IndustryMatches typed={draft} onPick={(code, title) => {
+                onAction!({ type: "edit", field: "industry", value: title });
+                onAction!({ type: "edit", field: "naics_code", value: code });
+                setEditing(false);
+              }} />
+            </div>
           )}
           {kind !== "naics" && (
             <button type="submit" className="text-[10px] font-medium px-2 py-1 rounded bg-primary text-primary-foreground">

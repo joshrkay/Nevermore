@@ -70,7 +70,7 @@ const serveFiles = <R,>(all: R[]) => client.listAccountFiles.mockImplementation(
 
 const account = {
   id: "a1", version: 3, name: "Harborview Dental Group", tradeName: "Harborview Dental", website: "harborviewdental.example", webDomain: "harborviewdental.example",
-  phone: "(503) 555-0140", street: "410 SW Alder St", city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", employees: 45,
+  phone: "(503) 555-0140", street: "410 SW Alder St", city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", naicsCode: null as string | null, employees: 45,
   statesOfOperation: ["OR", "WA"], currentProvider: "Payroll vendor", source: "employer_intake" as const, archivedAt: null,
   createdAt: "2026-10-28T10:00:00+00:00", updatedAt: "2026-11-01T10:00:00+00:00",
   status: "prospect" as const, owner: { id: "u1", name: "Dana Reyes" }, sourcePartner: "Kline CPA",
@@ -284,6 +284,47 @@ describe("AccountPage: the Overview", () => {
     expect(row("Owner")).toHaveTextContent("Dana Reyes");
     // The renewals are their own panel and tab, not a row of the details.
     expect(within(details).queryByText(/Renewal/)).toBeNull();
+  });
+
+  // ADR 0032. Catches: an account's industry shown without its official code, or a code with no title.
+  it("shows the industry with its NAICS code when the account has one", async () => {
+    client.getAccountPage.mockResolvedValue(page({ account: { ...account, industry: "Roofing Contractors", naicsCode: "238160" } }));
+    renderPage();
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(within(details).getByText("Industry").nextElementSibling).toHaveTextContent("Roofing Contractors · NAICS 238160");
+  });
+
+  // ADR 0032. Catches: the industry box offering no official industries, or a pick that saves the words without the code (or the code without the words).
+  it("suggests official industries as the industry is typed, and saves the one picked with its NAICS code", async () => {
+    const user = userEvent.setup();
+    client.updateAccount.mockResolvedValue({ conflict: false, account: { ...account, version: 4, industry: "Roofing Contractors", naicsCode: "238160" } });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Edit/ }));
+    const box = screen.getByLabelText("Industry");
+    await user.clear(box);
+    await user.type(box, "roofing");
+    await user.click(within(screen.getByRole("list", { name: "Matching industries" })).getByRole("button", { name: "238160 Roofing Contractors" }));
+    expect(box).toHaveValue("Roofing Contractors");
+    expect(screen.getByText("NAICS 238160")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(client.updateAccount).toHaveBeenCalledTimes(1));
+    expect(client.updateAccount.mock.calls[0][2]).toMatchObject({ industry: "Roofing Contractors", naicsCode: "238160" });
+  });
+
+  // ADR 0032. Catches: words typed after a pick keeping a code that no longer describes them.
+  it("drops the code when the industry is typed over in the person's own words", async () => {
+    const user = userEvent.setup();
+    client.getAccountPage.mockResolvedValue(page({ account: { ...account, industry: "Roofing Contractors", naicsCode: "238160" } }));
+    client.updateAccount.mockResolvedValue({ conflict: false, account: { ...account, version: 4, industry: "Solar and roofing", naicsCode: null } });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Edit/ }));
+    const box = screen.getByLabelText("Industry");
+    await user.clear(box);
+    await user.type(box, "Solar and roofing");
+    expect(screen.queryByText(/NAICS 238160/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(client.updateAccount).toHaveBeenCalledTimes(1));
+    expect(client.updateAccount.mock.calls[0][2]).toMatchObject({ industry: "Solar and roofing", naicsCode: "" });
   });
 
   it("says Not provided for a field the account does not have", async () => {
@@ -875,7 +916,7 @@ describe("AccountPage: edit in place", () => {
     await waitFor(() => expect(client.updateAccount).toHaveBeenCalledTimes(1));
     expect(client.updateAccount).toHaveBeenCalledWith("f1", "a1", {
       name: "Harborview Dental Group", tradeName: "Harborview Dental", website: "harborviewdental.example", phone: "(503) 555-0140", street: "410 SW Alder St",
-      city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", employees: 52, statesOfOperation: ["OR", "WA"], currentProvider: "Payroll vendor",
+      city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", naicsCode: "", employees: 52, statesOfOperation: ["OR", "WA"], currentProvider: "Payroll vendor",
     }, 3);
     expect(toast.success).toHaveBeenCalledWith("Account saved");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
@@ -935,7 +976,7 @@ describe("AccountPage: edit in place", () => {
   const conflict: AccountConflict = {
     conflict: true, currentVersion: 5,
     current: { name: "Harborview Dental Group", tradeName: "Harborview Dental", website: "harborviewdental.example", phone: "(503) 555-0199", street: "410 SW Alder St", city: "Portland", state: "OR",
-      postalCode: "97204", industry: "Dental practice", employees: 60, statesOfOperation: ["OR"], currentProvider: "Payroll vendor" },
+      postalCode: "97204", industry: "Dental practice", naicsCode: null, employees: 60, statesOfOperation: ["OR"], currentProvider: "Payroll vendor" },
     changed: [{ field: "employees", value: 60, who: "bob@example.com", at: "2026-11-14T10:00:00+00:00" }, { field: "states_of_operation", value: ["OR"], who: "bob@example.com", at: "2026-11-14T10:00:00+00:00" }],
   };
 
