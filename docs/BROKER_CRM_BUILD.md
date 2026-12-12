@@ -1929,3 +1929,16 @@ requirement profile holds, and two common ones were missing (ADR 0031). Migratio
 | D-2472 | **Where they show.** Everywhere the checks already do, with no screen changed: the prospect's PEO tab, the quote requests panel, Send to several PEOs, the PEOs page and the packet. The editor takes the mod as a number (decimal keyboard) and the codes as words, each with where and when it was checked. A failed check stays a warning |
 | D-2473 | **The database's words are the editor's**: "A maximum experience mod is a number above 0 and up to 10, to two decimal places, such as 1.20" and "Up to 100 excluded NAICS codes, each 2 to 6 digits and each once". A mod sent with three decimal places is refused by `peo_profile_mod`, never rounded into one the admin didn't type. `schemaSync.test.ts` holds the parts list, the cap and the NAICS pattern equal |
 | D-2474 | **Not built.** A "meets with conditions" outcome for a workers' comp carve-out (ADR 0031); a maximum workers' comp manual rate (needs state loss costs); minimum participation stays "can't tell yet" (the intake doesn't hold eligible and enrolling counts) |
+
+## The industry from the NAICS list
+
+The founder's ask (2026-12-12): the industry as an autocomplete with its NAICS code (ADR 0032). Migration `20261212100000_account_industry_code.sql`,
+SQL test `supabase/tests/account_industry_code.sql`.
+
+| # | Decision |
+| --- | --- |
+| D-2480 | **One list of matches, `IndustryMatches`**, over `searchNaics` (2022 NAICS): from two characters typed, at most 8, each its code and title, picked with a click. Shown under the intake's Industry box, the account details' Industry box and the profile editor's "Find an industry to exclude" |
+| D-2481 | **The intake**: a pick writes `industry` (the title) and `naics_code` (the code) as two edits; saving the words as typed keeps the code (it has its own field, where a mismatch shows) |
+| D-2482 | **The account**: `accounts.naics_code` (six digits or null). A pick sets the words and the code; typing over the picked title clears the code (no box of its own on an account); the details show "Title · NAICS 238160". `update_account(…, p_naics_code)`: null keeps, '' clears, six digits set, anything else 22023 "An industry code is a six-digit NAICS code, such as 238160". The old fifteen-argument signature is dropped; positional calls still resolve |
+| D-2483 | **The chain**: `start_broker_intake` writes the account's code into the new intake (a broker's entry, for the employer to confirm); `teach_account_from_intake` fills an empty account code from the certified intake, and keeps one the firm picked |
+| D-2484 | **Not built**: an industry on New account or New quote (neither asks for one); the code in the accounts table, its filters and export; bulk changes, import and merge reading or writing it |

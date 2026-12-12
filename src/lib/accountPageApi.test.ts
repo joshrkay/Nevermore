@@ -31,6 +31,7 @@ const fields = {
   state: "OR",
   postal_code: "97204",
   industry: "Dental practice",
+  naics_code: null,
   employees: 45,
   states_of_operation: ["OR", "WA"],
   current_provider: "Payroll vendor",
@@ -67,6 +68,7 @@ const edit: AccountEdit = {
   state: "OR",
   postalCode: "97204",
   industry: "Dental practice",
+  naicsCode: "621210",
   employees: 52,
   statesOfOperation: ["OR", "WA"],
   currentProvider: "",
@@ -86,7 +88,7 @@ describe("getAccountPage", () => {
     const got = await getAccountPage("f1", "a1");
     expect(got.account).toEqual({
       id: "a1", version: 3, name: "Harborview Dental Group", tradeName: "Harborview Dental", website: "https://www.harborviewdental.example", webDomain: "harborviewdental.example",
-      phone: "(503) 555-0140", street: "410 SW Alder St", city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", employees: 45,
+      phone: "(503) 555-0140", street: "410 SW Alder St", city: "Portland", state: "OR", postalCode: "97204", industry: "Dental practice", naicsCode: null, employees: 45,
       statesOfOperation: ["OR", "WA"], currentProvider: "Payroll vendor", source: "employer_intake", archivedAt: null, createdAt: "2026-10-28T10:00:00+00:00",
       updatedAt: "2026-11-01T10:00:00+00:00", status: "prospect", owner: { id: "u1", name: "Dana Reyes" }, sourcePartner: "Kline CPA", possibleDuplicateOf: null,
     });
@@ -255,6 +257,7 @@ describe("updateAccount", () => {
       p_state: "OR",
       p_postal_code: "97204",
       p_industry: "Dental practice",
+      p_naics_code: "621210",
       p_employees: 52,
       p_states_of_operation: ["OR", "WA"],
       p_current_provider: "",
@@ -280,7 +283,7 @@ describe("updateAccount", () => {
   it("reads a conflict, which is an answer and not a failure: the version now, the fields now and who changed what", async () => {
     const changed = [{ field: "employees", value: 60, who: "owner@x.example", at: "2026-11-14T10:00:00+00:00" }];
     const current = {
-      name: "Harborview Dental", trade_name: null, website: null, phone: "1", street: null, city: "Portland", state: "OR", postal_code: null, industry: null, employees: 60,
+      name: "Harborview Dental", trade_name: null, website: null, phone: "1", street: null, city: "Portland", state: "OR", postal_code: null, industry: null, naics_code: null, employees: 60,
       states_of_operation: ["OR"], current_provider: null,
     };
     rpc.mockResolvedValue({ data: { conflict: true, currentVersion: 5, current, changed }, error: null });
@@ -288,7 +291,7 @@ describe("updateAccount", () => {
       conflict: true,
       currentVersion: 5,
       current: {
-        name: "Harborview Dental", tradeName: null, website: null, phone: "1", street: null, city: "Portland", state: "OR", postalCode: null, industry: null, employees: 60,
+        name: "Harborview Dental", tradeName: null, website: null, phone: "1", street: null, city: "Portland", state: "OR", postalCode: null, industry: null, naicsCode: null, employees: 60,
         statesOfOperation: ["OR"], currentProvider: null,
       },
       changed,

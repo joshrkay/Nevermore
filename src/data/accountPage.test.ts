@@ -53,12 +53,12 @@ describe("the words of an account's page", () => {
 
   it("round-trips the form: the database's fields to text and back, a blank to a blank and no employees to null", () => {
     const fields = {
-      name: "Harborview", tradeName: null, website: "h.example", phone: null, street: null, city: "Portland", state: "OR", postalCode: null, industry: null,
+      name: "Harborview", tradeName: null, website: "h.example", phone: null, street: null, city: "Portland", state: "OR", postalCode: null, industry: null, naicsCode: null,
       employees: 45, statesOfOperation: ["OR", "WA"], currentProvider: null,
     };
     const form = formOf(fields);
     expect(form).toMatchObject({ trade_name: "", employees: "45", states_of_operation: "OR, WA" });
-    expect(editOf(form)).toEqual({ ...fields, tradeName: "", phone: "", street: "", postalCode: "", industry: "", currentProvider: "" });
+    expect(editOf(form)).toEqual({ ...fields, tradeName: "", phone: "", street: "", postalCode: "", industry: "", naicsCode: "", currentProvider: "" });
     expect(editOf({ ...form, employees: " " }).employees).toBeNull();
   });
 });

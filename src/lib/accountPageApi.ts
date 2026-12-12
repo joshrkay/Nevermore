@@ -38,6 +38,8 @@ export interface AccountFields {
   state: string | null;
   postalCode: string | null;
   industry: string | null;
+  /** The industry's six-digit 2022 NAICS code, when it was picked from the official industries (ADR 0032). */
+  naicsCode: string | null;
   employees: number | null;
   statesOfOperation: string[];
   currentProvider: string | null;
@@ -160,6 +162,8 @@ export interface AccountEdit {
   state: string;
   postalCode: string;
   industry: string;
+  /** The industry's NAICS code: six digits when an official industry was picked, empty to clear it (ADR 0032). */
+  naicsCode: string;
   employees: number | null;
   statesOfOperation: string[];
   currentProvider: string;
@@ -176,6 +180,7 @@ export interface AccountEditable {
   state: string | null;
   postalCode: string | null;
   industry: string | null;
+  naicsCode: string | null;
   employees: number | null;
   statesOfOperation: string[];
   currentProvider: string | null;
@@ -205,6 +210,7 @@ export type FieldsRow = {
   state: string | null;
   postal_code: string | null;
   industry: string | null;
+  naics_code: string | null;
   employees: number | null;
   states_of_operation: string[];
   current_provider: string | null;
@@ -216,7 +222,7 @@ export type FieldsRow = {
 /** The fields a person edits, as the database gives them in a conflict. */
 type EditableRow = Pick<
   FieldsRow,
-  "name" | "trade_name" | "website" | "phone" | "street" | "city" | "state" | "postal_code" | "industry" | "employees" | "states_of_operation" | "current_provider"
+  "name" | "trade_name" | "website" | "phone" | "street" | "city" | "state" | "postal_code" | "industry" | "naics_code" | "employees" | "states_of_operation" | "current_provider"
 >;
 
 const nullableText = z.string().nullable();
@@ -235,6 +241,8 @@ const fieldsShape = z.object({
   state: nullableText,
   postal_code: nullableText,
   industry: nullableText,
+  // Optional: a database not yet migrated (20261212100000) answers without it.
+  naics_code: nullableText.optional().transform((v) => v ?? null),
   employees: nullableNumber,
   states_of_operation: z.array(z.string()),
   current_provider: nullableText,
@@ -263,6 +271,8 @@ const editableSchema: z.ZodType<EditableRow> = z.object({
   state: nullableText,
   postal_code: nullableText,
   industry: nullableText,
+  // Optional: a database not yet migrated (20261212100000) answers without it.
+  naics_code: nullableText.optional().transform((v) => v ?? null),
   employees: nullableNumber,
   states_of_operation: z.array(z.string()),
   current_provider: nullableText,
@@ -319,6 +329,7 @@ export const fieldsOf = (f: FieldsRow): AccountFields => ({
   state: f.state,
   postalCode: f.postal_code,
   industry: f.industry,
+  naicsCode: f.naics_code,
   employees: f.employees,
   statesOfOperation: f.states_of_operation,
   currentProvider: f.current_provider,
@@ -498,6 +509,7 @@ export async function updateAccount(firmId: string, accountId: string, edit: Acc
     p_state: edit.state,
     p_postal_code: edit.postalCode,
     p_industry: edit.industry,
+    p_naics_code: edit.naicsCode,
     p_employees: edit.employees,
     p_states_of_operation: edit.statesOfOperation,
     p_current_provider: edit.currentProvider,
@@ -522,6 +534,7 @@ export async function updateAccount(firmId: string, accountId: string, edit: Acc
       state: c.state,
       postalCode: c.postal_code,
       industry: c.industry,
+      naicsCode: c.naics_code,
       employees: c.employees,
       statesOfOperation: c.states_of_operation,
       currentProvider: c.current_provider,

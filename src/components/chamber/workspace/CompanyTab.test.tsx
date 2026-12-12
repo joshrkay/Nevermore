@@ -149,6 +149,24 @@ describe("industry as a code and a description in the Company tab (K-1.2)", () =
     expect(industry().naics_code).toBe("541430");
   });
 
+  // ADR 0032. Catches: an industry typed in words with no code beside it, or a code that disagrees with the words.
+  it("suggests official industries as the industry is typed, and picking one fills the industry and its NAICS code together", () => {
+    render(<Industry />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Industry" }));
+    fireEvent.change(screen.getByLabelText("Industry"), { target: { value: "roofing" } });
+    fireEvent.click(within(screen.getByRole("list", { name: "Matching industries" })).getByRole("button", { name: "238160 Roofing Contractors" }));
+    expect(industry()).toMatchObject({ industry: "Roofing Contractors", naics_code: "238160", status: "confirmed" });
+    expect(screen.getByText("238160 · Roofing Contractors")).toBeInTheDocument();
+  });
+
+  it("keeps the industry in the employer's own words when they save without picking, and leaves the code as it was", () => {
+    render(<Industry data={{ naics_code: "621210" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Industry" }));
+    fireEvent.change(screen.getByLabelText("Industry"), { target: { value: "Pediatric dentistry" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(industry()).toMatchObject({ industry: "Pediatric dentistry", naics_code: "621210" });
+  });
+
   it("asks the prospect to confirm a code Lenore proposed", () => {
     function Proposed() {
       const [state, setState] = useState<IntakeState>({

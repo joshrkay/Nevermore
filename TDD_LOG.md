@@ -1258,3 +1258,13 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 5. The unit run: `manuscript.test.ts`, `QuoteRequestsPanel.test.tsx` and `PEOMatchTab.test.tsx` listed five checks; they list seven.
 6. SQL: `data_isolation.sql` red until the new migration was in its list. A mutation dropping the NAICS shape check from the migration: red ("a one-digit NAICS code was allowed").
 7. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (401 files, 7,868 tests), `npm run build`, `supabase/tests/run.sh` (all 152 files), `npx playwright test` (40 passed).
+
+## The industry from the NAICS list (ADR 0032): account_industry_code.sql, 20261212100000_account_industry_code.sql
+
+1. `CompanyTab.test.tsx`, two cases before code: a pick from the Industry box fills the industry and its code (red); words saved as typed keep the code (green already: the box saved words). Green after `IndustryMatches` under the intake's Industry box.
+2. `supabase/tests/account_industry_code.sql`, 4 groups with the migration (shape, update_account's keep / clear / set / refuse, start_broker_intake carrying the code, certification filling an empty code and keeping a picked one): green on first run.
+3. `AccountPage.test.tsx`, three cases (the code shown, a pick saved with its code, typing over clears it): red; green after `IndustryField`, once the field passed the label's id to its input rather than its wrapper. Typecheck named nine test files whose accounts lacked `naicsCode`; three save tests compared the whole edit and gained `naicsCode: ""`.
+4. `AdvisorPeosPage.test.tsx`: "Find an industry to exclude" adds a picked code to the list; red, then green.
+5. The unit run found "Use it" for the intake's industry keeping a code picked for the words it replaced: a case for it, red, then the industry's Use it clears the code.
+6. Mutations, each red: Use it keeping the code; typing over keeping the code; update_account clearing a code it wasn't sent; certification overwriting a picked code.
+7. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (401 files, 7,875 tests), `npm run build`, `supabase/tests/run.sh` (all 153 files), `npx playwright test` (40 passed).
