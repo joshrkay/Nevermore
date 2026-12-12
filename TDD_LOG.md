@@ -1268,3 +1268,12 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 5. The unit run found "Use it" for the intake's industry keeping a code picked for the words it replaced: a case for it, red, then the industry's Use it clears the code.
 6. Mutations, each red: Use it keeping the code; typing over keeping the code; update_account clearing a code it wasn't sent; certification overwriting a picked code.
 7. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (401 files, 7,875 tests), `npm run build`, `supabase/tests/run.sh` (all 153 files), `npx playwright test` (40 passed).
+
+## Cross-checks (ADR 0033): crossChecks.ts
+
+1. `crossChecks.test.ts`, 11 cases before the module (red on the missing module), then green on first run.
+2. `openItems.test.ts`: the checks as open items, worded for the packet, with no `field`; red, then green. The queue's own copy of the list leaves "Doesn't match" out, as it does census columns and rates.
+3. `ReviewTab.test.tsx`: "Answers that don't agree" with both answers and Go to the answer's row, focused; red on the missing region, then on the test's own guess at the button's name (it is the field's own label), then green.
+4. The demo intake shows one (28 stated, a sample census of 5): left as it is, a fair catch.
+5. Mutations, each red: the census tolerance, COBRA counted as employees, the oldest loss year read as the newest, the mod's tolerance, checking states before any are given, the FEIN count, the current carrier.
+6. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `npm test` (402 files, 7,889 tests), `npm run build`, `npx playwright test` (40 passed). No migration, so no SQL change.

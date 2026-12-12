@@ -1942,3 +1942,14 @@ SQL test `supabase/tests/account_industry_code.sql`.
 | D-2482 | **The account**: `accounts.naics_code` (six digits or null). A pick sets the words and the code; typing over the picked title clears the code (no box of its own on an account); the details show "Title · NAICS 238160". `update_account(…, p_naics_code)`: null keeps, '' clears, six digits set, anything else 22023 "An industry code is a six-digit NAICS code, such as 238160". The old fifteen-argument signature is dropped; positional calls still resolve |
 | D-2483 | **The chain**: `start_broker_intake` writes the account's code into the new intake (a broker's entry, for the employer to confirm); `teach_account_from_intake` fills an empty account code from the certified intake, and keeps one the firm picked |
 | D-2484 | **Not built**: an industry on New account or New quote (neither asks for one); the code in the accounts table, its filters and export; bulk changes, import and merge reading or writing it |
+
+## Cross-checks: answers that disagree
+
+The research's recommendation for the next build: catch contradictions before a PEO's underwriter does (ADR 0033). No migration.
+
+| # | Decision |
+| --- | --- |
+| D-2490 | **Seven checks, one pure function** (`crossChecks`): employee count and census (W-2, not on COBRA; off by 2+ and 10%+ of the stated count), exempt and non-exempt counts (exact), census work states and states of operation, headquarters state, experience mod and the newest loss-run year that gives one (more than 0.005), first-time medical coverage beside a current plan or carrier, FEIN count and legal entities listed. A side not given is never a disagreement |
+| D-2491 | **They are open items**, reason "Doesn't match", with `detail` (both answers) and `about` (the answer to look at), after the census and rate items. Never blocking, not counted by the advisor queue (its SQL copy is unchanged), never an item of a field's own |
+| D-2492 | **Review** shows "Answers that don't agree" between Recommended and Needs your review, each with Go to the answer (its row, or its section when the row isn't drawn). The packet lists each as "Label — doesn't match: sentence" |
+| D-2493 | **Not built**: census payroll against a register, NAICS against class codes, premium against loss runs; Lenore raising them in conversation |

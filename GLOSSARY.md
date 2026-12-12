@@ -205,12 +205,16 @@ An intake is ready to certify when every required field holds an answer that isn
 _Avoid_: ready for review, complete, done, discovery complete
 
 **Open item**:
-Something the prospect still owes on an intake: a required field with no answer, or any field that is inferred, incomplete, conflicting or unknown. Four things are open items though they are not a field's status, and none of them ever blocks certification: a missing census, a fact PEOs ask of every employee that people on the census lack (once per fact, however many people lack it), employees with no workers' comp class code, and a state of operation with no unemployment tax rate (once per state). A recommended field with no answer is otherwise not an open item.
+Something the prospect still owes on an intake: a required field with no answer, or any field that is inferred, incomplete, conflicting or unknown. Four things are open items though they are not a field's status, and none of them ever blocks certification: a missing census, a fact PEOs ask of every employee that people on the census lack (once per fact, however many people lack it), employees with no workers' comp class code, a state of operation with no unemployment tax rate (once per state), and two answers that disagree with each other (a **Cross-check**). A recommended field with no answer is otherwise not an open item.
 _Avoid_: gap, missing item, to-do, issue
 
 **Industry** (code: `industry`, `naics_code` in the intake; `accounts.industry`, `accounts.naics_code`; `IndustryMatches`; ADR 0032):
 What the employer's business is, in words, with its six-digit 2022 NAICS code when it was picked from the official list. Wherever an industry is typed, the official industries that match are offered under the box; picking one fills the words and the code together. Words typed in the person's own way are kept with no code.
 _Avoid_: sector, line of business, SIC (an older code we don't hold)
+
+**Cross-check** (code: `crossChecks`, the open item reason "Doesn't match"; ADR 0033):
+Two answers of one intake that can't both be right, such as the employee count and the census, or the experience mod and the newest loss-run year, said with both answers and the one to look at first. An open item that never blocks certification: either answer may be right, and only the employer knows which. Review lists them as "Answers that don't agree".
+_Avoid_: validation error, conflict (a **Conflicting answer** is one field given two ways)
 
 **Eligibility check**:
 A test of the intake's answers against what a PEO accepts, such as its minimum headcount, the states it serves, the workers' comp class codes it excludes (how a PEO's industry exclusions are compared, since the intake's industry is free text), the highest workers' comp experience mod it takes, or the NAICS codes it won't take, each covering every code that starts with it (ADR 0031). The rules come from the PEO's **Requirement profile** in use. It passes, fails, or can't be told yet: it can't be told until the PEO's own materials have been checked for that fact. A failed check is a warning, never a reason to hide or rule out a PEO. It is not an open item.

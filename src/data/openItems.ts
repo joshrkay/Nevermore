@@ -14,14 +14,17 @@
 //   the advisor queue doesn't count it.
 // - A state of operation with no unemployment tax rate (K-4.2): "Rate needed", once per state. It never blocks, and
 //   the advisor queue doesn't count it.
+// - Two answers that disagree with each other (ADR 0033, crossChecks): "Doesn't match", with both answers in words and the
+//   answer to look at first. It never blocks (either answer may be the right one), and the advisor queue doesn't count it.
 // A field marked "Doesn't apply" is closed. A recommended field with no answer is not an open item.
 import type { ChamberData } from "./chamberTypes";
 import { fieldOpenItems, OPEN_FIELD_STATUSES, type FieldKey, type FieldOpenReason, type ProvenanceMap } from "./provenance";
 import { missingCensusColumns, missingRecommendedItems, missingRequired } from "./readiness";
 import { NO_VERIFIED_FIELDS } from "./requiredItems";
 import { statesWithoutRate } from "./sutaRates";
+import { crossChecks } from "./crossChecks";
 
-export type OpenItemReason = FieldOpenReason | "Not provided" | "Document needed" | "Missing from the census" | "Rate needed";
+export type OpenItemReason = FieldOpenReason | "Not provided" | "Document needed" | "Missing from the census" | "Rate needed" | "Doesn't match";
 
 export interface OpenItem {
   /** The field, or `census`; the key the advisor queue and the database name it by. */
@@ -31,6 +34,10 @@ export interface OpenItem {
   reason: OpenItemReason;
   /** For a census column: how many people (or employees, for a class code) lack it, of how many. */
   people?: { missing: number; of: number; who: "people" | "employees" };
+  /** For answers that disagree: both answers, in a sentence. */
+  detail?: string;
+  /** For answers that disagree: the answer to look at first. Not `field`, which is an item of that field's own. */
+  about?: FieldKey;
 }
 
 /**
@@ -65,6 +72,10 @@ export function openItems(data: ChamberData, provenance: ProvenanceMap, verified
   for (const state of statesWithoutRate(data)) {
     items.push({ key: `suta_rates.${state}`, label: `Unemployment tax rate, ${state}`, reason: "Rate needed" });
   }
+  // Answers that disagree with each other (ADR 0033): one item each, with both answers.
+  for (const check of crossChecks(data)) {
+    items.push({ key: check.key, label: check.label, reason: "Doesn't match", detail: check.detail, about: check.about });
+  }
   for (const { field, label, reason } of fieldOpenItems(provenance, verified)) {
     if (listed.has(field)) continue;
     items.push({ key: field, field, label, reason });
@@ -75,4 +86,5 @@ export function openItems(data: ChamberData, provenance: ProvenanceMap, verified
 
 /** The open items as The Manuscript lists them: "Company legal name — not provided". */
 export const describeOpenItem = (item: OpenItem): string =>
+  item.detail ? `${item.label} — ${item.reason.toLowerCase()}: ${item.detail}` :
   `${item.label} — ${item.reason.toLowerCase()}${item.people ? ` for ${item.people.missing} of ${item.people.of} ${item.people.who === "employees" ? (item.people.of === 1 ? "employee" : "employees") : item.people.of === 1 ? "person" : "people"}` : ""}`;
