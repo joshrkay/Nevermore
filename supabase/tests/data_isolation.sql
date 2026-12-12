@@ -289,6 +289,7 @@
 \i supabase/migrations/20261210110000_peo_request_alert.sql
 \i supabase/migrations/20261210120000_comparison_basis.sql
 \i supabase/migrations/20261211090000_convert_matches_without_a_state.sql
+\i supabase/migrations/20261212090000_peo_appetite_rules.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of

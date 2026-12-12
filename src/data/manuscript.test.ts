@@ -93,6 +93,8 @@ describe("eligibilityChecks", () => {
       { label: "Excluded industries: Example PEO's excluded industries aren't checked yet.", status: "unknown", ofPeoRule: true, checkedOn: null, stale: false },
       { label: "Excluded class codes: Example PEO excludes class code 5551, which is on this employer's census.", status: "fail", ofPeoRule: true, checkedOn: "2026-04-01", stale: true },
       { label: "Minimum participation: Example PEO's minimum participation isn't checked yet.", status: "unknown", ofPeoRule: true, checkedOn: null, stale: false },
+      { label: "Maximum experience mod: Example PEO's maximum experience mod isn't checked yet.", status: "unknown", ofPeoRule: true, checkedOn: null, stale: false },
+      { label: "Excluded NAICS codes: Example PEO's excluded NAICS codes aren't checked yet.", status: "unknown", ofPeoRule: true, checkedOn: null, stale: false },
       { label: "US headquarters", status: "pass" },
       { label: "Employee census captured (1 employees)", status: "pass" },
       { label: "Workers' comp history and open claims", status: "unknown" },

@@ -13,7 +13,7 @@ const peo = (overrides: Partial<PeoRecord> = {}): PeoRecord => ({
   ...overrides,
 });
 
-const NO_RULES: EligibilityRules = { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null };
+const NO_RULES: EligibilityRules = { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null };
 // Each rule's part, by its key: the profile's own table, turned round.
 const RULE_PART = Object.fromEntries(Object.entries(RULE_KEYS).map(([part, key]) => [key, part])) as { [K in (typeof RULE_KEYS)[keyof typeof RULE_KEYS]]: keyof typeof RULE_KEYS };
 
@@ -43,6 +43,8 @@ describe("peoFit: one check per rule of the profile in use, in a fixed order", (
       ["excluded_industries", "Excluded industries", "unknown", null],
       ["excluded_class_codes", "Excluded class codes", "unknown", null],
       ["min_enrolment_percent", "Minimum participation", "unknown", null],
+      ["max_experience_mod", "Maximum experience mod", "unknown", null],
+      ["excluded_naics", "Excluded NAICS codes", "unknown", null],
     ]);
     expect(checks[0].sentence).toBe("ADP TotalSource's minimum headcount isn't checked yet.");
     expect(checks[4].sentence).toBe("ADP TotalSource's minimum participation isn't checked yet.");
@@ -68,7 +70,7 @@ describe("peoFit: one check per rule of the profile in use, in a fixed order", (
       sources: { min_headcount: { kind: "document", name: "Broker guide", checked_on: "2026-11-02" }, states_served: { kind: "document", name: "Broker guide", checked_on: "2026-10-01" } },
     } }]);
     expect(fit({ ...EMPTY_CHAMBER_DATA, employee_count: 8, states: ["CA", "TX"] }, trinet).map((c) => [c.status, c.checkedOn])).toEqual([
-      ["does_not_meet", "2026-11-02"], ["does_not_meet", "2026-10-01"], ["unknown", null], ["unknown", null], ["unknown", null],
+      ["does_not_meet", "2026-11-02"], ["does_not_meet", "2026-10-01"], ["unknown", null], ["unknown", null], ["unknown", null], ["unknown", null], ["unknown", null],
     ]);
   });
 });
@@ -156,6 +158,47 @@ describe("peoFit: minimum participation", () => {
       "unknown",
       "TriNet needs 75% of employees eligible for the health plan to enrol; the intake doesn't hold how many are eligible or how many will enrol yet.",
     ]);
+  });
+});
+
+describe("peoFit: maximum experience mod", () => {
+  const withMod = (wc_experience_mod: number | null) => ({ ...EMPTY_CHAMBER_DATA, wc_experience_mod });
+  const paychex = withRules("Paychex", { maxExperienceMod: 1.2 });
+  it("meets when the employer's workers' comp experience mod is at or below the PEO's maximum", () => {
+    expect(brief(check(withMod(0.92), paychex, "max_experience_mod"))).toEqual(["meets", "Paychex takes groups with a workers' comp experience mod of 1.20 or lower; this employer's is 0.92."]);
+    expect(check(withMod(1.2), paychex, "max_experience_mod").status).toBe("meets");
+  });
+  it("doesn't meet when the mod is above it", () => {
+    expect(brief(check(withMod(1.31), paychex, "max_experience_mod"))).toEqual(["does_not_meet", "Paychex takes groups with a workers' comp experience mod of 1.20 or lower; this employer's is 1.31."]);
+  });
+  it("can't tell until the employer gives a mod, and never reads a loss history year's mod in its place", () => {
+    const data = { ...withMod(null), loss_history: [{ policy_year: 2025, carrier: "Pinnacle", premium: 1, experience_mod: 1.5, claims: 0, paid: 0, reserved: 0, valuation_date: "2026-01-01" }] };
+    expect(brief(check(data as never, paychex, "max_experience_mod"))).toEqual(["unknown", "Paychex takes groups with a workers' comp experience mod of 1.20 or lower; this employer's mod isn't given yet."]);
+  });
+  it("can't tell from an intake saved before it held a mod at all, and never throws on one", () => {
+    const { wc_experience_mod: _gone, ...older } = EMPTY_CHAMBER_DATA;
+    expect(check(older as never, paychex, "max_experience_mod").status).toBe("unknown");
+  });
+});
+
+describe("peoFit: excluded NAICS codes", () => {
+  const withNaics = (naics_code: string | null) => ({ ...EMPTY_CHAMBER_DATA, naics_code });
+  const insperity = withRules("Insperity", { excludedNaics: ["2381", "484121", "11"] });
+  it("doesn't meet when the employer's NAICS code starts with an excluded code, and names the one it falls under", () => {
+    expect(brief(check(withNaics("238160"), insperity, "excluded_naics"))).toEqual(["does_not_meet", "Insperity won't take NAICS 2381; this employer's NAICS code is 238160."]);
+    expect(check(withNaics("484121"), insperity, "excluded_naics").status).toBe("does_not_meet");
+    expect(check(withNaics("111110"), insperity, "excluded_naics").status).toBe("does_not_meet");
+  });
+  it("meets when no excluded code is the start of the employer's", () => {
+    expect(brief(check(withNaics("541211"), insperity, "excluded_naics"))).toEqual(["meets", "Insperity won't take NAICS 2381, 484121, 11; this employer's NAICS code is 541211."]);
+    // A longer excluded code never matches a shorter one it starts with: 484121 excludes nothing but 484121.
+    expect(check(withNaics("484110"), insperity, "excluded_naics").status).toBe("meets");
+  });
+  it("can't tell until the employer's NAICS code is given, and never reads the free-text industry in its place", () => {
+    expect(brief(check({ ...withNaics(null), industry: "Roofing contractor" }, insperity, "excluded_naics"))).toEqual(["unknown", "Insperity won't take NAICS 2381, 484121, 11; this employer's NAICS code isn't given yet."]);
+  });
+  it("meets when the PEO excludes no NAICS codes", () => {
+    expect(brief(check(withNaics("238160"), withRules("Insperity", { excludedNaics: [] }), "excluded_naics"))).toEqual(["meets", "Insperity excludes no NAICS codes."]);
   });
 });
 

@@ -1248,3 +1248,13 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 3. Red once on the outsider step: `quote_comparison_notes` is closed to the API (403), not filtered to nothing. The step now holds that, and that the outsider's call to `opportunity_quote_comparison` is refused while the agent's same call answers with the note.
 4. Mutation: the comparison's percent-of-payroll wording changed in the app, the spec red; put back.
 5. `npx playwright test`: 39 passed.
+
+## Two more eligibility rules (ADR 0031): peo_appetite_rules.sql, 20261212090000_peo_appetite_rules.sql
+
+1. `peoCatalog.test.ts`: the fixed order of checks (seven now) and nine cases for the two rules, before any code. Nine red; green after `RULE_PARTS_IN_ORDER`, `EligibilityRules`, `RULE_KEYS`, `PART_NAMES`, the parser and two cases in `peoFit`. Typecheck then named fourteen test files whose hand-built rules lacked the two keys.
+2. `peoEditor.test.ts` (shape, `showRule`, a round trip through `profilePayload` and `parseProfileVersion`) and `AdvisorPeosPage.test.tsx` (the editor takes both, each sourced). The page needed no change: it renders from the table of rules.
+3. `supabase/tests/peo_appetite_rules.sql`, 7 cases with the migration: green on first run (it could not run before the migration). `schemaSync.test.ts` red on the cap and the NAICS pattern until it read the new migration.
+4. Mutation run. Browser: the mod's boundary, prefix matching, the NAICS "not given" case, duplicate codes and three decimal places, each red. One survived: dropping the guard for an intake with no mod field at all. Added a case for an intake saved before the field (it threw on `toFixed`); now red.
+5. The unit run: `manuscript.test.ts`, `QuoteRequestsPanel.test.tsx` and `PEOMatchTab.test.tsx` listed five checks; they list seven.
+6. SQL: `data_isolation.sql` red until the new migration was in its list. A mutation dropping the NAICS shape check from the migration: red ("a one-digit NAICS code was allowed").
+7. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (401 files, 7,868 tests), `npm run build`, `supabase/tests/run.sh` (all 152 files), `npx playwright test` (40 passed).

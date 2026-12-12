@@ -18,7 +18,7 @@ const profile = (over: Partial<RequirementProfile> = {}): RequirementProfile => 
     { category: "workers_comp_loss_runs", description: "Three years of loss runs" },
     { category: "payroll_report", description: "Last quarter's payroll register" },
   ],
-  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+  rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
   extraQuestions: [{ key: "fleet", text: "Do you run a fleet?", kind: "yes_no" }, { key: "vans", text: "How many vans?", kind: "number" }],
   sources: {},
   publishedAt: "2026-11-01T00:00:00Z",

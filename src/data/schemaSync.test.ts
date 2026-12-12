@@ -409,6 +409,7 @@ describe("server and client intake rules agree", () => {
       source_name: PROFILE_CAPS.sourceName,
       link: PROFILE_CAPS.link,
       headcount: PROFILE_CAPS.headcount,
+      experience_mod: PROFILE_CAPS.experienceMod,
     });
   });
 
@@ -436,7 +437,8 @@ describe("server and client intake rules agree", () => {
   });
 
   it("checks a question's key, a class code, a link and a contact's email with the database's own patterns", () => {
-    const sql = readFileSync("supabase/migrations/20261115090000_peo_requirement_profiles.sql", "utf8");
+    // The NAICS pattern came with the rule it checks (20261212090000, ADR 0031).
+    const sql = ["20261115090000_peo_requirement_profiles.sql", "20261212090000_peo_appetite_rules.sql"].map((f) => readFileSync(`supabase/migrations/${f}`, "utf8")).join("\n");
     for (const pattern of Object.values(PROFILE_PATTERNS)) expect(sql).toContain(`'${pattern}'`);
   });
 

@@ -937,7 +937,7 @@ describe("the PEOs page's reads and writes", () => {
   it("saves the whole draft, and records a re-check with the new sources, as the database takes them", async () => {
     rpc.mockResolvedValue({ data: {}, error: null });
     await savePeoDraft(1, { neededToQuote: [], neededBeforeSigning: [], censusLayout: null, documents: [], extraQuestions: [], contacts: [],
-      rules: { minHeadcount: 5, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+      rules: { minHeadcount: 5, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
       sources: { min_headcount: { kind: "document", name: "Guide", checkedOn: "2026-11-01" } } }, { draftRevision: "r3", inUseVersion: 2 });
     expect(rpc).toHaveBeenCalledWith("admin_save_peo_profile", { p_peo_id: 1, p_draft_revision: "r3", p_in_use_version: 2, p_profile: expect.objectContaining({
       min_headcount: 5, sources: { min_headcount: { kind: "document", name: "Guide", checked_on: "2026-11-01" } } }) });
@@ -951,7 +951,7 @@ describe("the PEOs page's reads and writes", () => {
   it("shows the database's own words when it refuses a save", async () => {
     failWith({ message: "A census file is CSV or xlsx", code: "22023" });
     const err = await caught(() => savePeoDraft(1, { neededToQuote: [], neededBeforeSigning: [], censusLayout: null, documents: [], extraQuestions: [], contacts: [],
-      rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null }, sources: {} }, { draftRevision: null, inUseVersion: null }));
+      rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null }, sources: {} }, { draftRevision: null, inUseVersion: null }));
     expect(err.message).toBe("A census file is CSV or xlsx");
   });
 });

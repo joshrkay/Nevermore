@@ -69,7 +69,7 @@ describe("buildSupplement: from a version certified before extra answers were ke
 describe("supplementPeos: whose supplement is offered", () => {
   const peo = (id: number, name: string, questions = QUESTIONS, listed = true): PeoRecord => ({ id, name, listed, lastVerified: null, profile: {
     version: 1, neededToQuote: [], neededBeforeSigning: [], censusLayout: null, documents: [], extraQuestions: questions, sources: {}, publishedAt: null,
-    rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null },
+    rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null },
   } });
   const catalog = [peo(3, "Justworks"), peo(5, "TriNet"), peo(9, "Oasis"), peo(11, "ADP TotalSource", [])];
 

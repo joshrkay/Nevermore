@@ -63,7 +63,7 @@ describe("parsePeoCatalog", () => {
       neededBeforeSigning: ["payroll_vendor"],
       censusLayout: { peo: "TriNet", format: "xlsx", template: null, columns: [{ header: "Last Name", from: "last_name" }, { header: "SSN", from: null }] },
       documents: [{ category: "workers_comp_loss_runs", description: "Three years of loss runs" }],
-      rules: { minHeadcount: 5, statesServed: ["CA", "NY"], excludedIndustries: ["Trucking"], excludedClassCodes: ["7219"], minEnrolmentPercent: 75 },
+      rules: { minHeadcount: 5, statesServed: ["CA", "NY"], excludedIndustries: ["Trucking"], excludedClassCodes: ["7219"], minEnrolmentPercent: 75, maxExperienceMod: null, excludedNaics: null },
       extraQuestions: [
         { key: "uses_drivers", text: "Do any employees drive for work?", kind: "yes_no" },
         { key: "union", text: "Which union?", kind: "choice", choices: ["None", "Teamsters"] },

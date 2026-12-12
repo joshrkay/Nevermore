@@ -209,7 +209,7 @@ Something the prospect still owes on an intake: a required field with no answer,
 _Avoid_: gap, missing item, to-do, issue
 
 **Eligibility check**:
-A test of the intake's answers against what a PEO accepts, such as its minimum headcount, the states it serves, or the workers' comp class codes it excludes (how a PEO's industry exclusions are compared, since the intake's industry is free text). The rules come from the PEO's **Requirement profile** in use. It passes, fails, or can't be told yet: it can't be told until the PEO's own materials have been checked for that fact. A failed check is a warning, never a reason to hide or rule out a PEO. It is not an open item.
+A test of the intake's answers against what a PEO accepts, such as its minimum headcount, the states it serves, the workers' comp class codes it excludes (how a PEO's industry exclusions are compared, since the intake's industry is free text), the highest workers' comp experience mod it takes, or the NAICS codes it won't take, each covering every code that starts with it (ADR 0031). The rules come from the PEO's **Requirement profile** in use. It passes, fails, or can't be told yet: it can't be told until the PEO's own materials have been checked for that fact. A failed check is a warning, never a reason to hide or rule out a PEO. It is not an open item.
 _Avoid_: requirement, open item
 
 **Minimum participation**:

@@ -56,6 +56,8 @@ describe("PEOMatchTab", () => {
       "Can't tell yet · Excluded industries: TriNet's excluded industries aren't checked yet.",
       "Can't tell yet · Excluded class codes: TriNet's excluded class codes aren't checked yet.",
       "Can't tell yet · Minimum participation: TriNet's minimum participation isn't checked yet.",
+      "Can't tell yet · Maximum experience mod: TriNet's maximum experience mod isn't checked yet.",
+      "Can't tell yet · Excluded NAICS codes: TriNet's excluded NAICS codes aren't checked yet.",
     ]);
   });
 
