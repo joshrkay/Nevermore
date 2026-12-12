@@ -14,6 +14,7 @@ import {
   type PeoCompletenessEntry,
 } from "@/data/peoCompleteness";
 import { localToday, staleProfileWarning } from "@/data/peoProfiles";
+import { readinessLine, sendReadiness } from "@/data/sendReadiness";
 import { formatDay, isOpenQuoteRequest, updateFrom } from "@/data/quoteRequests";
 import { documentFile, type QuoteRequestMessageRow, type QuoteRequestRow } from "@/lib/advisorApi";
 import { recordSubmissionFileDownload } from "@/lib/activityReports";
@@ -89,6 +90,18 @@ const MissingBox = ({ title, items, quiet }: { title: string; items: readonly Ne
   );
 };
 
+/** Lines of words under a heading, as the boxes beside "Needed to quote" show them: answers that don't agree, paperwork out of date (ADR 0034). */
+const WordsBox = ({ title, lines }: { title: string; lines: readonly { key: string; text: string }[] }) => {
+  const id = useId();
+  if (lines.length === 0) return null;
+  return (
+    <section aria-labelledby={id} className="rounded-lg bg-muted p-3">
+      <h5 id={id} className="text-xs font-medium">{title}</h5>
+      <ul className="mt-1 space-y-1 text-sm">{lines.map((l) => <li key={l.key}>{l.text}</li>)}</ul>
+    </section>
+  );
+};
+
 const PeoCard = ({ entry, certified, chosen, sent, askBlocked, onDraft, today, fileId, companyName, builtFrom, bundle }: {
   entry: PeoCompletenessEntry;
   certified: CertifiedVersion;
@@ -108,7 +121,9 @@ const PeoCard = ({ entry, certified, chosen, sent, askBlocked, onDraft, today, f
   const [asking, setAsking] = useState(false);
   const { peo, completeness: c } = entry;
   const stale = staleProfileWarning(peo, today);
-  const anything = c.toQuote.length + c.beforeSigning.length > 0;
+  // Before sending (ADR 0034): what it needs to quote, answers that disagree and paperwork too old, as of the certification on record.
+  const readiness = sendReadiness(certified.intake, certified.documents, peo.profile, peo.id, today, bundle.submission ? (bundle.submission.certified_at ?? bundle.submission.signed_at) : null);
+  const anything = c.toQuote.length + c.beforeSigning.length + readiness.disagree.length + readiness.stale.length > 0;
   const census = certified.intake.data.census;
   const supplement = supplementFor(peo, { certified: certified.intake.extraAnswers, fileId, version: certified.version, companyName });
   // The same for every PEO: no profile asks anything else of it.
@@ -127,6 +142,7 @@ const PeoCard = ({ entry, certified, chosen, sent, askBlocked, onDraft, today, f
         )}
       </div>
       <p className="text-sm text-muted-foreground">{missingLine(c)}</p>
+      <p className={`text-sm font-medium ${readiness.ready ? "text-success" : "text-warning"}`}>{readinessLine(readiness)}</p>
       {stale && (
         <p className="text-xs text-warning flex items-start gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
@@ -148,6 +164,8 @@ const PeoCard = ({ entry, certified, chosen, sent, askBlocked, onDraft, today, f
             <div id={`${id}-missing`} className="grid gap-2 sm:grid-cols-2">
               <MissingBox title="Needed to quote" items={c.toQuote} />
               <MissingBox title="Needed only before signing" items={c.beforeSigning} quiet />
+              <WordsBox title="Answers that don't agree" lines={readiness.disagree.map((d) => ({ key: d.key, text: `${d.label}: ${d.detail}` }))} />
+              <WordsBox title="Out of date" lines={readiness.stale.map((d) => ({ key: d.key, text: `${d.label}: ${d.detail}` }))} />
             </div>
           )}
         </>
