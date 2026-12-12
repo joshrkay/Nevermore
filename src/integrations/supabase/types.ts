@@ -1140,6 +1140,8 @@ export type Database = {
           p_current_provider: string | null
           p_firm_id?: string | null
           p_version?: number | null
+          // The industry's NAICS code (20261212100000, ADR 0032): not sent keeps the account's, '' clears it, six digits set it.
+          p_naics_code?: string | null
         }
         Returns: Json
       }
