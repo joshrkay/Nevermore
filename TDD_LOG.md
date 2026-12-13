@@ -1277,3 +1277,10 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 4. The demo intake shows one (28 stated, a sample census of 5): left as it is, a fair catch.
 5. Mutations, each red: the census tolerance, COBRA counted as employees, the oldest loss year read as the newest, the mod's tolerance, checking states before any are given, the FEIN count, the current carrier.
 6. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `npm test` (402 files, 7,889 tests), `npm run build`, `npx playwright test` (40 passed). No migration, so no SQL change.
+
+## Before sending (ADR 0034): sendReadiness.ts
+
+1. `sendReadiness.test.ts`, 6 cases before the module (red on the missing module), then green.
+2. `AdvisorSubmissionPage.test.tsx`, two cases with the date pinned (the page's other tests read the real clock, and the fixture's certification turns 90 days old on 2026-12-30): red, then green after the card's line and its two boxes. The panel's existing rule that nothing in it says "ready" changed the words for an empty verdict to "Nothing to fix before sending".
+3. Mutations: the loss-run age, the newest valuation read as the oldest, a rate for this year called old, the certification's age, each red. One survived: "ready" read from what the PEO needs alone. Added a case (complete for the PEO, answers disagree), red, then green.
+4. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `npm test` (403 files, 7,898 tests), `npm run build`, `npx playwright test` (40 passed).

@@ -1957,6 +1957,42 @@ describe("AdvisorSubmissionPage", () => {
       expect(within(trinet).queryByRole("button", { name: /Additional questions/ })).not.toBeInTheDocument();
     });
 
+    // ADR 0034. Catches: a submission sent while its answers disagree or its paperwork is too old to underwrite from, with nothing on the PEO's card to say so.
+    it("says on each PEO's card what to fix before sending: what it needs, answers that don't agree, paperwork out of date", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 11, 12, 12));
+      try {
+        const stale = { ...signedData, states: ["OR"], hq_state: "CA", loss_history: [{ policy_year: 2025, valuation_date: "2026-06-30" }] };
+        api.loadSubmission.mockResolvedValue(detail({ data: stale, submission: { ...detail().submission!, chamber_data: stale } }));
+        renderPage();
+        const needs = await panel();
+        const justworks = (await within(needs).findByRole("heading", { name: "Justworks" })).closest("article")!;
+        // Complete for Justworks, and still not to send: answers disagree and the loss runs are old, whatever the PEO.
+        expect(justworks).toHaveTextContent("Everything it needs to quote is on file");
+        expect(justworks).toHaveTextContent("Before sending: 1 answer that doesn't agree · 1 out of date");
+        const trinet = within(needs).getByRole("heading", { name: "TriNet" }).closest("article")!;
+        expect(trinet).toHaveTextContent("Before sending: 1 answer and 1 document missing · 1 answer that doesn't agree · 1 out of date");
+        fireEvent.click(within(justworks).getByRole("button", { name: "Show what's missing" }));
+        expect(within(justworks).getByRole("region", { name: "Answers that don't agree" })).toHaveTextContent("Headquarters state: Your headquarters is in CA, which isn't among your states of operation (OR).");
+        expect(within(justworks).getByRole("region", { name: "Out of date" })).toHaveTextContent("Loss runs: Valued Jun 30, 2026, more than 90 days ago.");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says there is nothing to fix before sending when there isn't, and never that a PEO is ready or ranked", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 10, 11, 12));
+      try {
+        renderPage();
+        const justworks = (await within(await panel()).findByRole("heading", { name: "Justworks" })).closest("article")!;
+        expect(justworks).toHaveTextContent("Nothing to fix before sending");
+        expect(within(justworks).queryByRole("button", { name: "Show what's missing" })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("opens what a PEO still needs in place: what it needs to quote, and apart what it needs only before signing", async () => {
       renderPage();
       const needs = await panel();

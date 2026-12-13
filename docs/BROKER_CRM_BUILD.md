@@ -1953,3 +1953,14 @@ The research's recommendation for the next build: catch contradictions before a 
 | D-2491 | **They are open items**, reason "Doesn't match", with `detail` (both answers) and `about` (the answer to look at), after the census and rate items. Never blocking, not counted by the advisor queue (its SQL copy is unchanged), never an item of a field's own |
 | D-2492 | **Review** shows "Answers that don't agree" between Recommended and Needs your review, each with Go to the answer (its row, or its section when the row isn't drawn). The packet lists each as "Label — doesn't match: sentence" |
 | D-2493 | **Not built**: census payroll against a register, NAICS against class codes, premium against loss runs; Lenore raising them in conversation |
+
+## Before sending: one line per PEO
+
+The founder's choice of the next build (2026-12-12): one verdict per PEO, with freshness (ADR 0034). No migration.
+
+| # | Decision |
+| --- | --- |
+| D-2500 | **`sendReadiness`** puts together Complete for a PEO's `toQuote`, the cross-checks and `staleItems`; ready only when all three are empty. Before-signing items never count |
+| D-2501 | **Out of date** (90 days, `FRESH_DAYS`): the newest ISO loss-run valuation date; an unemployment rate for a year before today's; the certification (`certified_at`, else `signed_at`). A date written otherwise is never called old |
+| D-2502 | **On the PEO's card** (submission page): "Nothing to fix before sending" or "Before sending: … missing · … that don't agree · … out of date", under the missing line; "Show what's missing" gains "Answers that don't agree" and "Out of date". Never "ready", never a block |
+| D-2503 | **Not built**: the medical renewal date (free text); the verdict on the opportunity's quotes panel and in Send to several PEOs; questionnaire validity |
