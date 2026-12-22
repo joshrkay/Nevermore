@@ -55,6 +55,13 @@ export interface AnnualTotal {
 const cents = (n: number) => Math.round(n * 100) / 100;
 /** Dollars to the cent, as every figure of a comparison is written: in a cell and in the arithmetic alike. */
 export const dollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/**
+ * A rate per $100 of payroll: to the cent, and further when the rate goes further ("$0.165"). Rates are often quoted to a thousandth, and one rounded on screen would neither
+ * match the quote nor give the amount worked out from it.
+ */
+export const rateDollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
+/** Two class codes or plan names are the same whatever their letter case, as the database holds each once (quote_workers_comp_valid, quote_medical_valid). */
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const sumOf = (parts: CountedPart[]) => (parts.length === 0 ? null : cents(parts.reduce((s, p) => s + p.amount, 0)));
 
@@ -99,11 +106,11 @@ function workersCompFromRates(quote: ComparedQuote, basis: ComparisonBasis): Cou
   const missing: string[] = [];
   let amount = 0;
   for (const c of basis.byClass.filter((x) => x.payroll > 0)) {
-    const rate = quote.workersComp.find((r) => r.state === c.state && r.classCode === c.classCode);
+    const rate = quote.workersComp.find((r) => same(r.state, c.state) && same(r.classCode, c.classCode));
     if (!rate) { missing.push(`${c.state} ${c.classCode}`); continue; }
     const part = cents((c.payroll / 100) * rate.rate);
     amount += part;
-    lines.push(`${c.state} ${c.classCode}: ${dollars(c.payroll)} ÷ 100 × ${dollars(rate.rate)} = ${dollars(part)}`);
+    lines.push(`${c.state} ${c.classCode}: ${dollars(c.payroll)} ÷ 100 × ${rateDollars(rate.rate)} = ${dollars(part)}`);
   }
   if (missing.length > 0) return { area, why: `the quote has no rate for ${missing.join(", ")}` };
   amount = cents(amount);
@@ -127,9 +134,10 @@ function planYear(name: string, rates: Record<QuoteTier, number | null>, basis: 
 function medicalFromQuote(quote: ComparedQuote, basis: ComparisonBasis): CountedPart | UncountedPart | null {
   if (!quote.medical) return null;
   const area = "medical" as const;
-  const plans = [...new Set(quote.medical.map((m) => m.plan))];
+  // "Gold PPO" on one line and "gold ppo" on the next are one plan, named as it was written first: taken as two, neither would have every tier's rate.
+  const plans = quote.medical.map((m) => m.plan).filter((plan, i, all) => all.findIndex((other) => same(other, plan)) === i);
   const worked = plans.map((plan) => {
-    const rate = (tier: QuoteTier) => quote.medical!.find((m) => m.plan === plan && m.tier === tier)?.monthly ?? null;
+    const rate = (tier: QuoteTier) => quote.medical!.find((m) => same(m.plan, plan) && m.tier === tier)?.monthly ?? null;
     return { plan, result: planYear(plan, { employee_only: rate("employee_only"), employee_spouse: rate("employee_spouse"), employee_children: rate("employee_children"), family: rate("family") }, basis) };
   });
   const ok = worked.flatMap((w) => ("amount" in w.result ? [{ plan: w.plan, ...w.result }] : []));

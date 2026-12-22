@@ -1084,6 +1084,11 @@ describe("useChamberSession", () => {
       expect(updates).toHaveLength(0);
       expect(result.current.saveStatus).toBe("failed");
 
+      // What was typed is only on this page, so leaving asks first.
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(true);
+
       insertError = null;
       // An older draft must not be loaded over what was just typed.
       latestRow = { id: "s7" };
@@ -2568,6 +2573,24 @@ describe("useChamberSession", () => {
       await act(async () => { await result.current.retrySave(); });
       expect(updates[0].filters).toEqual({ id: "s7", data_version: 2 });
       expect(updates[0].payload.chamber_data).toMatchObject({ company_name: "Acme Unsaved" });
+    });
+
+    it("keeps the answers to a PEO's own questions too, and restores them", async () => {
+      const extra = { "3": { vehicles: { question: "Do employees drive for work?", kind: "yes_no" as const, value: true, status: "confirmed" as const, source: { kind: "prospect_edit" as const }, updated_at: "2026-11-13T10:00:00.000Z" } } };
+      const first = renderHook(() => useChamberSession());
+      await startIntake(first.result);
+      act(() => first.result.current.updateExtraAnswers(() => extra));
+      await waitFor(() => expect(stored()?.extra_answers).toEqual(extra));
+      first.unmount();
+
+      keptCopy({ extra_answers: extra });
+      resumeRow = savedRow();
+      const { result } = renderHook(() => useChamberSession("s7"));
+      await waitFor(() => expect(result.current.backupOffer).not.toBeNull());
+      expect(result.current.extraAnswers).toEqual({});
+      act(() => result.current.restoreBackup());
+      expect(result.current.extraAnswers).toEqual(extra);
+      expect(result.current.chamberData.company_name).toBe("Acme Unsaved");
     });
 
     it("warns when the intake was saved from somewhere else since", async () => {

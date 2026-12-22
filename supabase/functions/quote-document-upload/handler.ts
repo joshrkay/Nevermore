@@ -130,8 +130,18 @@ export async function handleQuoteDocumentUpload(req: Request, deps: QuoteDocumen
     return reply({ document: { attachment_id: attachmentId, file_name: fileName, status: "blocked" } }, 200);
   }
   const path = `${folder}/${attachmentId}-${storageKeyName(fileName)}`;
-  await service.storage.from("peo-mail").upload(path, bytes, { contentType: STORED_CONTENT_TYPE, upsert: true });
-  await service.rpc("finish_inbound_attachment", { p_attachment_id: attachmentId, p_verdict: scan.verdict, p_bucket: "peo-mail", p_path: path, p_sha256: await sha256Hex(bytes) });
-  await agent.rpc("attach_quote_document", { p_quote_id: Number(quoteId), p_attachment_id: attachmentId });
+  // "Stored" is said only when all three steps worked: an agent told a file is saved doesn't look again, and the quote would point at a file nobody can open. The attachment
+  // of a failed one stays pending, as it does when the scanner is busy, and the agent uploads the file again.
+  const failed = (step: string, error: unknown) => {
+    const code = (error as { code?: unknown } | null)?.code;
+    deps.log(`QUOTE_DOCUMENT_${step}_FAILED request=${requestId} quote=${quoteId} attachment=${attachmentId} code=${typeof code === "string" ? code.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) : "unknown"}`);
+    return refuse(500, "internal", "The quote document couldn't be saved. Upload it again.");
+  };
+  const { error: storeError } = await service.storage.from("peo-mail").upload(path, bytes, { contentType: STORED_CONTENT_TYPE, upsert: true });
+  if (storeError) return failed("STORE", storeError);
+  const { error: settleError } = await service.rpc("finish_inbound_attachment", { p_attachment_id: attachmentId, p_verdict: scan.verdict, p_bucket: "peo-mail", p_path: path, p_sha256: await sha256Hex(bytes) });
+  if (settleError) return failed("SETTLE", settleError);
+  const { error: attachError } = await agent.rpc("attach_quote_document", { p_quote_id: Number(quoteId), p_attachment_id: attachmentId });
+  if (attachError) return failed("ATTACH", attachError);
   return reply({ document: { attachment_id: attachmentId, file_name: fileName, status: "stored" } }, 200);
 }

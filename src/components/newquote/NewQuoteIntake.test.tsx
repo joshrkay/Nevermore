@@ -183,6 +183,17 @@ describe("Invite the contact (CRM-Q2.2, D-1873, D-1909)", () => {
     expect(brokerIntake.inviteClient).toHaveBeenCalledWith({ intakeId: "i1", email: "lucia@harborview.example", name: "Lucia Torres" });
   });
 
+  // Break caught: a double click sends the contact two emails, and the second link stops the first from working.
+  it("sends one invitation however often Send invitation is clicked while it is on its way", async () => {
+    getOpportunityPage.mockResolvedValue(page({ intake: draftIntake() }));
+    brokerIntake.inviteClient.mockReturnValue(new Promise(() => undefined));
+    const { user, dialog } = await open();
+    await user.click(await within(dialog).findByRole("button", { name: "Invite Lucia" }));
+    await user.dblClick(within(dialog).getByRole("button", { name: "Send invitation" }));
+    expect(brokerIntake.inviteClient).toHaveBeenCalledTimes(1);
+    expect(within(dialog).getByRole("button", { name: "Send invitation" })).toBeDisabled();
+  });
+
   // Break caught: two buttons for one invitation (D-1909): "The contact does it all" promised a hand-over where the broker steps back, but sent the same link as the other, so the agent could not tell what
   // either would do. One button, named for the person it invites, that shows where the invitation goes and sends nothing until Send invitation.
   it("has one invitation button, named for the contact, and sends nothing until Send invitation is pressed", async () => {

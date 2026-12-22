@@ -95,6 +95,8 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
   const [firmApproved, setFirmApproved] = useState<boolean | null>(null);
   const blockers = sendBlockers(p.stage, firmApproved);
   const [busy, setBusy] = useState(false);
+  // The PEO being sent to now, and its place among them: each send takes some seconds (its files are made and stored first), and they go one after another.
+  const [sending, setSending] = useState<{ peo: string; at: number; of: number } | null>(null);
   // The PEOs the employer was asked to add from here (CRM-Q2.5), so the ask isn't made twice.
   const [asked, setAsked] = useState<string[]>([]);
   const [askFailed, setAskFailed] = useState<Record<string, string>>({});
@@ -183,6 +185,8 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
   // CRM-Q2.5: the employer's say is read and none of the listed PEOs is authorized, so there is nothing to continue with.
   const noneAuthorized = !!authorizations && choices.every((c) => stateOf(c) !== "authorized");
   const going = chosen.filter((c) => stopOf(c) === null);
+  // A chosen PEO whose people aren't read yet has nobody to be sent to: Send waits for them, or that PEO would fail for a reason that isn't true.
+  const readingContacts = chosen.some((c) => contexts[c.peo] === undefined);
 
   // One PEO's send, one at a time as each locks the submission's pipeline row; a refusal stops this PEO alone. `retry`: it failed in the send itself, so it may be tried again.
   const sendOne = async (c: Choice): Promise<Outcome> => {
@@ -205,7 +209,14 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
 
   const send = async () => {
     const done: Outcome[] = [];
-    for (const c of chosen) done.push(await sendOne(c));
+    try {
+      for (const [i, c] of chosen.entries()) {
+        setSending({ peo: c.peo, at: i + 1, of: chosen.length });
+        done.push(await sendOne(c));
+      }
+    } finally {
+      setSending(null);
+    }
     setOutcomes(done);
     setStep("done");
     if (done.some((o) => o.sent)) p.onSent();
@@ -302,7 +313,7 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
           {outcomes.map((o) => (
             <li key={o.peo} className={o.sent ? "" : "text-destructive"}>
               {`${o.peo}: ${o.sent ? "Sent" : "Not sent"}. ${o.words}`}
-              {o.retry && <button type="button" onClick={() => void beforeSend(() => retry(o.peo))} className="ml-2 underline underline-offset-2">{`Try again with ${o.peo}`}</button>}
+              {o.retry && <button type="button" disabled={busy} onClick={() => { setBusy(true); void beforeSend(() => retry(o.peo)).finally(() => setBusy(false)); }} className="ml-2 underline underline-offset-2 disabled:opacity-60">{`Try again with ${o.peo}`}</button>}
             </li>
           ))}
         </ul>
@@ -333,7 +344,7 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={busy || going.length === 0 || blockers.length > 0}
+              disabled={busy || readingContacts || going.length === 0 || blockers.length > 0}
               onClick={() => {
                 setBusy(true);
                 void beforeSend(send).finally(() => setBusy(false));
@@ -345,6 +356,11 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
             </button>
             <button type="button" disabled={busy} onClick={() => setStep("choose")} className="min-h-11 px-4 rounded-md border border-border">Back</button>
           </div>
+          {(sending || readingContacts) && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {sending ? `Sending to ${sending.peo}, ${sending.at} of ${sending.of}…` : "Reading who each is sent to…"}
+            </p>
+          )}
         </>
       )}
       <button type="button" disabled={busy} onClick={close} className="min-h-11 px-4 rounded-md border border-border">Close</button>

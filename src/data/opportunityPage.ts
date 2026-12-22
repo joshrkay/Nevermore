@@ -207,6 +207,9 @@ export const dollarsWords = (n: number): string =>
 
 export const adminFeeWords = (pepm: number): string => `${dollarsWords(pepm)} per employee per month`;
 
+/** An administrative fee with the basis it was quoted on (D-723): "2.375% of payroll", "$85 per employee per month". */
+export const quotedFeeWords = (fee: number, basis: string | null): string => (basis === "percent_of_payroll" ? `${fee}% of payroll` : adminFeeWords(fee));
+
 /**
  * What a quote request's status reads (D-424): "Sent", "Acknowledged" or "Question open" with "· N days" while it is open (CRM-Q3.1: the wait keeps counting;
  * the days from the day it was sent to `today`, both YYYY-MM-DD), else the status's own label. The account's lists word a sent request "Waiting"; this page words it as the screen does.

@@ -33,7 +33,8 @@ export function NewAccountFields({ value, onChange, problems = {} }: { value: Ne
       </div>
       <div className="space-y-1">
         <Label htmlFor="nq-account-employees">Employees</Label>
-        <Input id="nq-account-employees" inputMode="numeric" value={value.employees} onChange={set("employees")} />
+        <Input id="nq-account-employees" inputMode="numeric" value={value.employees} onChange={set("employees")} aria-invalid={problems.employees ? true : undefined} />
+        {problems.employees && <p className="text-sm text-destructive">{problems.employees}</p>}
       </div>
       <div className="space-y-1">
         <div className="flex items-baseline justify-between"><Label htmlFor="nq-contact-name">Contact name</Label><Required /></div>

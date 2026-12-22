@@ -210,3 +210,20 @@ describe("the current costs", () => {
     expect(currentCosts(basis({ current: { carrier: null, medicalPlans: [plan], wcCarrier: null, wcAnnualPremium: null } }), "workers_comp")).toBeNull();
   });
 });
+
+describe("the same class code or plan in another letter case", () => {
+  // Catches: a rate the quote gives named as missing, because the census writes the class code in capitals and the quote doesn't (the database holds the two as one).
+  it("matches a class code whatever its case, and shows a rate finer than a cent as it was quoted", () => {
+    const r = annualTotal(quote({ workersComp: [{ state: "OR", classCode: "8810a", rate: 0.165 }] }), "peo", basis({ byClass: [{ state: "OR", classCode: "8810A", employees: 30, payroll: 1_000_000 }] }));
+    expect(r.total).toBe(1_650);
+    expect(r.counted[0].working).toBe("OR 8810A: $1,000,000.00 ÷ 100 × $0.165 = $1,650.00");
+  });
+
+  // Catches: one plan written two ways taken as two plans, neither with every tier's rate, so medical drops out of the total.
+  it("takes a plan written in two cases as one", () => {
+    const r = annualTotal(quote({ medical: [{ plan: "Gold PPO", tier: "employee_only", monthly: 600 }, { plan: "gold ppo", tier: "family", monthly: 1800 }] }), "peo",
+      basis({ tiers: { EE: 10, "EE+SP": 0, "EE+CH": 0, FAM: 1, WAIVE: 0, unknown: 0 } }));
+    expect(r.total).toBe((10 * 600 + 1800) * 12);
+    expect(r.counted[0].working).toBe("Gold PPO: 12 months × (10 × $600.00 employee only + 1 × $1,800.00 family) = $93,600.00");
+  });
+});

@@ -43,6 +43,8 @@ interface Options {
   mailbox?: Record<string, unknown> | null;
   user?: { id: string; is_anonymous?: boolean } | null;
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** How many times recording a message that went fails before it works. */
+  completeFails?: number;
 }
 
 async function setup(o: Options = {}) {
@@ -53,12 +55,14 @@ async function setup(o: Options = {}) {
     : o.mailbox;
   const calls: [string, Record<string, unknown>][] = [];
   const logs: string[] = [];
+  let completeFails = o.completeFails ?? 0;
   const service: SendMailClient = {
     rpc: async (fn, args) => {
       calls.push([fn, args]);
       if (fn === "claim_conversation_mail") return { data: o.claimed ?? [{ event_id: "e1", attempt: 1, message: MESSAGE }], error: null };
       if (fn === "claim_peo_mail") return { data: o.peoClaimed ?? [], error: null };
       if (fn === "mailbox_secret") return { data: mailbox, error: null };
+      if (fn === "complete_conversation_mail" && completeFails-- > 0) return { data: null, error: { code: "57014" } };
       if (fn === "complete_conversation_mail" || fn === "fail_conversation_mail") return { data: true, error: null };
       return { data: null, error: null };
     },
@@ -85,6 +89,26 @@ async function setup(o: Options = {}) {
   };
   return { deps, calls, logs, fetchFn };
 }
+
+describe("send-mail: recording a message that went", () => {
+  const recorded = (s: { calls: [string, Record<string, unknown>][] }, fn: string) => s.calls.filter(([f]) => f === fn);
+
+  // Break caught: one database hiccup after the provider took the message leaves it claimed, so it is claimed again when the lease ends and sent a second time.
+  it("tries again when the database doesn't record it, and sends it once", async () => {
+    const s = await setup({ completeFails: 2 });
+    expect(await (await handleSendMailRequest(post(), s.deps)).json()).toMatchObject({ sent: 1, failed: 0 });
+    expect(recorded(s, "complete_conversation_mail")).toHaveLength(3);
+    expect(recorded(s, "fail_conversation_mail")).toEqual([]);
+    expect(s.fetchFn.mock.calls.filter(([url]) => url.includes("gmail.googleapis.com"))).toHaveLength(1);
+  });
+
+  it("ends it as uncertain, never to be sent again, when it can't be recorded at all", async () => {
+    const s = await setup({ completeFails: 99 });
+    expect(await (await handleSendMailRequest(post(), s.deps)).json()).toMatchObject({ sent: 0, failed: 1 });
+    expect(recorded(s, "fail_conversation_mail")[0][1]).toMatchObject({ p_event_id: "e1", p_kind: "uncertain", p_retry_in_seconds: null });
+    expect(s.logs.join("\n")).toContain("SEND_MAIL_UNRECORDED event=e1");
+  });
+});
 
 const post = (token: string | null = "service-key", method = "POST") =>
   new Request("https://x.example/send-mail", { method, headers: token ? { Authorization: `Bearer ${token}` } : {}, body: method === "POST" ? "{}" : undefined });

@@ -427,6 +427,14 @@ describe("OpportunityPage: the quotes", () => {
     expect(within(panel).queryByRole("link", { name: /Compare/ })).toBeNull();
   });
 
+  // Catches: a PEO that quoted a percent of payroll reading "Not yet", as if it gave no fee.
+  it("points a quoted PEO with no monthly fee at the comparison", async () => {
+    client.getOpportunityPage.mockResolvedValue(page({ quotes: [{ ...quoted, adminFeePepm: null }] }));
+    renderPage();
+    const panel = await screen.findByRole("region", { name: /^Quotes/ });
+    expect(cell(within(panel).getAllByRole("row")[1], "Admin fee")).toHaveTextContent("See the comparison");
+  });
+
   // Catches: "Sent · N days" shown for a quote that is no longer waiting, or counted from the wrong day, or "1 days".
   it("counts the days a quote has been sent while it is sent", async () => {
     client.getOpportunityPage.mockResolvedValue(page({ quotes: [quote(1), quote(2, { sentOn: "2026-11-11" }), quote(3, { sentOn: "2026-11-12" }), quoted] }));

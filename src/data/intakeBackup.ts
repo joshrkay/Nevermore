@@ -27,6 +27,8 @@ export interface IntakeBackup {
   chamber_data: Record<string, unknown>;
   field_provenance: Record<string, unknown>;
   transcript: unknown[];
+  /** The answers to PEOs' own questions (src/data/extraAnswers.ts). Absent on a copy written before they were kept. */
+  extra_answers?: Record<string, unknown>;
 }
 
 const keyFor = (userId: string, sessionId: string) => `${BACKUP_PREFIX}${userId}:${sessionId}`;
@@ -91,6 +93,7 @@ function backupProblem(value: unknown, userId: string, sessionId: string, now: n
   if (Number.isNaN(savedAt)) return "no time";
   if (now - savedAt > BACKUP_MAX_AGE_MS) return "too old";
   if (!isRecord(value.chamber_data) || !isRecord(value.field_provenance) || !Array.isArray(value.transcript)) return "not the shape written";
+  if (value.extra_answers !== undefined && !isRecord(value.extra_answers)) return "not the shape written";
   const issues = validateChamberData(value.chamber_data);
   if (issues.length > 0) return `answers break the intake schema at ${issues.map((issue) => issue.path).join(", ")}`;
   return null;

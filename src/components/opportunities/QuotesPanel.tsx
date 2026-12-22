@@ -43,7 +43,8 @@ export function QuotesPanel({ page, needs, action, closeReasons = {} }: {
     },
     { header: "Sent", cell: (q) => (q.sentOn ? formatDay(q.sentOn) : notYet), className: "whitespace-nowrap" },
     // A PEO's quote has an admin fee; a carrier's has a premium, which the comparison below shows with the rest of what it quoted.
-    ...(line === "peo" ? [{ header: "Admin fee", cell: (q: OpportunityQuote) => (q.adminFeePepm !== null ? adminFeeWords(q.adminFeePepm) : notYet) }] : []),
+    // This page's read holds only a fee per employee per month: a PEO that quoted a percent of payroll, or no fee, has quoted, so its row points at the comparison, which says which.
+    ...(line === "peo" ? [{ header: "Admin fee", cell: (q: OpportunityQuote) => (q.adminFeePepm !== null ? adminFeeWords(q.adminFeePepm) : q.status === "quoted" ? muted("See the comparison") : notYet) }] : []),
     { header: "Expires", cell: (q) => (q.quoteExpiresOn ? formatDay(q.quoteExpiresOn) : notYet), className: "whitespace-nowrap" },
     {
       header: "Still needs",

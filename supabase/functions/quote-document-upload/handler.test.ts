@@ -28,6 +28,8 @@ interface Setup {
   startError?: { code?: string; message?: string };
   /** What attach_quote_document answers with as the agent. */
   attachError?: { code?: string; message?: string };
+  /** What finish_inbound_attachment answers with as the service role. */
+  settleError?: { code?: string; message?: string };
   storeError?: unknown;
   scan?: (body: Uint8Array) => Response | Promise<Response>;
 }
@@ -44,6 +46,7 @@ const setup = (opts: Setup = {}) => {
       if (fn === "start_quote_document_upload") {
         return opts.startError ? { data: null, error: opts.startError } : { data: { attachment_id: 51, message_id: 41, folder: `${INTAKE}/41` }, error: null };
       }
+      if (fn === "finish_inbound_attachment" && opts.settleError) return { data: null, error: opts.settleError };
       if (fn === "attach_quote_document" && opts.attachError) return { data: null, error: opts.attachError };
       return { data: null, error: null };
     },
@@ -169,6 +172,28 @@ describe("quote-document-upload: a quote document recorded by hand, an upload li
     expect(t.stored).toEqual([]);
     expect(t.rpcs.map((r) => r.fn)).toEqual(["start_quote_document_upload"]);
     expect(t.logs.join("\n")).toContain("QUOTE_DOCUMENT_SCAN_UNAVAILABLE attachment=51");
+  });
+
+  // Catches: an agent told "saved" for a file storage never kept, with the thread and the quote pointing at nothing.
+  it("says it couldn't be saved, and settles and names nothing, when storage doesn't keep the file", async () => {
+    const t = setup({ storeError: { message: "quote.pdf: bucket is full" } });
+    const { status, body } = await read(await handleQuoteDocumentUpload(post({ quote_id: "3", file: file(PDF, "quote.pdf") }), t.deps));
+    expect(status).toBe(500);
+    expect(body).toMatchObject({ code: "internal", error: "The quote document couldn't be saved. Upload it again." });
+    expect(t.rpcs.map((r) => r.fn)).toEqual(["start_quote_document_upload"]);
+    expect(t.logs.join("\n")).toContain("QUOTE_DOCUMENT_STORE_FAILED");
+    expect(t.logs.join("\n")).not.toContain("quote.pdf");
+  });
+
+  // Catches: an agent told "saved" for a file the thread still shows as being checked, or that is not the quote's document.
+  it("says it couldn't be saved when the attachment can't be settled or named as the quote's document", async () => {
+    const settle = setup({ settleError: { code: "57014" } });
+    expect((await read(await handleQuoteDocumentUpload(post({ quote_id: "3", file: file(PDF, "quote.pdf") }), settle.deps))).status).toBe(500);
+    expect(settle.rpcs.some((r) => r.fn === "attach_quote_document")).toBe(false);
+    expect(settle.logs.join("\n")).toContain("QUOTE_DOCUMENT_SETTLE_FAILED");
+    const attach = setup({ attachError: { code: "PT409" } });
+    expect((await read(await handleQuoteDocumentUpload(post({ quote_id: "3", file: file(PDF, "quote.pdf") }), attach.deps))).status).toBe(500);
+    expect(attach.logs.join("\n")).toContain("code=PT409");
   });
 
   // Catches: a refusal of the database (not your firm's quote, not an advisor, a closing firm or a support session) shown as a server error, or a file stored and scanned for someone who may not upload.

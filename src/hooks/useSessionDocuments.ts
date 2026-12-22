@@ -238,7 +238,12 @@ export function useSessionDocuments(sessionId: string | null, ensureSession?: ()
         .select(COLUMNS)
         .eq("session_id", sessionId)
         .order("created_at", { ascending: true });
-      if (!data || sessionRef.current !== sessionId) return;
+      if (sessionRef.current !== sessionId) return;
+      if (!data) {
+        // One look that failed (a moment offline) must not be the last: the same list again starts the next wait.
+        setDocs((prev) => [...prev]);
+        return;
+      }
       const fresh = new Map((data as Row[]).map((r) => [r.id, fromLoadedRow(r)]));
       setDocs((prev) => prev.map((d) => (fresh.has(d.id) && !activeRef.current.has(d.id) ? fresh.get(d.id)! : d)));
       // A file this tab uploaded whose scan has now passed is read, as it would have been at once.

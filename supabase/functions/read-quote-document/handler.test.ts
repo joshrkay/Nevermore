@@ -34,6 +34,8 @@ interface Setup {
   budget?: Record<string, boolean>;
   quote?: Record<string, unknown> | null;
   file?: Record<string, unknown> | null;
+  /** Storage paths that answer no file. */
+  missing?: string[];
   /** For a read of several files: the attachments by id, the messages they sit on by id, and whether the quote request is shown (row security). */
   files?: Record<number, Record<string, unknown>>;
   messages?: Record<number, Record<string, unknown>>;
@@ -80,6 +82,7 @@ const setup = (opts: Setup = {}) => {
       from: (bucket) => ({
         download: async (path) => {
           steps.push(`download:${bucket}/${path}`);
+          if (opts.missing?.includes(path)) return { data: null, error: { message: SECRET } };
           const bytes = new TextEncoder().encode(SECRET);
           return { data: { size: bytes.length, arrayBuffer: async () => bytes.buffer } as unknown as Blob, error: null };
         },
@@ -295,6 +298,17 @@ describe("read-quote-document: a file that can't be read", () => {
   });
 });
 
+describe("read-quote-document: a file storage doesn't give", () => {
+  it("says the file couldn't be opened, asks the model nothing, and logs ids only", async () => {
+    const t = setup({ missing: ["intake/9/51-quote.pdf"] });
+    const { status, body } = await read(await handleReadQuoteDocument(post({ quote_id: 7 }), t.deps));
+    expect(status).toBe(500);
+    expect(body.error).toBe("The file couldn't be opened just now. Try again.");
+    expect(t.fetchFn).not.toHaveBeenCalled();
+    expect(t.logs).toEqual([`QUOTE_FILE_DOWNLOAD_FAILED request=${REQUEST} attachment=51`]);
+  });
+});
+
 describe("read-quote-document: an unexpected error", () => {
   it("answers 500 internal and logs the error's class only, never a message that can quote the document", async () => {
     const t = setup({ reader: async () => { throw new TypeError(SECRET); } });
@@ -364,8 +378,66 @@ describe("read-quote-document: several files of one PEO's quote", () => {
       responses: [anthropicReply({}), anthropicReply({})],
     });
     await handleReadQuoteDocument(several([61, 62]), t.deps);
-    const budget = ["anon-key:consume_ai_quota", "service-key:consume_ip_quota", "service-key:consume_global_ai_budget", "model"];
-    expect(t.steps.filter((s) => s.includes("consume_") || s === "model")).toEqual([...budget, ...budget]);
+    // The files are read side by side, so their steps may interleave: by the time of each model call, that many whole budgets have been spent.
+    const spent = { "anon-key:consume_ai_quota": 0, "service-key:consume_ip_quota": 0, "service-key:consume_global_ai_budget": 0 };
+    let asked = 0;
+    for (const step of t.steps) {
+      if (step in spent) spent[step as keyof typeof spent] += 1;
+      if (step === "model") {
+        asked += 1;
+        for (const [name, count] of Object.entries(spent)) expect(count, name).toBeGreaterThanOrEqual(asked);
+      }
+    }
+    expect(asked).toBe(2);
+    expect(Object.values(spent)).toEqual([2, 2, 2]);
+  });
+
+  // Catches: one file's failure throwing away the figures of the others, whose share of the day's budget is already spent.
+  it("keeps what the other files gave when one can't be read just now, and says which failed", async () => {
+    const t = setup({
+      files: { 61: stored(61, "a.pdf"), 62: stored(62, "b.pdf"), 63: stored(63, "gone.pdf") },
+      messages: onThread([61, 62, 63]),
+      missing: ["intake/9/63-gone.pdf"],
+      reader: readsOnePage,
+      // b.pdf's call fails, and so does its one retry.
+      responses: [anthropicReply({ start_on: { value: "2027-01-01", source: 1 } }), new Response(SECRET, { status: 500 }), new Response(SECRET, { status: 500 })],
+    });
+    const { status, body } = await read(await handleReadQuoteDocument(several([61, 62, 63]), t.deps));
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ status: "proposed", proposal: { draft: { startOn: "2027-01-01" } } });
+    expect(body.files).toEqual([
+      { attachment_id: 61, file_name: "a.pdf", status: "extracted" },
+      { attachment_id: 62, file_name: "b.pdf", status: "failed" },
+      { attachment_id: 63, file_name: "gone.pdf", status: "failed" },
+    ]);
+    expect(t.logs.join("\n")).not.toContain("Pinnacle");
+  });
+
+  it("refuses the whole read, saying why, when no file could be read just now", async () => {
+    const t = setup({ files: { 61: stored(61, "a.pdf"), 62: stored(62, "b.pdf") }, messages: onThread([61, 62]), reader: readsOnePage, budget: { consume_global_ai_budget: false } });
+    const { status, body } = await read(await handleReadQuoteDocument(several([61, 62]), t.deps));
+    expect(status).toBe(503);
+    expect(body.code).toBe("daily_cap");
+    expect(t.fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("answers each file in the order asked, whichever is read first, never more than three at once", async () => {
+    let now = 0;
+    let most = 0;
+    const ids = [61, 62, 63, 64, 65];
+    const t = setup({
+      files: Object.fromEntries(ids.map((id) => [id, stored(id, `${id}.pdf`)])),
+      messages: onThread(ids),
+      reader: async (_bytes, name) => {
+        most = Math.max(most, ++now);
+        await new Promise((r) => setTimeout(r, 70 - Number.parseInt(name, 10)));
+        now -= 1;
+        return { status: "encrypted" };
+      },
+    });
+    const { body } = await read(await handleReadQuoteDocument(several(ids), t.deps));
+    expect(body.files.map((f: { attachment_id: number }) => f.attachment_id)).toEqual(ids);
+    expect(most).toBe(3);
   });
 
   it("says where files disagree and proposes neither value", async () => {

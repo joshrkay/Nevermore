@@ -23,3 +23,15 @@ it('lets the prospect choose a proposed table, retaining the original until that
   rerender(<RowsField field="medical_plans" rows={state.data.medical_plans} provenance={state.provenance.medical_plans} onAction={onAction} />);
   expect(screen.queryByRole('group', { name: 'Resolve Current medical plans' })).not.toBeInTheDocument();
 });
+
+it('names the row on screen when a value in it is refused, blank rows above it counted', async () => {
+  const onAction = vi.fn();
+  render(<RowsField field="medical_plans" rows={[]} onAction={onAction} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Add Current medical plans' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Add a row' }));
+  const second = screen.getAllByRole('textbox').filter((box) => box.getAttribute('aria-label')?.endsWith(', row 2'));
+  for (const box of second) await userEvent.type(box, 'not a number');
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(/^Row 2: /);
+  expect(onAction).not.toHaveBeenCalled();
+});

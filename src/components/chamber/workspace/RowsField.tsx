@@ -38,10 +38,11 @@ const RowsField = ({ field, rows, provenance, onAction, hint, offer = [] }: Rows
 
   const save = () => {
     // A row with nothing typed in it is not a row.
-    const typed = draft!
-      .map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== "")))
-      .filter((row) => Object.keys(row).length > 0);
-    for (const [i, row] of typed.entries()) {
+    const trimmed = draft!
+      .map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== "")));
+    const typed = trimmed.filter((row) => Object.keys(row).length > 0);
+    // Checked as shown, blank rows counted, so the row a problem names is the row on screen.
+    for (const [i, row] of trimmed.entries()) {
       const kept = (sanitizeChamberPatch({ [field]: [row] })[field] as Record<string, unknown>[] | undefined)?.[0] ?? {};
       const dropped = columns.find((c) => c.key in row && !(c.key in kept));
       if (dropped) {

@@ -1,6 +1,6 @@
 import { formatDay } from "@/data/accountPage";
 import type { QuoteLine } from "@/data/lines";
-import { adminFeeWords, dollarsWords } from "@/data/opportunityPage";
+import { adminFeeWords, dollarsWords, quotedFeeWords } from "@/data/opportunityPage";
 import type { QuoteRecord, QuoteRequestRow } from "@/lib/advisorApi";
 import { PlaceholderLine } from "@/components/workspace/states";
 
@@ -28,7 +28,11 @@ export function QuoteFigures({ request, line = "peo", current, quotes }: {
         ["Experience modification", ofCurrent(current?.experience_mod != null ? String(current.experience_mod) : null)],
         ["Minimum premium", ofCurrent(current?.minimum_premium != null ? dollarsWords(current.minimum_premium) : null)],
       ]
-    : [["Admin fee", request.admin_fee_pepm !== null ? adminFeeWords(request.admin_fee_pepm) : null]];
+    // The quote request holds only a fee per employee per month. One charged as a percent of payroll is on the quote alone, so a quoted request with no monthly fee is read
+    // from there: "Not yet" would say the PEO gave no fee when it did.
+    : [["Admin fee", request.admin_fee_pepm !== null ? adminFeeWords(request.admin_fee_pepm)
+        : request.status !== "quoted" ? null
+        : ofCurrent(current?.admin_fee != null ? quotedFeeWords(current.admin_fee, current.admin_fee_basis) : null)]];
   const rows: [string, React.ReactNode | null][] = [
     ...figures,
     ["Received", request.quote_received_on ? formatDay(request.quote_received_on) : null],
