@@ -28,6 +28,7 @@ const attachment = (over: Partial<QuoteRequestMailAttachmentRow> = {}): QuoteReq
   recorded_at: "2026-11-10T15:00:06Z", updated_at: "2026-11-10T15:00:06Z", ...over,
 });
 const note = (over: Partial<QuoteRequestNoteRow> = {}): QuoteRequestNoteRow => ({
+  fields: [],
   id: 1, quote_request_id: 7, session_id: "s1", kind: "call", noted_on: "2026-11-09", body: "Dana called about loss runs.", created_by: "a1",
   created_by_email: "adv@example.com", created_at: "2026-11-09T09:00:00Z", ...over,
 });

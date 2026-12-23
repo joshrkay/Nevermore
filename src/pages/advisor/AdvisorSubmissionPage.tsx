@@ -366,7 +366,7 @@ const Detail = ({
             threadReads={detail.quoteRequestThreadReads}
             data={detail.data}
             catalog={peoCatalog.peos}
-            onAskProspect={(message, aboutQuestionOf) => askProspect(message, undefined, undefined, aboutQuestionOf)}
+            onAskProspect={(message, aboutQuestionOf, fields) => askProspect(message, fields, undefined, aboutQuestionOf)}
             onChanged={quotesChanged}
           />
           <StatusPanel

@@ -19,6 +19,7 @@ const api = {
   fetchNeedsSecondFactor: vi.fn(),
   loadFunnel: vi.fn(),
   loadIntakeSourcesOfMyFirms: vi.fn(),
+  loadQuestionFields: vi.fn(),
   listMyFirms: vi.fn(),
   listReferralPartners: vi.fn(),
   loadIntakeSources: vi.fn(),
@@ -71,6 +72,7 @@ describe("the funnel and partners routes for a member of two firms", () => {
     api.loadIntakeSources.mockResolvedValue([]);
     api.loadFunnel.mockResolvedValue([]);
     api.loadIntakeSourcesOfMyFirms.mockResolvedValue([]);
+    api.loadQuestionFields.mockResolvedValue({ questions: 0, tagged: 0, fields: [] });
     renderRoute(path);
     expect(await screen.findByRole("heading", { level: 1, name: new RegExp(heading, "i") })).toBeInTheDocument();
     expect(screen.queryByText("Choose a firm page")).not.toBeInTheDocument();

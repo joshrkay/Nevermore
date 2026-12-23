@@ -28,6 +28,8 @@ export interface SessionDocument {
    * infected or failed. Only a clean or skipped file can be read, by Lenore or an advisor.
    */
   scan_verdict: string;
+  /** Added by the firm to an intake it started (20261223090000_broker_documents.sql), not by the employer. */
+  from_firm: boolean;
   extraction: DocumentExtraction;
   /**
    * Why the last read in this tab didn't go through (a rate limit, the daily cap, a timeout...), from the
@@ -75,21 +77,23 @@ export interface UseSessionDocumentsReturn {
   extract: (doc: SessionDocument) => Promise<void>;
 }
 
-const COLUMNS = "id, file_name, file_size, size_bytes, mime_type, file_sha256, category, status, created_at, storage_path, extraction, processing_started_at, scan_verdict";
+const COLUMNS = "id, file_name, file_size, size_bytes, mime_type, file_sha256, category, status, created_at, storage_path, extraction, processing_started_at, scan_verdict, from_firm";
 const BUCKET = "documents";
 
 export { formatFileSize };
 
-type Row = Omit<SessionDocument, "extraction" | "file_sha256" | "scan_verdict"> & {
+type Row = Omit<SessionDocument, "extraction" | "file_sha256" | "scan_verdict" | "from_firm"> & {
   extraction: unknown;
   file_sha256?: string | null;
   processing_started_at?: string | null;
   scan_verdict?: string | null;
+  from_firm?: boolean | null;
 };
 const fromRow = ({ processing_started_at: _startedAt, ...row }: Row): SessionDocument => ({
   ...row,
   file_sha256: row.file_sha256 ?? null,
   scan_verdict: row.scan_verdict ?? "pending",
+  from_firm: row.from_firm ?? false,
   extraction: parseExtraction(row.extraction),
 });
 
@@ -163,9 +167,10 @@ const fromLoadedRow = (row: Row): SessionDocument => {
 
 /**
  * The uploaded documents of one intake. Lists, uploads, and removals are scoped to `sessionId`. With
+ * `asFirm` (a member of the firm working an intake it started), what they upload is the firm's. With
  * `ensureSession`, an upload before the intake exists creates it first (an upload is a way to start, A-1).
  */
-export function useSessionDocuments(sessionId: string | null, ensureSession?: () => Promise<string | null>): UseSessionDocumentsReturn {
+export function useSessionDocuments(sessionId: string | null, ensureSession?: () => Promise<string | null>, asFirm = false): UseSessionDocumentsReturn {
   const { user } = useAuth();
   const userId = user?.id;
   const [docs, setDocs] = useState<SessionDocument[]>([]);
@@ -335,6 +340,7 @@ export function useSessionDocuments(sessionId: string | null, ensureSession?: ()
       created_at: new Date().toISOString(),
       storage_path: null,
       scan_verdict: "pending",
+      from_firm: asFirm,
       extraction: parseExtraction(null),
     }));
     if (sessionRef.current === sid) setDocs((prev) => [...prev, ...pending]);
@@ -383,7 +389,7 @@ export function useSessionDocuments(sessionId: string | null, ensureSession?: ()
       }
     })();
     return { saved: saved.length, failed, rejected };
-  }, [userId, extract, listLoaded]);
+  }, [userId, extract, listLoaded, asFirm]);
 
   const remove = useCallback(async (doc: SessionDocument) => {
     if (!userId || !sessionRef.current || !doc.storage_path) return false;

@@ -10,6 +10,7 @@ import { parseProvenance, type FieldKey, type ProvenanceMap } from "@/data/prove
 import type { OutboxStatus } from "@/data/outbox";
 import type { BrowserActivityKind, BrowserActivityRecord } from "@/data/firmActivity";
 import type { IntakeSource } from "@/data/intakeSource";
+import { questionFields, type QuestionFields } from "@/data/funnel";
 import { contactsOf, EMPTY_PROFILE, parseProfileVersion, profilePayload, type DraftBasis, type EditableProfile, type PeoContact, type ProfileVersion } from "@/data/peoEditor";
 import { parsePeoCatalog } from "@/data/peoProfiles";
 import type { ProfilePart, ProfileSource } from "@/data/peoProfiles";
@@ -108,6 +109,13 @@ export async function loadFunnel(from: Date, to: Date): Promise<FunnelResult[]> 
   const { data, error } = await supabase.rpc("advisor_intake_funnel", { p_from: from.toISOString(), p_to: to.toISOString() });
   if (error) fail(error, "Couldn't load the funnel.");
   return data ?? [];
+}
+
+/** What underwriters asked about, for the questions noted between `from` and `to` on the caller's firm's quote requests. */
+export async function loadQuestionFields(from: Date, to: Date): Promise<QuestionFields> {
+  const { data, error } = await supabase.rpc("advisor_question_fields", { p_from: from.toISOString(), p_to: to.toISOString() });
+  if (error) fail(error, "Couldn't load what underwriters asked about.");
+  return questionFields(data);
 }
 
 export type IntakeSourceResult = Database["public"]["Functions"]["advisor_intake_sources"]["Returns"][number];
@@ -928,7 +936,12 @@ export interface QuoteNoteInput {
   kind: QuoteNoteKind;
   notedOn: string;
   body: string;
+  /** The answers an underwriter's question is about, by field name. Only that kind of note has any. */
+  fields?: readonly string[];
 }
+
+/** The answers as the database takes them: left out when none are given, so a correction that names none keeps the ones there. */
+const noteFields = (note: QuoteNoteInput) => (note.kind === "underwriter_question" && note.fields ? { p_fields: [...note.fields] } : {});
 
 /**
  * Adds a note to a quote request for something that happened outside the product. It changes nothing else: not
@@ -940,17 +953,19 @@ export async function addQuoteRequestNote(quoteRequestId: number, note: QuoteNot
     p_kind: note.kind,
     p_noted_on: note.notedOn,
     p_body: note.body.trim(),
+    ...noteFields(note),
   });
   if (error) fail(error, "Couldn't save the note.");
 }
 
-/** Corrects a note's kind, date or text. Each value changed is logged with the one it replaced. */
+/** Corrects a note's kind, date, text or the answers a question is about. Each value changed is logged with the one it replaced. */
 export async function correctQuoteRequestNote(noteId: number, note: QuoteNoteInput): Promise<void> {
   const { error } = await supabase.rpc("advisor_correct_quote_request_note", {
     p_note_id: noteId,
     p_kind: note.kind,
     p_noted_on: note.notedOn,
     p_body: note.body.trim(),
+    ...noteFields(note),
   });
   if (error) fail(error, "Couldn't correct the note.");
 }

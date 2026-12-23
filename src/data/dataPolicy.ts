@@ -256,13 +256,13 @@ export const DATA_CLASSES: DataClass[] = [
     id: "documents",
     label: "Uploaded documents",
     sensitivity: "restricted",
-    examples: "Every file uploaded to an intake, whatever its category, and the values read out of it for review.",
+    examples: "Every file uploaded to an intake, by the prospect or by the broker who started it for them, whatever its category, and the values read out of it for review.",
     stored: {
       tables: ["documents"],
       buckets: ["documents", "quarantine"],
       elsewhere: ["The AI provider, for the moment a file is read (D11)", "The malware scanner, for the moment a file is checked (D13)"],
     },
-    retention: `${WITH_INTAKE} The prospect can remove a document while the intake is open; while it is certified, the file it was certified with stays for the advisor until the intake is deleted. A file waiting for, or failing, its malware scan is kept in quarantine, where only the service can reach it; once its document is removed, the quarantined file is deleted within five minutes.`,
+    retention: `${WITH_INTAKE} The prospect, or their broker for a file the broker uploaded, can remove a document while the intake is open; while it is certified, the file it was certified with stays for the advisor until the intake is deleted. A file waiting for, or failing, its malware scan is kept in quarantine, where only the service can reach it; once its document is removed, the quarantined file is deleted within five minutes.`,
     deletion: `${DELETED_WITH_INTAKE} The stored file is removed before its row.`,
   },
   {
@@ -410,7 +410,7 @@ export const DATA_CLASSES: DataClass[] = [
     id: "funnel",
     label: "Intake progress (the pilot funnel)",
     sensitivity: "internal",
-    examples: "Which steps each intake reached (started, first answer, a document, a census, ready to certify, a verified email, certified, the packet downloaded), when, and when the intake started; and the referral code and campaign tags of the link the intake was started from, as short codes. Never an answer, a name, an address or a document.",
+    examples: "Which steps each intake reached (started, first answer, a document, a census, ready to certify, a verified email, certified, the packet downloaded, first sent to a PEO, first quoted, won), when, and when the intake started; and the referral code and campaign tags of the link the intake was started from, as short codes. Never an answer, a name, an address or a document.",
     stored: {
       tables: ["intake_milestones", "chamber_sessions"],
       buckets: [],

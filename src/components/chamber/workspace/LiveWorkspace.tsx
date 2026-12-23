@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ChamberData } from "@/data/chamberTypes";
 import type { CertificationRequest, CertificationState } from "@/data/manuscript";
-import type { FieldAction, IntakeState, ProvenanceMap } from "@/data/provenance";
+import { employerHolds, type FieldAction, type IntakeState, type ProvenanceMap } from "@/data/provenance";
 import { resolutionFields, resolveCandidate, type CandidateResolution } from "@/data/documentCandidates";
 import { useSessionDocuments, type SessionDocument } from "@/hooks/useSessionDocuments";
 import { usePeoCatalog, type PeoCatalogStatus } from "@/hooks/usePeoCatalog";
@@ -24,20 +24,6 @@ import PEOMatchTab, { type PEOMatchTabProps } from "../PEOMatchTab";
 import ReckoningTab from "../ReckoningTab";
 import ExtraQuestionsSection from "../ExtraQuestionsSection";
 import { askedPeos, NO_EXTRA_ANSWERS, type ExtraAnswers, type ExtraQuestionRef } from "@/data/extraAnswers";
-
-/**
- * What the Upload tab says to the broker working an intake the firm started (D-1912). A file belongs to the client's own intake: the database takes one only from the person whose intake it is, so a drop box
- * here would take a file, spin, and fail. The broker says what they know on the other tabs or to Lenore, and invites the client, who can add files once they have taken the intake over.
- */
-const BrokerFilesNote = () => (
-  <section aria-labelledby="broker-files-note" className="p-4 space-y-2 text-sm">
-    <h3 id="broker-files-note" className="font-medium">Files come from the client</h3>
-    <p>
-      A census or a policy document is added by the client, to their own intake. Until then, enter what you know on the Company, Payroll and Your Team tabs, or tell Lenore.
-    </p>
-    <p className="text-muted-foreground">Invite the client when you are ready. Once they accept the invitation they can add files here.</p>
-  </section>
-);
 
 const WORKSPACE_TABS = [
   { key: "upload", label: "① Upload" },
@@ -140,13 +126,17 @@ const LiveWorkspace = ({
     if (openReview > 0) setActiveTab("review");
   }, [openReview]);
   const documentSessionId = isDemo ? null : sessionId;
-  const documents = useSessionDocuments(documentSessionId, isDemo ? undefined : ensureIntake);
+  const documents = useSessionDocuments(documentSessionId, isDemo ? undefined : ensureIntake, brokerEntry);
   const handleResolve =
     !isDemo && updateIntake
       ? (doc: SessionDocument, resolution: CandidateResolution) => {
           updateIntake((prev) => resolveCandidate(prev, doc, resolution));
           const { fields, kept } = resolutionFields(resolution);
-          void documents.markApplied(doc, fields, { kept });
+          // Where the client has answered, a broker's document changes nothing (markBrokerEntries): it is recorded as kept, not applied.
+          const theirs = brokerEntry ? fields.filter((f) => employerHolds({ data, provenance }, f)) : [];
+          const settled = fields.filter((f) => !theirs.includes(f));
+          if (settled.length > 0) void documents.markApplied(doc, settled, { kept });
+          if (theirs.length > 0) void documents.markApplied(doc, theirs, { kept: true });
         }
       : undefined;
   // Optional, and never defaulted: we don't rank PEOs, so the prospect picks one or none. The live Chamber
@@ -187,8 +177,7 @@ const LiveWorkspace = ({
       <VerifiedFieldsContext.Provider value={verified}>
         <RequestedFieldsContext.Provider value={requested}>
         <div className="flex-1 overflow-y-auto">
-          {activeTab === "upload" && brokerEntry && <BrokerFilesNote />}
-          {activeTab === "upload" && !brokerEntry && <UploadTab documents={documents} sessionId={documentSessionId} canStart={!isDemo && Boolean(ensureIntake)} data={data} provenance={provenance} onResolveCandidates={handleResolve} />}
+          {activeTab === "upload" && <UploadTab documents={documents} asFirm={brokerEntry} sessionId={documentSessionId} canStart={!isDemo && Boolean(ensureIntake)} data={data} provenance={provenance} onResolveCandidates={handleResolve} />}
           {activeTab === "company" && <CompanyTab data={data} isDemo={isDemo} provenance={provenance} onAction={onAction} />}
           {activeTab === "payroll" && <PayrollTab data={data} provenance={provenance} onAction={onAction} />}
           {activeTab === "benefits" && <BenefitsTab data={data} provenance={provenance} onAction={onAction} />}

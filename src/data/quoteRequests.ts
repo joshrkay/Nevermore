@@ -214,6 +214,7 @@ const FIELD_NAMES: Record<string, string> = {
   note_kind: "Note kind",
   note_noted_on: "Note date",
   note_body: "Note text",
+  note_fields: "Answers it is about",
   withdrawn_reason: "Why withdrawn",
   decline_reason: "Why declined",
   decline_words: "The PEO's words",

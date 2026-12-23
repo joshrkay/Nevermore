@@ -25,6 +25,7 @@ const doc = (status: string, readIssue: AiFailureKind | null): SessionDocument =
   created_at: "2026-11-03T10:00:00Z",
   storage_path: "u/s/benefits.pdf",
   scan_verdict: "clean",
+  from_firm: false,
   extraction: EMPTY_EXTRACTION,
   readIssue,
 });
@@ -44,6 +45,37 @@ const renderTab = (d: SessionDocument) => {
   render(<UploadTab documents={documents} sessionId="s1" data={EMPTY_CHAMBER_DATA} />);
   return { extract };
 };
+
+describe("UploadTab: whose file it is (P-2.2)", () => {
+  const show = (fromFirm: boolean, asFirm: boolean) => {
+    const documents: UseSessionDocumentsReturn = {
+      docs: [{ ...doc("extracted", null), from_firm: fromFirm }], isLoading: false, uploading: false,
+      upload: vi.fn(), remove: vi.fn(), setCategory: vi.fn(), markApplied: vi.fn(), extract: vi.fn(async () => {}),
+    };
+    render(<UploadTab documents={documents} sessionId="s1" data={EMPTY_CHAMBER_DATA} asFirm={asFirm} />);
+  };
+
+  // Break caught: the client certifies answers from a file they never knew their broker had added.
+  it("tells the client which files their broker uploaded, and lets them remove one", () => {
+    show(true, false);
+    expect(screen.getByText(/Your broker uploaded this/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove benefits.pdf" })).toBeInTheDocument();
+  });
+
+  // Break caught: the broker is offered controls on the client's file that the database refuses.
+  it("shows the broker the client's file with nothing to change on it", () => {
+    show(false, true);
+    expect(screen.getByText(/Your client uploaded this/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove benefits.pdf" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Category for benefits.pdf" })).toBeDisabled();
+  });
+
+  it("lets the broker change their firm's file, and says nothing about whose it is", () => {
+    show(true, true);
+    expect(screen.queryByText(/uploaded this/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove benefits.pdf" })).toBeInTheDocument();
+  });
+});
 
 describe("UploadTab: a read that didn't go through", () => {
   // A put-off read leaves the file "uploaded"; one that failed once the model was asked leaves it "failed".

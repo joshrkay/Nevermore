@@ -195,15 +195,17 @@ lets the product do and that it never reads a mailbox. The prospect's sign-in pa
     the PEO's answer: `quoted`, `declined` or `closed`. Only a quote has dates and a fee (22023 otherwise); a
     closed request is answered again only after a send reopens it. The note is at most 2000 characters, and the
     fee 0 to 100000.
-  - `advisor_add_quote_request_note(id, kind, noted_on, body)` adds a **quote request note** (GLOSSARY.md) for
+  - `advisor_add_quote_request_note(id, kind, noted_on, body, fields)` adds a **quote request note** (GLOSSARY.md) for
     something that happened outside the product: a `call`, a `portal_entry`, an `email_elsewhere`, an
     `underwriter_question` or `other`, with the day it happened and at most 2000 characters (22023 otherwise, and
     for a date more than a day ahead; PT404 for no such quote request). A note changes nothing else: it never
     records a send or changes the status, and a closed quote request takes one and stays closed. Notes are kept
-    in `quote_request_notes`, which advisors read and prospects don't (migration `20261111090000`).
-  - `advisor_correct_quote_request_note(note, kind, noted_on, body)` corrects a note. Each value changed is
-    appended to `quote_request_events` with the old one (`note_kind`, `note_noted_on`, `note_body`, and the
-    note's id in `note_id`). Who wrote the note and when never change.
+    in `quote_request_notes`, which advisors read and prospects don't (migration `20261111090000`). `fields`,
+    optional, names the answers an underwriter's question is about, by the rule a request for information follows
+    (22023 for one a prospect can't be asked about, or for any on another kind of note; migration `20261223100000`).
+  - `advisor_correct_quote_request_note(note, kind, noted_on, body, fields)` corrects a note. Each value changed is
+    appended to `quote_request_events` with the old one (`note_kind`, `note_noted_on`, `note_body`, `note_fields`,
+    and the note's id in `note_id`). `fields` left out keeps the ones it has. Who wrote the note and when never change.
   - Each quote request has one live **reply address** (GLOSSARY.md, Thread), kept in `quote_request_addresses` as
     the part before the @: the File ID, the PEO's name reduced to letters and digits, and 16 random hex characters
     (migration `20261111100000`). `advisor_record_quote_send` issues it and keeps the one a quote request already
@@ -260,7 +262,8 @@ lets the product do and that it never reads a mailbox. The prospect's sign-in pa
   row in `submission_status_history` at the current stage, with who and the note. It stays through
   stage changes, and the prospect never sees it.
 - Add internal notes (`advisor_notes`); notes can't be edited or deleted and prospects can't read them.
-- Read the funnel (`advisor_intake_funnel()`) and the funnel by source (`advisor_intake_sources()`), counts only.
+- Read the funnel (`advisor_intake_funnel()`) the funnel by source (`advisor_intake_sources()`) and
+  which answers underwriters asked about (`advisor_question_fields()`), counts only.
   Read the referral partners (`referral_partners`, advisors and admins only) and add or rename one only through
   `advisor_add_referral_partner()` (a code already taken is refused, `23505`) and `advisor_update_referral_partner()`.
   A partner's code never changes, and advisors can't remove a partner (`docs/DATA_HANDLING.md`). Nobody, advisors
@@ -361,7 +364,7 @@ token), with the exact row count each should see.
 
 | Data type | Prospect | Advisor / admin |
 |---|---|---|
-| `chamber_sessions`, `chamber_certifications`, `profiles`, `documents`, `documents` bucket | own rows only | all rows, read-only |
+| `chamber_sessions`, `chamber_certifications`, `profiles`, `documents`, `documents` bucket | own rows only; and the files their broker added to their own intake (`documents.from_firm`), which they can read, file and remove | all rows, read-only; and on an intake the firm started, while `broker_may_enter_intake()` allows it, a member can add files, and file or remove the ones the firm added, never the prospect's (migration `20261223090000`) |
 | `user_roles` | own roles | own roles (nobody can grant, change or revoke through the API) |
 | `submission_workflow`, `submission_status_history`, `advisor_notes`, `advisor_field_reviews`, `advisor_review_events`, `document_events`, `manuscript_versions` | nothing | all rows; changed only through the advisor functions and triggers |
 | `manuscripts` bucket | their final Manuscript's file only | all files; added only by advisors, never changed |

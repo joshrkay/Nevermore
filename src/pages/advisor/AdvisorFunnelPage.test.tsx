@@ -8,9 +8,11 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { email: "adv@exampl
 vi.mock("@/hooks/useFirmAddress", () => ({ useFirmAddress: () => ({ status: "none" }) }));
 const loadFunnel = vi.fn();
 const loadIntakeSourcesOfMyFirms = vi.fn();
+const loadQuestionFields = vi.fn();
 vi.mock("@/lib/advisorApi", () => ({
   loadFunnel: (...a: unknown[]) => loadFunnel(...a),
   loadIntakeSourcesOfMyFirms: (...a: unknown[]) => loadIntakeSourcesOfMyFirms(...a),
+  loadQuestionFields: (...a: unknown[]) => loadQuestionFields(...a),
 }));
 
 const { default: AdvisorFunnelPage } = await import("./AdvisorFunnelPage");
@@ -23,6 +25,31 @@ describe("AdvisorFunnelPage", () => {
     loadFunnel.mockReset();
     loadIntakeSourcesOfMyFirms.mockReset();
     loadIntakeSourcesOfMyFirms.mockResolvedValue({ firms: [], rows: [] });
+    loadQuestionFields.mockReset();
+    loadQuestionFields.mockResolvedValue({ questions: 0, tagged: 0, fields: [] });
+  });
+
+  // Break caught: "days to a quote" shown with no word that it runs from certification.
+  it("shows the steps past certification, each step saying what it is timed from", async () => {
+    loadFunnel.mockResolvedValue([
+      { step: 1, milestone: "started", intakes: 40, median_minutes: null },
+      { step: 7, milestone: "certified", intakes: 10, median_minutes: 4320 },
+      { step: 10, milestone: "first_quote", intakes: 4, median_minutes: 14400 },
+    ]);
+    renderPage();
+    const table = await screen.findByRole("table", { name: /reached each step, of those started/ });
+    expect(within(table).getByRole("row", { name: /Got a first quote/ })).toHaveTextContent(/410%10 daysCertification$/);
+    expect(within(table).getByRole("row", { name: /^Certified/ })).toHaveTextContent(/Starting$/);
+  });
+
+  // Break caught: the questions hidden in a period no intake started in, or the field's code shown instead of its label.
+  it("lists what underwriters asked about, and the share of questions tagged, even when no intake started", async () => {
+    loadFunnel.mockResolvedValue([]);
+    loadQuestionFields.mockResolvedValue({ questions: 4, tagged: 3, fields: [{ field: "pay_frequency", questions: 2 }] });
+    renderPage();
+    const asked = await screen.findByRole("region", { name: "What underwriters ask about" });
+    expect(asked).toHaveTextContent("4 questions noted in this period, 75% with the answers they are about");
+    expect(within(asked).getByRole("row", { name: /pay frequency.*2$/i })).not.toHaveTextContent("pay_frequency");
   });
 
   it("shows each step's count, share of starts and median time, for the last 30 days by default", async () => {
@@ -37,7 +64,7 @@ describe("AdvisorFunnelPage", () => {
     expect(within(certified).getByText("10")).toBeInTheDocument();
     expect(within(certified).getByText("25%")).toBeInTheDocument();
     expect(within(certified).getByText("3 days")).toBeInTheDocument();
-    expect(within(table).getAllByRole("row")).toHaveLength(9);
+    expect(within(table).getAllByRole("row")).toHaveLength(12);
     const [from, to] = loadFunnel.mock.calls[0] as [Date, Date];
     expect(Math.round((to.getTime() - from.getTime()) / DAY)).toBe(30);
     expect(screen.getByRole("radio", { name: "Last 30 days" })).toHaveAttribute("aria-checked", "true");

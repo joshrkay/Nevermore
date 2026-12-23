@@ -40,12 +40,14 @@ interface UploadTabProps {
   provenance?: ProvenanceMap;
   /** The prospect's decision on what Lenore found in a document; omit for read-only. */
   onResolveCandidates?: (doc: SessionDocument, resolution: CandidateResolution) => void;
+  /** A member of the firm, in an intake the firm started: what they add is the firm's, and the client's own files are only shown. */
+  asFirm?: boolean;
 }
 
 const uploadedAt = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-const UploadTab = ({ documents, sessionId, canStart = false, data, provenance, onResolveCandidates }: UploadTabProps) => {
+const UploadTab = ({ documents, sessionId, canStart = false, data, provenance, onResolveCandidates, asFirm = false }: UploadTabProps) => {
   // Before the prospect has started an intake, an upload starts one.
   const canUpload = Boolean(sessionId) || canStart;
   const { docs, upload, remove, setCategory, extract, uploading } = documents;
@@ -96,6 +98,11 @@ const UploadTab = ({ documents, sessionId, canStart = false, data, provenance, o
           Lenore reads what she can and shows you what she found before anything is added. None of these are
           required — share what you have.
         </p>
+        {asFirm && (
+          <p className="text-muted-foreground text-sm mt-2">
+            Your client sees each file you add, marked as from you, and can remove it. Files they add are theirs to change.
+          </p>
+        )}
       </div>
 
       <div
@@ -185,6 +192,8 @@ const UploadTab = ({ documents, sessionId, canStart = false, data, provenance, o
             // No "Read it" or "Try again" while reading again can't help (the daily cap, a Lenore that isn't set
             // up, a file not yet cleared by the virus check); after a reload it is offered again.
             const canRead = !scan && canRetryExtraction(doc.status) && (!readIssue || retryCanClear(readIssue));
+            // The client's own file: the firm sees it, and only the client changes it (the database refuses a member).
+            const theirs = asFirm && !doc.from_firm;
             const busy = doc.status === "uploading" || doc.status === "processing" || status.tone === "busy";
             return (
               <div key={doc.id} className="bg-muted rounded-lg p-3">
@@ -195,11 +204,12 @@ const UploadTab = ({ documents, sessionId, canStart = false, data, provenance, o
                     <p className="text-xs text-muted-foreground">
                       {doc.file_size}
                       {doc.status !== "uploading" && ` · ${uploadedAt(doc.created_at)}`}
+                      {theirs ? " · Your client uploaded this" : doc.from_firm && !asFirm ? " · Your broker uploaded this" : null}
                     </p>
                   </div>
                   <Select
                     value={doc.category}
-                    disabled={doc.status === "uploading"}
+                    disabled={doc.status === "uploading" || theirs}
                     onValueChange={(v) => {
                       if (isDocumentCategory(v)) void setCategory(doc, v);
                     }}
@@ -220,7 +230,7 @@ const UploadTab = ({ documents, sessionId, canStart = false, data, provenance, o
                   )}
                   {!busy && status.tone === "ok" && <CheckCircle className="w-4 h-4 text-success flex-shrink-0" />}
                   {!busy && status.tone === "warn" && <AlertTriangle className="w-4 h-4 text-warning flex-shrink-0" />}
-                  {doc.status !== "uploading" && (
+                  {doc.status !== "uploading" && !theirs && (
                     <button
                       onClick={() => handleDelete(doc)}
                       aria-label={`Remove ${doc.file_name}`}
@@ -234,7 +244,7 @@ const UploadTab = ({ documents, sessionId, canStart = false, data, provenance, o
                   <p className={`text-xs mt-1.5 ml-8 ${status.tone === "warn" || readIssue ? "text-warning" : "text-muted-foreground"}`}>
                     <span className="font-medium">{status.label}.</span>{" "}
                     {scan ? scan.message : readIssue ? DOCUMENT_FAILURE_MESSAGES[readIssue] : doc.extraction.message ?? status.message}
-                    {canRead && (
+                    {canRead && !theirs && (
                       <button onClick={() => void extract(doc)} className="ml-1.5 text-primary hover:underline">
                         {doc.status === "uploaded" ? "Read it" : "Try again"}
                       </button>
@@ -248,7 +258,7 @@ const UploadTab = ({ documents, sessionId, canStart = false, data, provenance, o
                       extraction={doc.extraction}
                       data={data}
                       provenance={provenance}
-                      onResolve={onResolveCandidates && ((r) => onResolveCandidates(doc, r))}
+                      onResolve={theirs ? undefined : onResolveCandidates && ((r) => onResolveCandidates(doc, r))}
                     />
                   </div>
                 )}

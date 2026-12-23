@@ -57,9 +57,16 @@ US-5.3 asks for. Who may open what is in `docs/ADVISOR_ACCESS.md`, and the terms
 
 `/advisor/funnel` counts, for the intakes started in the last 7, 30 or 90 days or 12 months, how many reached each
 step (started, first answer, a document, a census, ready to certify, a verified email, certified, The Manuscript
-downloaded) and the median time from starting. Each step is a share of the intakes that started. Counts only: the
+downloaded, then sent to a first PEO, a first quote, won) and the median time it took. The last three are timed from
+certification and the rest from starting; a "Timed from" column says which. A send or a quote recorded late is timed at
+the end of the day it is dated. Each step is a share of the intakes that started. Counts only: the
 record behind it (`intake_milestones`, `advisor_intake_funnel()`) holds no answers, names or addresses, outlives an
 intake that is deleted, and is kept a year.
+
+"What underwriters ask about" counts the underwriter's questions noted in the period on the firm's quote requests: how
+many, the share that name the answers they are about, and those answers, the most asked about first
+(`advisor_question_fields()`). An advisor names them, optionally, when noting the question, and Ask the prospect starts
+with them. Nothing reorders Lenore's questions by itself: that is a change to the intake schema's ranks.
 
 ### By source
 

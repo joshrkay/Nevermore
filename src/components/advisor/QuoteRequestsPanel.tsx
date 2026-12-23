@@ -5,9 +5,11 @@ import { quoteStatusWords } from "@/data/opportunityPage";
 import { WorkspaceContext } from "@/components/workspace/workspaceContext";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { actorName, formatDateTime } from "./format";
+import AnswerPicker from "./AnswerPicker";
+import type { FieldKey } from "@/data/provenance";
 import { toast } from "sonner";
 import { failureWords, SaveFailed, useOfflineSave, useSaveFailure } from "@/components/workspace/form";
-import { PIPELINE_LABELS, type PipelineStatus } from "@/data/advisor";
+import { answerLabel, PIPELINE_LABELS, type PipelineStatus } from "@/data/advisor";
 import { hasNewMail } from "@/data/mailThread";
 import { cleanPeoName, findPeo, listedPeos, PEO_NAME_MAX, peoFit, type PeoRecord } from "@/data/peoCatalog";
 import type { ChamberData } from "@/data/chamberTypes";
@@ -47,8 +49,8 @@ interface QuoteRequestsPanelProps {
   /** The PEOs the database holds, alphabetically, with their profiles in use (usePeoCatalog); only listed ones are offered. */
   catalog: readonly PeoRecord[];
   /** Opens Ask the prospect with an underwriter's question in it, for the advisor to edit and send as their own. */
-  /** Opens Ask the prospect. With `aboutQuestionOf`, the request is about that quote request's open question (N-1.3). */
-  onAskProspect: (question: string, aboutQuestionOf?: number) => void;
+  /** With `aboutQuestionOf`, the request is about that quote request's open question (N-1.3); with `fields`, it starts with those answers. */
+  onAskProspect: (question: string, aboutQuestionOf?: number, fields?: FieldKey[]) => void;
   onChanged: () => void;
 }
 
@@ -274,6 +276,8 @@ const NoteForm = ({ request, note, onSaved, onCancel }: { request: QuoteRequestR
   const [kind, setKind] = useState<QuoteNoteKind>(note && isQuoteNoteKind(note.kind) ? note.kind : "call");
   const [notedOn, setNotedOn] = useState(note?.noted_on ?? localToday());
   const [body, setBody] = useState(note?.body ?? "");
+  // The answers an underwriter's question is about: optional, and kept only while the note is one.
+  const [fields, setFields] = useState<FieldKey[]>(() => [...((note?.fields ?? []) as FieldKey[])]);
   const [saving, setSaving] = useState(false);
   const failure = useSaveFailure("The note wasn't saved. Check your connection and try again. What you typed is still here.");
   const offlineSave = useOfflineSave();
@@ -281,9 +285,10 @@ const NoteForm = ({ request, note, onSaved, onCancel }: { request: QuoteRequestR
   const save = async () => {
     setSaving(true);
     failure.clear();
+    const input = { kind, notedOn, body, ...(kind === "underwriter_question" && { fields }) };
     try {
-      if (note) await correctQuoteRequestNote(note.id, { kind, notedOn, body });
-      else await addQuoteRequestNote(request.id, { kind, notedOn, body });
+      if (note) await correctQuoteRequestNote(note.id, input);
+      else await addQuoteRequestNote(request.id, input);
       toast.success(note ? "Corrected the note." : `Added a note on ${request.peo_name}.`);
       onSaved();
     } catch (err) {
@@ -302,6 +307,19 @@ const NoteForm = ({ request, note, onSaved, onCancel }: { request: QuoteRequestR
       <input id={`${id}-date`} type="date" value={notedOn} max={localToday()} onChange={(e) => setNotedOn(e.target.value)} className={inputClass} />
       <label htmlFor={`${id}-body`} className="block text-xs text-muted-foreground">Note</label>
       <textarea id={`${id}-body`} value={body} onChange={(e) => setBody(e.target.value)} maxLength={QUOTE_NOTE_MAX} rows={2} className={inputClass} />
+      {kind === "underwriter_question" && (
+        <fieldset className="space-y-2">
+          <legend className="text-xs text-muted-foreground">About these answers (optional)</legend>
+          <AnswerPicker
+            id={`${id}-fields`}
+            listLabel="Answers the question is about"
+            fields={fields}
+            onAdd={(f) => setFields((current) => (current.includes(f) ? current : [...current, f]))}
+            onRemove={(f) => setFields((current) => current.filter((x) => x !== f))}
+            none="None yet. The ones you name start the request to the prospect, and are counted on the intake funnel."
+          />
+        </fieldset>
+      )}
       <p className="text-xs text-muted-foreground">
         {kind === "email_elsewhere"
           ? "A note doesn't record a send. If the packet went out, use Record a send below."
@@ -461,10 +479,11 @@ const QuoteRequestsPanel = ({ sessionId, prospectUserId, status, requests, event
                           {events.some((e) => e.note_id === n.id) && " · corrected"}
                         </p>
                         <p className="text-sm whitespace-pre-wrap break-words">{n.body}</p>
+                        {n.fields?.length > 0 && <p className="text-muted-foreground">About: {n.fields.map(answerLabel).join(", ")}</p>}
                         <div className="flex gap-3">
                           <button onClick={() => setCorrecting(n.id)} className="text-primary underline">Correct</button>
                           {n.kind === "underwriter_question" && (
-                            <button onClick={() => onAskProspect(n.body)} className="text-primary underline">Ask the prospect</button>
+                            <button onClick={() => onAskProspect(n.body, undefined, n.fields?.length ? (n.fields as FieldKey[]) : undefined)} className="text-primary underline">Ask the prospect</button>
                           )}
                         </div>
                       </>

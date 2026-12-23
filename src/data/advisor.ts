@@ -136,6 +136,9 @@ export const REQUESTABLE_FIELDS: readonly FieldKey[] = REVIEW_SECTIONS.flatMap((
   key === "workforce" ? [...REVIEW_FIELDS[key], "census" as FieldKey] : REVIEW_FIELDS[key],
 );
 
+/** An answer's label; "employees" is the census's older name in what was recorded before. */
+export const answerLabel = (field: string) => FIELD_LABELS[(field === "employees" ? "census" : field) as FieldKey] ?? field;
+
 /** The fields an advisor marked as needing follow-up, in Review's order: what a request starts out asking about. */
 export function followUpFieldsOf(reviews: ReviewMap): FieldKey[] {
   return REQUESTABLE_FIELDS.filter((f) => reviews[f]?.review_state === "follow_up");

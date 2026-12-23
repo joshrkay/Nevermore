@@ -271,7 +271,7 @@ A broker's own Google or Microsoft mailbox, which they let the product send thro
 _Avoid_: linked account, email integration, inbox connection
 
 **Quote request note**:
-A dated entry an advisor adds to a quote request's timeline for something that happened outside the product, with its kind: a call, a portal entry, an email sent elsewhere, an underwriter's question, or other. It changes nothing else: it never records a send or changes the quote request status, and it can be added to a closed quote request, which stays closed. It can be corrected, and each correction is logged. The quote request's own single note stays beside it, as the request's summary.
+A dated entry an advisor adds to a quote request's timeline for something that happened outside the product, with its kind: a call, a portal entry, an email sent elsewhere, an underwriter's question, or other. It changes nothing else: it never records a send or changes the quote request status, and it can be added to a closed quote request, which stays closed. An underwriter's question can name the answers it is about. It can be corrected, and each correction is logged. The quote request's own single note stays beside it, as the request's summary.
 _Avoid_: activity, log entry, comment
 
 **Reply address**:
@@ -989,7 +989,7 @@ When something last happened on an account: the newest of its creation, a call, 
 _Avoid_: last modified, updated
 
 **Broker-started intake**:
-An intake a member of a firm starts on one of the firm's opportunities (New quote, step 2), with its account and opportunity made first (ADR 0025): it is in the firm, linked to the opportunity from the start, and has no employer user until the client accepts the **Intake invitation**. The firm's members read it as they read every intake of the firm and enter answers as **Broker entries**; only the employer certifies, and the database refuses a certification from a member of the firm. A member comes back to one that is not yet certified with **Continue the intake** on the opportunity (D-1908). It does not expire from sitting idle, as an employer's own draft does after 30 days (D-1911), and the client adds the files (D-1912, D-1879): a member's Upload tab says so.
+An intake a member of a firm starts on one of the firm's opportunities (New quote, step 2), with its account and opportunity made first (ADR 0025): it is in the firm, linked to the opportunity from the start, and has no employer user until the client accepts the **Intake invitation**. The firm's members read it as they read every intake of the firm and enter answers as **Broker entries**; only the employer certifies, and the database refuses a certification from a member of the firm. A member comes back to one that is not yet certified with **Continue the intake** on the opportunity (D-1908). It does not expire from sitting idle, as an employer's own draft does after 30 days (D-1911), and either side can add files, each marked as whose it is (D-2520 to D-2523).
 _Avoid_: draft intake, agent intake
 
 **Intake invitation**:
@@ -1104,7 +1104,7 @@ _Avoid_: active firm, selected firm
 A page that is platform-wide and not a firm's: the firms waiting for approval, who gets the advisor role by organisation, held mail. Opened by a platform admin and by no one else, a member of a firm included; and opening one is no way into a firm's console (D-16).
 
 **Milestone**:
-A step an intake reached, recorded the first time it does: started, answered, a document uploaded, a census provided, ready to certify, an email verified, certified, The Manuscript downloaded. A milestone holds the step and its times, never an answer, name or address, and stays (unlinked) when its intake is deleted.
+A step an intake reached, recorded the first time it does: started, answered, a document uploaded, a census provided, ready to certify, an email verified, certified, The Manuscript downloaded, sent to a first PEO, a first quote, won. The last three are timed from certification, the others from the start. A milestone holds the step and its times, never an answer, name or address, and stays (unlinked) when its intake is deleted.
 _Avoid_: event, analytics event, conversion
 
 **Funnel**:

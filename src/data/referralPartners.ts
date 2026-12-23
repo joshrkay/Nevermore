@@ -6,7 +6,7 @@
 import { SITE_ORIGIN } from "./site";
 import { firmUrl } from "@/lib/firmHost";
 import { cleanSourceCode, type IntakeSource } from "./intakeSource";
-import { FUNNEL_STEPS, type FunnelStep } from "./funnel";
+import { INTAKE_STEPS, type IntakeStep } from "./funnel";
 
 /** The kinds of partner an advisor can choose. The database holds the same list (schemaSync.test.ts). */
 export const REFERRAL_PARTNER_KINDS = [
@@ -81,7 +81,7 @@ export interface SourceRow {
   firmId: string | null;
   source: IntakeSource;
   partnerName: string | null;
-  counts: Record<FunnelStep, number>;
+  counts: Record<IntakeStep, number>;
 }
 
 const asCount = (v: unknown) => {
@@ -101,7 +101,7 @@ export function sourceRows(raw: readonly Record<string, unknown>[]): SourceRow[]
       utm_campaign: codeOrNull(r.utm_campaign),
     },
     partnerName: codeOrNull(r.partner_name),
-    counts: Object.fromEntries(FUNNEL_STEPS.map((step) => [step, asCount(r[step])])) as Record<FunnelStep, number>,
+    counts: Object.fromEntries(INTAKE_STEPS.map((step) => [step, asCount(r[step])])) as Record<IntakeStep, number>,
   }));
 }
 

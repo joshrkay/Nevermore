@@ -49,6 +49,7 @@ const note = (over: Partial<QuoteRequestNoteRow> = {}): QuoteRequestNoteRow => (
   id: 21,
   quote_request_id: 7,
   session_id: "s1",
+  fields: [],
   kind: "call",
   noted_on: "2026-11-09",
   body: "Dana called about loss runs.",
@@ -73,7 +74,7 @@ const panel = (
   over: {
     status?: PipelineStatus; requests?: QuoteRequestRow[]; events?: QuoteRequestEventRow[]; notes?: QuoteRequestNoteRow[]; addresses?: QuoteRequestAddressRow[];
     replyDomain?: string | null; currentVersion?: number | null;
-    data?: ChamberData; catalog?: PeoRecord[]; onAskProspect?: (question: string) => void; support?: boolean;
+    data?: ChamberData; catalog?: PeoRecord[]; onAskProspect?: (question: string, aboutQuestionOf?: number, fields?: string[]) => void; support?: boolean;
   } = {},
 ) => {
   const onChanged = vi.fn();
@@ -690,7 +691,29 @@ describe("QuoteRequestsPanel", () => {
     const asks = within(notes).getAllByRole("button", { name: "Ask the prospect" });
     expect(asks).toHaveLength(1);
     fireEvent.click(asks[0]);
-    expect(onAskProspect).toHaveBeenCalledWith("Can they send loss runs?");
+    expect(onAskProspect).toHaveBeenCalledWith("Can they send loss runs?", undefined, undefined);
+  });
+
+  // Issue 88. Break caught: tags offered on a call, not saved with the question, or lost on the way to Ask the prospect.
+  it("tags an underwriter's question with the answers it is about, and starts the request with them", async () => {
+    const onAskProspect = vi.fn();
+    panel({ onAskProspect, notes: [note({ id: 22, kind: "underwriter_question", body: "How many are part time?", fields: ["census"] })] });
+    const row = screen.getByTestId("quote-request-7");
+    fireEvent.click(within(row).getByRole("button", { name: "Ask the prospect" }));
+    expect(onAskProspect).toHaveBeenCalledWith("How many are part time?", undefined, ["census"]);
+
+    fireEvent.click(within(row).getByRole("button", { name: "Add a note" }));
+    expect(within(row).queryByLabelText("Add an answer")).not.toBeInTheDocument();
+    fireEvent.change(within(row).getByLabelText("Kind"), { target: { value: "underwriter_question" } });
+    fireEvent.change(within(row).getByLabelText("Date it happened"), { target: { value: "2026-11-09" } });
+    fireEvent.change(within(row).getByLabelText("Note"), { target: { value: "Which class codes?" } });
+    fireEvent.change(within(row).getByLabelText("Add an answer"), { target: { value: "industry" } });
+    fireEvent.change(within(row).getByLabelText("Add an answer"), { target: { value: "states" } });
+    const chosen = within(row).getByRole("list", { name: "Answers the question is about" });
+    fireEvent.click(within(chosen).getAllByRole("button")[1]);
+    api.addQuoteRequestNote.mockResolvedValue(undefined);
+    fireEvent.click(within(row).getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(api.addQuoteRequestNote).toHaveBeenCalledWith(7, { kind: "underwriter_question", notedOn: "2026-11-09", body: "Which class codes?", fields: ["industry"] }));
   });
 
   // N-1.3. Break caught: no way from a PEO's open question to the employer (the agent retypes it elsewhere), or a draft that arrives already holding the PEO's own words.

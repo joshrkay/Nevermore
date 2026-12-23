@@ -291,6 +291,8 @@
 \i supabase/migrations/20261211090000_convert_matches_without_a_state.sql
 \i supabase/migrations/20261212090000_peo_appetite_rules.sql
 \i supabase/migrations/20261212100000_account_industry_code.sql
+\i supabase/migrations/20261223090000_broker_documents.sql
+\i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -612,7 +614,7 @@ BEGIN
   PERFORM public.advisor_record_quote_send(pa_cert, 'TriNet', NULL);
   -- A note on it (20261111090000), so the notes have a row to protect.
   PERFORM public.advisor_add_quote_request_note(
-    (SELECT id FROM public.quote_requests WHERE session_id = pa_cert), 'call', current_date, 'Their rep called');
+    (SELECT id FROM public.quote_requests WHERE session_id = pa_cert), 'underwriter_question', current_date, 'How many are part time?', ARRAY['census']);
   -- A quote held on it (7.2, N-2.1), so the quotes have a row to protect. Placed as the table's owner rather than through record_quote, which moves the quote request to Quoted
   -- and the counts below (open quotes on the menu, the submission's history) with it; record_quote has its own test (supabase/tests/quote_offer.sql).
   RESET ROLE;
@@ -645,7 +647,7 @@ BEGIN
   PERFORM pg_temp.become('agent_b');
   PERFORM public.advisor_record_quote_send(pb_cert, 'Justworks', NULL);
   PERFORM public.advisor_add_quote_request_note(
-    (SELECT id FROM public.quote_requests WHERE session_id = pb_cert), 'call', current_date, 'Their rep emailed');
+    (SELECT id FROM public.quote_requests WHERE session_id = pb_cert), 'underwriter_question', current_date, 'Which class codes?', ARRAY['industry']);
   RESET ROLE;
   INSERT INTO public.quotes (quote_request_id, session_id, kind, admin_fee, admin_fee_basis)
   SELECT id, session_id, 'estimate', 3.5, 'percent_of_payroll' FROM public.quote_requests WHERE session_id = pb_cert;
@@ -1426,6 +1428,7 @@ INSERT INTO callable VALUES
   ('invite_intake_client(p_intake_id uuid, p_email text, p_contact_name text, p_token_hash text)', 'own', NULL, 'a current member of the intake''s firm invites the client of a broker-started intake with a one-use link of 14 days, kept as a hash (D-1711); the same refusal for another firm''s intake as for one that does not exist'),
   ('remind_intake_invite(p_intake_id uuid, p_token_hash text)', 'own', NULL, 'a current member of the intake''s firm replaces the waiting link with a fresh one and revokes the old (D-1711); the same refusal for another firm''s intake as for one that does not exist'),
   ('intake_invite_status(p_intake_id uuid)', 'own', NULL, 'a current member of the intake''s firm reads where the invitation stands, never the link or its hash; the same refusal for another firm''s intake as for one that does not exist'),
+  ('member_may_remove_document_file(p_name text)', 'own', NULL, 'whether the caller may remove a stored file of the firm''s: a yes or no about the caller only, false for anyone who may not enter answers into its intake'),
   ('broker_may_enter_intake(p_intake_id uuid)', 'own', NULL, 'whether the caller may enter answers into an intake as the broker: a yes or no about the caller only, false for anyone who is not a current member of its firm'),
   ('accept_intake_invite(p_token_hash text, p_firm_address text)', 'own', NULL, 'the person signed in with the invited email verified, at the firm''s own address, becomes the intake''s employer (D-1703, D-1711); acts only for the caller and the one invitation its token opens, and never for a member of the firm'),
   ('peek_intake_invite(p_token_hash text, p_firm_address text)', 'anyone', NULL, 'what the page behind an invitation link shows before sign-in (D-1711): the firm''s name, who it is for and when it ends, for the one link its hash opens at that firm''s own address, and nothing else; marks the link opened'),
@@ -1564,9 +1567,9 @@ INSERT INTO callable VALUES
                                                                      'SELECT public.advisor_note_underwriter_question(0, ''probe'')', 'noting an underwriter''s question'),
   ('advisor_open_quote_request_thread(p_quote_request_id bigint, p_seen_through timestamp with time zone)', 'advisor',
                                                                      'SELECT public.advisor_open_quote_request_thread(0)', 'marking a PEO thread as opened'),
-  ('advisor_add_quote_request_note(p_quote_request_id bigint, p_kind text, p_noted_on date, p_body text)', 'advisor',
+  ('advisor_add_quote_request_note(p_quote_request_id bigint, p_kind text, p_noted_on date, p_body text, p_fields text[])', 'advisor',
                                                                      'SELECT public.advisor_add_quote_request_note(0, ''call'', current_date, ''probe'')', 'adding a note to a quote request'),
-  ('advisor_correct_quote_request_note(p_note_id bigint, p_kind text, p_noted_on date, p_body text)', 'advisor',
+  ('advisor_correct_quote_request_note(p_note_id bigint, p_kind text, p_noted_on date, p_body text, p_fields text[])', 'advisor',
                                                                      'SELECT public.advisor_correct_quote_request_note(0, ''call'', current_date, ''probe'')', 'correcting a quote request note'),
   ('advisor_reissue_quote_request_address(p_quote_request_id bigint)', 'advisor',
                                                                      'SELECT public.advisor_reissue_quote_request_address(0)', 'revoking and reissuing a quote request''s reply address'),
@@ -1610,6 +1613,8 @@ INSERT INTO callable VALUES
   ('retention_review_due(p_limit integer)',    'advisor', 'SELECT count(*) FROM public.retention_review_due(10)', 'submitted records due for review'),
   ('advisor_request_information(p_session_id uuid, p_message text, p_fields text[], p_extra_questions jsonb)', 'advisor',
                                                                      'SELECT public.advisor_request_information(%1$L, ''probe'', ''{}'')', 'asking the prospect for information'),
+  ('advisor_question_fields(p_from timestamp with time zone, p_to timestamp with time zone)', 'advisor',
+                                                                     'SELECT public.advisor_question_fields(now() - interval ''1 day'', now())', 'which answers underwriters asked about, as counts'),
   ('advisor_intake_funnel(p_from timestamp with time zone, p_to timestamp with time zone)', 'advisor',
                                                                      'SELECT count(*) FROM public.advisor_intake_funnel(now() - interval ''1 day'', now())', 'the pilot funnel'),
   ('advisor_intake_sources(p_from timestamp with time zone, p_to timestamp with time zone, p_firm_id uuid)', 'advisor',
@@ -2496,7 +2501,11 @@ INSERT INTO fprobe (fn, who, shape, call, expected) VALUES
   ('advisor_intake_funnel', 'advisor', 'count',
    $$SELECT COALESCE(sum(intakes), 0)::text FROM public.advisor_intake_funnel(now() - interval '300 days', now() + interval '1 day')$$,
    $$SELECT count(*)::text FROM public.intake_milestones m JOIN public.chamber_sessions s ON s.id = m.session_id
-     WHERE s.firm_id = {firm} AND m.started_at >= now() - interval '300 days' AND m.started_at < now() + interval '1 day'$$);
+     WHERE s.firm_id = {firm} AND m.started_at >= now() - interval '300 days' AND m.started_at < now() + interval '1 day'$$),
+  ('advisor_question_fields', 'advisor', 'count',
+   $$SELECT public.advisor_question_fields(now() - interval '300 days', now()) ->> 'questions'$$,
+   $$SELECT count(*)::text FROM public.quote_request_notes n JOIN public.chamber_sessions s ON s.id = n.session_id
+     WHERE s.firm_id = {firm} AND n.kind = 'underwriter_question'$$);
 -- The funnel by source is asked for one firm, and only a current member of that firm is served it (the positive control reads a number).
 INSERT INTO fprobe (fn, who, shape, call, member_ok) VALUES
   ('advisor_intake_sources', 'advisor', 'by_id',
@@ -4677,7 +4686,7 @@ GRANT SELECT ON fn_class TO anon, authenticated, service_role;
 
 INSERT INTO fn_class (fn, class, why)
 SELECT unnest(ARRAY[
-  'advisor_add_quote_request_note', 'advisor_correct_quote_request_note', 'advisor_email_problems', 'advisor_intake_funnel',
+  'advisor_add_quote_request_note', 'advisor_correct_quote_request_note', 'advisor_email_problems', 'advisor_intake_funnel', 'advisor_question_fields',
   'advisor_intake_sources', 'advisor_list_outbox_events', 'advisor_list_submissions', 'advisor_note_underwriter_question',
   'advisor_add_referral_partner', 'advisor_update_referral_partner',
   'advisor_open_quote_request_thread', 'advisor_outbox_summary', 'advisor_record_quote_send', 'advisor_reissue_quote_request_address',
@@ -5026,6 +5035,7 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('invite_intake_client', 'firm_scoped', 'a current member of the intake''s firm invites the client of a broker-started intake; the same refusal for another firm''s intake as for one that does not exist (supabase/tests/broker_intake.sql)'),
   ('remind_intake_invite', 'firm_scoped', 'a current member of the intake''s firm replaces the waiting link with a fresh one; the same refusal for another firm''s intake as for one that does not exist (supabase/tests/broker_intake.sql)'),
   ('intake_invite_status', 'firm_scoped', 'a current member of the intake''s firm reads where the invitation stands, never its hash; the same refusal for another firm''s intake as for one that does not exist (supabase/tests/broker_intake.sql)'),
+  ('member_may_remove_document_file', 'own', 'whether the caller may remove a stored file of the firm''s: about the caller only, false for anyone who may not enter answers into its intake'),
   ('broker_may_enter_intake', 'own', 'whether the caller may enter answers into an intake as the broker: about the caller only, false for anyone who is not a current member of its firm'),
   ('accept_intake_invite', 'own', 'the person signed in with the invited email verified takes over the intake the one link they hold opens, at that firm''s address; never a member of the firm (supabase/tests/broker_intake.sql)'),
   ('record_intake_invite_delivery', 'service_only', 'what the invite-client function records once it has tried the email: no API role can call it'),
@@ -5033,6 +5043,8 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('work_broker_started_intake', 'trigger', 'a member''s save of an intake their firm started marks what they entered as a broker entry and leaves the employer''s answers, the FEIN and the employer alone (D-1751, D-1710)'),
   ('refuse_member_certification', 'trigger', 'refuses a certification from a member of the intake''s firm: only the employer certifies (D-1703)'),
   ('firm_for_intake_link', 'service_only', 'the firm whose link an address is, when it takes intakes now: the intake trigger and firm_takes_intakes ask it; not callable through the API'),
+  ('track_quote_request_milestones', 'trigger', 'records the first send and the first quote on the funnel, for the quote request''s own intake'),
+  ('track_won_milestone', 'trigger', 'records the first win on the funnel, for the submission''s own intake'),
   ('keep_intake_firm', 'trigger', 'places a new intake in the firm of the address it was started at (the default firm with none), refuses a link that takes none, and freezes the firm afterwards (P-2.1, D-1704)'),
   ('guard_firm_approved_to_send', 'trigger', 'refuses the message of a send to a PEO (direction sent) for a firm that no platform admin has approved, a refused firm included; a send by hand and mail received are not stopped (P-1.3, Q-1.2, D-1900)'),
   ('intake_accepts_files', 'deferred', 'upload policy helper: answers for any intake of any firm, not the caller''s; the file stories scope it'),

@@ -818,6 +818,13 @@ export function transcriptExtraction(message: { id: string; text: string; spoken
 
 // ---------- A broker working the chamber (D-1751) ----------
 
+/** Whether an answer is the employer's, so nothing a member of the firm enters replaces it (public.work_broker_started_intake keeps it too). The FEIN always is. */
+export function employerHolds(state: IntakeState, key: FieldKey): boolean {
+  const held = state.provenance[key];
+  return key === "fein" || held?.source.kind === "prospect_edit" || held?.status === "not_applicable"
+    || (!isEmpty((state.data as unknown as Record<string, unknown>)[key]) && held?.source.kind !== "broker_entry");
+}
+
 /**
  * What the chamber holds after a member of the firm changed an intake the firm started, as the database will keep it (public.work_broker_started_intake): every answer whose value changed is a broker
  * entry naming the member, inferred, with the message and words kept when it was heard from a message; an answer the employer typed, closed or gave Lenore keeps what it held, and the FEIN, which only
@@ -832,10 +839,7 @@ export function markBrokerEntries(before: IntakeState, after: IntakeState, membe
       data[key] = was[key];
       continue;
     }
-    const held = before.provenance[key];
-    const theirs = key === "fein" || held?.source.kind === "prospect_edit" || held?.status === "not_applicable"
-      || (!isEmpty(was[key]) && held?.source.kind !== "broker_entry");
-    if (theirs) {
+    if (employerHolds(before, key)) {
       data[key] = was[key];
       continue;
     }

@@ -10,7 +10,9 @@
 //      refused, and nothing is stored or recorded;
 //   2. its row is written as the prospect, so row security and the documents triggers decide, as they did
 //      for the browser: their own open intake, their agreement, at most 25 documents, not the same file
-//      twice (by the SHA-256 computed here, of the bytes received);
+//      twice (by the SHA-256 computed here, of the bytes received). A member of the firm adding to an intake the
+//      firm started (P-2.2; 20261223090000_broker_documents.sql) writes it as the firm's, with no owner account and
+//      under firm/{session}/, which row security holds to the same question (broker_may_enter_intake);
 //   3. it is scanned for malware (supabase/functions/_shared/malwareScan.ts) and stored with the service
 //      role: in the documents bucket once the scan passed, in the quarantine bucket otherwise, which nobody
 //      but the service role can read. A detection is recorded (malware_detected) and alerted at once;
@@ -57,7 +59,7 @@ export const FORM_OVERHEAD_BYTES = 64 * 1024;
 
 /** What the browser reads back for a document (useSessionDocuments' COLUMNS). */
 export const DOCUMENT_COLUMNS =
-  "id, file_name, file_size, size_bytes, mime_type, file_sha256, category, status, created_at, storage_path, extraction, processing_started_at, scan_verdict";
+  "id, file_name, file_size, size_bytes, mime_type, file_sha256, category, status, created_at, storage_path, extraction, processing_started_at, scan_verdict, from_firm";
 
 type DbError = { message?: string; code?: string } | null;
 
@@ -188,12 +190,17 @@ export async function handleUploadRequest(req: Request, deps: UploadDeps): Promi
         : "This file doesn't contain what its name says (PDF, Word, Excel or CSV).");
     }
 
-    // 2. The row, as the prospect.
-    const storagePath = `${userId}/${sessionId}/${deps.newId()}_${storageKeyName(fileName)}`;
+    // 2. The row, as the caller: the prospect in their own intake, or a member of the firm in one the firm started, whose
+    // document is the firm's. An answer that can't be read is a no: the row is then the prospect's, which row security
+    // refuses to anyone else.
+    const { data: member, error: memberError } = await user.rpc("broker_may_enter_intake", { p_intake_id: sessionId });
+    if (memberError) deps.log(`UPLOAD_MEMBER_UNCHECKED request=${requestId} user=${userId} intake=${sessionId} code=${errorCode(memberError)}`);
+    const fromFirm = !memberError && member === true;
+    const storagePath = `${fromFirm ? "firm" : userId}/${sessionId}/${deps.newId()}_${storageKeyName(fileName)}`;
     const { data: row, error: insertError } = await user
       .from("documents")
       .insert({
-        user_id: userId,
+        ...(fromFirm ? { user_id: null, from_firm: true, uploaded_by_member: userId } : { user_id: userId }),
         session_id: sessionId,
         file_name: fileName,
         file_size: formatFileSize(bytes.length),

@@ -610,6 +610,11 @@ describe("quote requests", () => {
     expect(rpc).toHaveBeenLastCalledWith("advisor_add_quote_request_note", {
       p_quote_request_id: 7, p_kind: "underwriter_question", p_noted_on: "2026-11-12", p_body: "Loss runs?",
     });
+    // The answers a question is about go with it; a call has none to send.
+    await addQuoteRequestNote(7, { kind: "underwriter_question", notedOn: "2026-11-12", body: "Part time?", fields: ["census"] });
+    expect(rpc).toHaveBeenLastCalledWith("advisor_add_quote_request_note", {
+      p_quote_request_id: 7, p_kind: "underwriter_question", p_noted_on: "2026-11-12", p_body: "Part time?", p_fields: ["census"],
+    });
     await openQuoteRequestThread(7, "2026-11-10T16:30:00.654321+00:00");
     expect(rpc).toHaveBeenLastCalledWith("advisor_open_quote_request_thread", { p_quote_request_id: 7, p_seen_through: "2026-11-10T16:30:00.654321+00:00" });
     await reissueQuoteRequestAddress(7);

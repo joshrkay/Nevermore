@@ -219,6 +219,7 @@ export type Database = {
           file_name: string
           file_sha256: string | null
           file_size: string
+          from_firm: boolean
           id: string
           metadata: string | null
           mime_type: string | null
@@ -234,7 +235,8 @@ export type Database = {
           size_bytes: number | null
           status: string
           storage_path: string
-          user_id: string
+          uploaded_by_member: string | null
+          user_id: string | null
         }
         Insert: {
           category?: string
@@ -243,6 +245,7 @@ export type Database = {
           file_name: string
           file_sha256?: string | null
           file_size: string
+          from_firm?: boolean
           id?: string
           metadata?: string | null
           mime_type?: string | null
@@ -258,7 +261,8 @@ export type Database = {
           size_bytes?: number | null
           status?: string
           storage_path: string
-          user_id: string
+          uploaded_by_member?: string | null
+          user_id?: string | null
         }
         Update: {
           category?: string
@@ -267,6 +271,7 @@ export type Database = {
           file_name?: string
           file_sha256?: string | null
           file_size?: string
+          from_firm?: boolean
           id?: string
           metadata?: string | null
           mime_type?: string | null
@@ -282,7 +287,8 @@ export type Database = {
           size_bytes?: number | null
           status?: string
           storage_path?: string
-          user_id?: string
+          uploaded_by_member?: string | null
+          user_id?: string | null
         }
         Relationships: [
           {
@@ -525,6 +531,8 @@ export type Database = {
           created_at: string
           created_by: string | null
           created_by_email: string | null
+          // The answers an underwriter's question is about (20261223100000); empty for any other kind.
+          fields: string[]
           id: number
           // One of QUOTE_NOTE_KINDS (src/data/quoteRequests.ts).
           kind: string
@@ -873,10 +881,15 @@ export type Database = {
           since: string
         }[]
       }
-      // The pilot funnel (20261105092000): each step, how many intakes started in the period reached it, the median minutes.
+      // The pilot funnel (20261105092000, 20261223100000): each step, how many intakes started in the period reached it, the median minutes.
       advisor_intake_funnel: {
         Args: { p_from: string; p_to: string }
         Returns: { step: number; milestone: string; intakes: number; median_minutes: number | null }[]
+      }
+      // The answers underwriters asked about, for the questions noted in the period (20261223100000): questionFields() in src/data/funnel.ts reads it.
+      advisor_question_fields: {
+        Args: { p_from: string; p_to: string }
+        Returns: Json
       }
       // The funnel by source (20261106100000), asked for one firm the caller belongs to (20261116200500): for that firm's intakes
       // started in the period, each source and how many of its intakes reached each step. Intakes with no source are one row whose codes are all null.
@@ -1630,11 +1643,11 @@ export type Database = {
         Returns: Json
       }
       advisor_add_quote_request_note: {
-        Args: { p_body: string; p_kind: string; p_noted_on: string; p_quote_request_id: number }
+        Args: { p_body: string; p_fields?: string[]; p_kind: string; p_noted_on: string; p_quote_request_id: number }
         Returns: Json
       }
       advisor_correct_quote_request_note: {
-        Args: { p_body: string; p_kind: string; p_note_id: number; p_noted_on: string }
+        Args: { p_body: string; p_fields?: string[]; p_kind: string; p_note_id: number; p_noted_on: string }
         Returns: Json
       }
       advisor_note_underwriter_question: {

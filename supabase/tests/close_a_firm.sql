@@ -233,6 +233,15 @@
 \i supabase/migrations/20261207090000_merge_leads.sql
 \i supabase/migrations/20261208090000_email_settings.sql
 \i supabase/migrations/20261209090000_new_quote_entries.sql
+\i supabase/migrations/20261210090000_peo_requests.sql
+\i supabase/migrations/20261210100000_firm_signup_source.sql
+\i supabase/migrations/20261210110000_peo_request_alert.sql
+\i supabase/migrations/20261210120000_comparison_basis.sql
+\i supabase/migrations/20261211090000_convert_matches_without_a_state.sql
+\i supabase/migrations/20261212090000_peo_appetite_rules.sql
+\i supabase/migrations/20261212100000_account_industry_code.sql
+\i supabase/migrations/20261223090000_broker_documents.sql
+\i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -1505,6 +1514,7 @@ DECLARE
     'export_rows', 'a read that records itself in the firm''s record, which stays writable (ADR 0023): a closing firm''s members are offered their tables to take out (CRM-P1.7), so an export is the way out and not a change to the firm''s data; a support session is refused first (supabase/tests/export.sql)',
     'end_support_session', 'a platform admin''s own support session (CRM-P2.4): no member''s change to the firm''s data, and a support session itself is refused every guarded write',
     'leave_firm', 'a member''s way out, allowed while a firm is closing (CRM-P1.6)',
+    'record_firm_source', 'where a firm that signed up within the hour came from, set once by the person who signed it up: no change to the firm''s data, and a firm that new is not closing',
     'record_intake_consent', 'the employer''s own agreement',
     'set_peo_authorization', 'the employer''s own say over which PEOs may receive their packet (M-1.1, D-623): not the firm''s to freeze; a withdrawal must close that PEO''s quote request even while the firm is closing',
     'employer_end_firm_access', 'the employer''s own say to take an intake out of a firm (CRM-P2.5, D-1714): not the firm''s to freeze; an employer must be able to leave a firm that is closing',
@@ -1548,6 +1558,13 @@ DECLARE
     'public.documents | Users can insert documents into their own sessions', 'the employer''s own documents in their own intake',
     'public.documents | Users can update documents in their own sessions', 'the employer''s own documents',
     'public.documents | Users can delete documents in their own sessions', 'the employer''s own documents',
+    'public.documents | Firm members can add documents to an intake their firm started', 'asks broker_may_enter_intake, which is false for a closing firm and a support session (supabase/tests/broker_documents.sql)',
+    'public.documents | Firm members can update the firm''s documents', 'the same',
+    'public.documents | Firm members can delete the firm''s documents', 'the same',
+    'public.documents | Employers can update the firm''s documents in their own sessions', 'the employer''s own intake, with what their broker added to it',
+    'public.documents | Employers can delete the firm''s documents in their own sessions', 'the employer''s own intake',
+    'storage.objects | Firm members can remove the firm''s document files', 'asks broker_may_enter_intake, through member_may_remove_document_file',
+    'storage.objects | Employers can delete the firm''s document files', 'the employer''s own intake',
     'public.profiles | Users can insert their own profile', 'a person''s own profile',
     'public.profiles | Users can update their own profile', 'a person''s own profile',
     'public.record_history | record_history_remover_delete', 'the removing role (no login, no API role belongs to it) that deletes a record''s history once the record is gone and a firm''s while it closes (ADR 0012)',

@@ -4,7 +4,8 @@
 //
 // Reads one uploaded document into candidate intake fields. Everything runs as the calling user: row
 // security decides whether they may see the row and the stored file, and the document must belong to
-// one of their intakes. Results are written to the document row only; the prospect reviews them before
+// one of their intakes, or be one the firm added to an intake it started, read by a member who may enter
+// answers there or by the employer whose intake it is. Results are written to the document row only; the prospect reviews them before
 // anything reaches the intake. No Social Security or bank account number is written: census sheets skip
 // those columns and all text is redacted.
 //
@@ -34,7 +35,7 @@ const corsHeaders = {
 
 // The body is `{ "document_id": "<uuid>" }`; it is read no further than this.
 export const MAX_REQUEST_BYTES = 4 * 1024;
-const DOCUMENT_COLUMNS = "id, user_id, session_id, file_name, storage_path, size_bytes, status, category, file_sha256, scan_verdict";
+const DOCUMENT_COLUMNS = "id, user_id, session_id, file_name, storage_path, size_bytes, status, category, file_sha256, scan_verdict, from_firm";
 
 type DbError = { message?: string; code?: string } | null;
 
@@ -132,8 +133,18 @@ export async function handleDocumentRequest(req: Request, deps: DocumentHandlerD
     const { data: doc, error: docError } = await supabase.from("documents").select(DOCUMENT_COLUMNS).eq("id", documentId).maybeSingle();
     if (docError) throw new Error("document lookup failed");
     // Only the caller's own documents, attached to one of their intakes, can be read. Row security
-    // lets an advisor read any document, so the owner is compared too.
-    if (!doc || typeof doc.session_id !== "string" || doc.user_id !== userId) {
+    // lets an advisor read any document, so the owner is compared too. A document the firm added has no owner
+    // (20261223090000_broker_documents.sql): the intake's own user may read it, and a member who may enter answers.
+    const mayRead = async (sessionId: string): Promise<boolean> => {
+      if (!doc?.from_firm) return doc?.user_id === userId;
+      const { data: intake, error } = await supabase.from("chamber_sessions").select("id, user_id").eq("id", sessionId).maybeSingle();
+      if (error) throw new Error("intake lookup failed");
+      if (intake?.user_id === userId) return true;
+      const may = await supabase.rpc("broker_may_enter_intake", { p_intake_id: sessionId });
+      if (may.error) throw new Error("intake lookup failed");
+      return may.data === true;
+    };
+    if (!doc || typeof doc.session_id !== "string" || !(await mayRead(doc.session_id))) {
       return await fail(aiError("not_found", { message: "Not found" }));
     }
     event.documentId = documentId;

@@ -2,8 +2,8 @@
 // many reached each step and how long it took. Steps aren't a strict sequence (an email can be verified before the
 // required answers are in), so each is counted against the intakes that started, not against the step before.
 
-/** The steps, in the order the funnel lists them. The database holds the same list (schemaSync.test.ts). */
-export const FUNNEL_STEPS = [
+/** The steps up to The Manuscript, which the funnel by source counts too. */
+export const INTAKE_STEPS = [
   "started",
   "answered",
   "document_uploaded",
@@ -13,6 +13,13 @@ export const FUNNEL_STEPS = [
   "certified",
   "manuscript_downloaded",
 ] as const;
+export type IntakeStep = (typeof INTAKE_STEPS)[number];
+
+/** The steps past certification, taken from the quote requests and the win. Their times run from certification. */
+export const QUOTE_STEPS = ["sent_to_peo", "first_quote", "won"] as const;
+
+/** Every step, in the order the funnel lists them. The database holds the same list (schemaSync.test.ts). */
+export const FUNNEL_STEPS = [...INTAKE_STEPS, ...QUOTE_STEPS] as const;
 export type FunnelStep = (typeof FUNNEL_STEPS)[number];
 
 export const FUNNEL_LABELS: Record<FunnelStep, string> = {
@@ -24,7 +31,14 @@ export const FUNNEL_LABELS: Record<FunnelStep, string> = {
   email_verified: "Verified an email",
   certified: "Certified",
   manuscript_downloaded: "Downloaded the packet",
+  sent_to_peo: "Sent to a first PEO",
+  first_quote: "Got a first quote",
+  won: "Won",
 };
+
+/** What a step's median time is counted from: "Starting", "Certification", or null for the start itself. */
+export const clockOf = (step: FunnelStep): string | null =>
+  step === "started" ? null : (QUOTE_STEPS as readonly string[]).includes(step) ? "Certification" : "Starting";
 
 /** The periods the page offers, as days back from now. The database answers at most a year at once. */
 export const FUNNEL_PERIODS = [
@@ -50,7 +64,7 @@ export interface FunnelRow {
   intakes: number;
   /** Of the intakes that started in the period, as a fraction (0 to 1); null when none started. */
   ofStarted: number | null;
-  /** The median time from the start to reaching the step, in minutes; null when nothing recorded it. */
+  /** The median time from the step's clock (clockOf) to reaching it, in minutes; null when nothing recorded it. */
   medianMinutes: number | null;
 }
 
@@ -91,3 +105,23 @@ export function formatDuration(minutes: number | null): string {
 }
 
 export const formatShare = (share: number | null) => (share === null ? "—" : `${Math.round(share * 100)}%`);
+
+/** What underwriters asked about in the period (public.advisor_question_fields, migration 20261223100000). */
+export interface QuestionFields {
+  questions: number;
+  /** Of them, how many name at least one answer. */
+  tagged: number;
+  /** The answers named, the most asked about first. */
+  fields: { field: string; questions: number }[];
+}
+
+/** The database's answer as the page shows it. Anything it can't read is counted as nothing. */
+export function questionFields(raw: unknown): QuestionFields {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const fields = Array.isArray(r.fields) ? (r.fields as Record<string, unknown>[]) : [];
+  return {
+    questions: asCount(r.questions),
+    tagged: asCount(r.tagged),
+    fields: fields.filter((f) => typeof f?.field === "string").map((f) => ({ field: f.field as string, questions: asCount(f.questions) })),
+  };
+}
