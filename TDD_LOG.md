@@ -1284,3 +1284,18 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 2. `AdvisorSubmissionPage.test.tsx`, two cases with the date pinned (the page's other tests read the real clock, and the fixture's certification turns 90 days old on 2026-12-30): red, then green after the card's line and its two boxes. The panel's existing rule that nothing in it says "ready" changed the words for an empty verdict to "Nothing to fix before sending".
 3. Mutations: the loss-run age, the newest valuation read as the oldest, a rate for this year called old, the certification's age, each red. One survived: "ready" read from what the PEO needs alone. Added a case (complete for the PEO, answers disagree), red, then green.
 4. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `npm test` (403 files, 7,898 tests), `npm run build`, `npx playwright test` (40 passed).
+
+## The broker's own uploads (#242): broker_documents.sql, 20261223090000_broker_documents.sql
+
+1. `supabase/tests/broker_documents.sql`, 9 groups: who may add, file and remove the firm's files, before and after the client accepts, and that another firm, a closing firm and a certified intake are refused. One expected code was wrong (the consent trigger refuses before the policy does); the case now asks only that it is refused.
+2. `document-upload` and `document-extract` handler tests: a member's file is the firm's, at `firm/{session}/`; an intake the member may not enter falls back to the prospect's path.
+3. `UploadTab.test.tsx`, `LiveWorkspace.test.tsx`: whose file it is, no controls on the client's file, an answer the client holds kept. The old "no drop box for the broker" case was replaced, here and in `e2e/broker-intake-save.spec.ts`.
+4. `close_a_firm.sql` had stopped loading migrations at 20261209090000. With the newer ones loaded it named `record_firm_source` as unplaced: exempted, with the reason.
+
+## The funnel past certification, and what underwriters ask (#88): quote_funnel.sql, 20261223100000_quote_funnel_and_question_fields.sql
+
+1. `supabase/tests/quote_funnel.sql`, 5 groups: the backfill (flagged, out of the medians), each step once and timed from certification, a late-recorded send, a deleted intake's median, tags validated, kept, logged and counted, and another firm and the employer refused. Red on its own helper and on a missing authorization, then green.
+2. `funnel.test.ts`, `schemaSync.test.ts` (the steps, and which of them run from certification, equal in both places), `AdvisorFunnelPage.test.tsx`, `QuoteRequestsPanel.test.tsx`, `advisorApi.test.ts`, `AdvisorSubmissionPage.test.tsx`.
+3. `data_isolation.sql`: each firm's note is now a tagged question, so the new count is probed with something to leak.
+4. The unit run found an intermittent failure already on main: `read-quote-document`'s tests answered by the order the model was asked in, and files are read three at a time (D-2510). The stand-in now answers by file; 12 runs in a row green. The function itself was right.
+5. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (403 files, 7,940 tests), `npm run build`, `supabase/tests/run.sh` (all 155 files), `npx playwright test` (40 passed), and the notification pipeline driven with every migration loaded.

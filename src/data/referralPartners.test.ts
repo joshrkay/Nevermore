@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { FUNNEL_STEPS } from "./funnel";
+import { INTAKE_STEPS } from "./funnel";
 import {
   campaignTags,
   countsByPartner,
@@ -80,7 +80,7 @@ describe("sourceRows", () => {
     ]);
     expect(rows[0].source).toEqual({ ...none, referral_code: "acme-cfo" });
     expect(rows[0].partnerName).toBe("Acme");
-    expect(Object.keys(rows[0].counts)).toEqual([...FUNNEL_STEPS]);
+    expect(Object.keys(rows[0].counts)).toEqual([...INTAKE_STEPS]);
     expect(rows[0].counts).toMatchObject({ started: 4, answered: 3, certified: 2, census_provided: 0, manuscript_downloaded: 0 });
     expect(rows[1].counts.certified).toBe(0);
   });

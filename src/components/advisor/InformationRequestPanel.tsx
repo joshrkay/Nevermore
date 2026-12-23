@@ -2,18 +2,19 @@ import { useMemo, useRef, useState } from "react";
 import { Loader2, MailQuestion, X } from "lucide-react";
 import { toast } from "sonner";
 import {
+  answerLabel,
   followUpFieldsOf,
   informationRequestBlockedReason,
   INFORMATION_REQUEST_MAX,
   PIPELINE_LABELS,
-  REQUESTABLE_FIELDS,
   type PipelineStatus,
   type ReviewMap,
 } from "@/data/advisor";
-import { FIELD_LABELS, type FieldKey } from "@/data/provenance";
+import { type FieldKey } from "@/data/provenance";
 import { parseExtraQuestionRefs, type ExtraQuestionRef } from "@/data/extraAnswers";
 import { SaveFailed, useOfflineSave, useSaveFailure } from "@/components/workspace/form";
 import { askAboutQuestion, requestInformation, type InformationRequestRow } from "@/lib/advisorApi";
+import AnswerPicker from "./AnswerPicker";
 import { actorName, formatDateTime } from "./format";
 
 interface InformationRequestPanelProps {
@@ -38,8 +39,6 @@ interface InformationRequestPanelProps {
   aboutQuestionOf?: number;
   onChanged: () => void;
 }
-
-const labelOf = (field: string) => FIELD_LABELS[(field === "employees" ? "census" : field) as FieldKey] ?? field;
 
 /**
  * Asks the prospect for more information: a message and the answers it is about, which start as the fields
@@ -90,7 +89,6 @@ const InformationRequestPanel = ({
   const offlineSave = useOfflineSave();
   const sendButton = useRef<HTMLButtonElement>(null);
   const blocked = informationRequestBlockedReason(status, certifiedOnce, intakeStatus);
-  const others = REQUESTABLE_FIELDS.filter((f) => !fields.includes(f));
 
   const send = async () => {
     setSaving(true);
@@ -140,44 +138,14 @@ const InformationRequestPanel = ({
             <legend className="text-xs text-muted-foreground">
               About these answers{followUps.length > 0 ? " (the ones marked Needs follow-up to start)" : " (optional)"}
             </legend>
-            {fields.length > 0 ? (
-              <ul className="flex flex-wrap gap-1.5" aria-label="Answers the request is about">
-                {fields.map((f) => (
-                  <li key={f} className="inline-flex items-center gap-1 text-xs rounded-full bg-muted px-2 py-0.5">
-                    {labelOf(f)}
-                    <button
-                      type="button"
-                      onClick={() => remove(f)}
-                      aria-label={`Remove ${labelOf(f)}`}
-                      className="rounded-full p-0.5 hover:bg-background"
-                    >
-                      <X className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted-foreground">None: the request is about something no answer holds, such as a document.</p>
-            )}
-            {others.length > 0 && (
-              <>
-                <label htmlFor="information-request-add" className="sr-only">Add an answer</label>
-                <select
-                  id="information-request-add"
-                  value=""
-                  onChange={(e) => {
-                    const f = e.target.value as FieldKey;
-                    if (f) add(f);
-                  }}
-                  className="w-full bg-muted border border-border rounded-md px-3 py-2 text-sm"
-                >
-                  <option value="">Add an answer…</option>
-                  {others.map((f) => (
-                    <option key={f} value={f}>{labelOf(f)}</option>
-                  ))}
-                </select>
-              </>
-            )}
+            <AnswerPicker
+              id="information-request-add"
+              listLabel="Answers the request is about"
+              fields={fields}
+              onAdd={add}
+              onRemove={remove}
+              none="None: the request is about something no answer holds, such as a document."
+            />
           </fieldset>
 
           {questions.length > 0 && (
@@ -228,7 +196,7 @@ const InformationRequestPanel = ({
               return (
                 <li key={r.id} className="text-sm space-y-1">
                   <p className="whitespace-pre-wrap">{r.message}</p>
-                  {r.fields.length > 0 && <p className="text-xs text-muted-foreground">About: {r.fields.map(labelOf).join(", ")}</p>}
+                  {r.fields.length > 0 && <p className="text-xs text-muted-foreground">About: {r.fields.map(answerLabel).join(", ")}</p>}
                   {named.length > 0 && (
                     <p className="text-xs text-muted-foreground">Its own questions: {named.map((q) => q.question).join("; ")}</p>
                   )}

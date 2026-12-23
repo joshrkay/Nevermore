@@ -38,6 +38,8 @@ interface Setup {
   scan?: (body: Uint8Array) => Response | Promise<Response>;
   /** What record_document_uploaded answers with (the funnel's record of the upload). */
   milestoneError?: { code?: string };
+  /** What broker_may_enter_intake answers: whether the caller is a member who may add to an intake their firm started. */
+  member?: { data: unknown; error?: { code?: string } };
 }
 
 const setup = (opts: Setup = {}) => {
@@ -53,6 +55,7 @@ const setup = (opts: Setup = {}) => {
   const createClient = vi.fn((_url: string, key: string, options?: { global?: { headers: Record<string, string> } }): UploadClient => ({
     auth: { getUser: async () => ({ data: { user: opts.user === undefined ? { id: USER } : opts.user } }) },
     rpc: async (fn, args) => {
+      if (fn === "broker_may_enter_intake") return { data: opts.member?.data ?? false, error: opts.member?.error ?? null };
       if (fn === "intake_accepts_files") return { data: opts.accepts ?? true, error: null };
       if (fn === "record_document_uploaded") {
         milestones.push({ document: args.p_document_id, key });
@@ -274,6 +277,25 @@ describe("document-upload: storing and scanning (E-4.3)", () => {
     expect(t.rpcs).toEqual([{ fn: "record_document_scan", args: { p_document_id: DOC, p_verdict: "clean", p_signature: null, p_source: "document-upload" }, key: "service-key" }]);
     expect(body.document).toMatchObject({ id: DOC, storage_path: path, scan_verdict: "clean" });
     expect(t.alerts).toEqual([]);
+  });
+
+  // Break caught (D-1879): a broker's census is written as the prospect's own row, which row security refuses.
+  it("writes a member's file as the firm's, in the firm's folder, with no owner account", async () => {
+    const t = setup({ member: { data: true } });
+    const { status } = await read(await handleUploadRequest(upload(CSV, "census.csv"), t.deps));
+    expect(status).toBe(200);
+    expect(t.inserts[0].row).toMatchObject({ user_id: null, from_firm: true, uploaded_by_member: USER, session_id: INTAKE });
+    expect(t.inserts[0].key).toBe("anon-key");
+    expect(t.stored[0].path).toBe(`firm/${INTAKE}/${KEY_ID}_census.csv`);
+  });
+
+  // Break caught: a prospect's upload is taken for the firm's when the question can't be answered.
+  it("writes the row as the prospect's when whether the caller is a member can't be told", async () => {
+    const t = setup({ member: { data: true, error: { code: "57014" } } });
+    await handleUploadRequest(upload(CSV, "census.csv"), t.deps);
+    expect(t.inserts[0].row).toMatchObject({ user_id: USER });
+    expect(t.inserts[0].row).not.toHaveProperty("from_firm");
+    expect(t.logs).toContain(`UPLOAD_MEMBER_UNCHECKED request=${REQUEST} user=${USER} intake=${INTAKE} code=57014`);
   });
 
   it("quarantines the EICAR test file, records the detection and alerts at once, naming no file", async () => {

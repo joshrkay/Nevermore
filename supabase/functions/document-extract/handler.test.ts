@@ -44,6 +44,9 @@ interface Setup {
   quota?: { user?: boolean; global?: boolean };
   responses?: Array<Response | Error>;
   reader?: Reader;
+  /** Whose intake it is, and whether the caller is a member who may enter answers there. */
+  intakeOwner?: string | null;
+  member?: boolean;
 }
 
 const setup = (opts: Setup = {}) => {
@@ -67,6 +70,7 @@ const setup = (opts: Setup = {}) => {
     consume_ai_quota: opts.quota?.user ?? true,
     consume_ip_quota: true,
     consume_global_ai_budget: opts.quota?.global ?? true,
+    broker_may_enter_intake: opts.member ?? false,
   };
   const createClient = vi.fn((_url: string, key: string): DocumentClient => ({
     auth: { getUser: async () => ({ data: { user: opts.user === undefined ? { id: USER } : opts.user } }) },
@@ -75,7 +79,7 @@ const setup = (opts: Setup = {}) => {
       return { data: allowed[fn], error: null };
     },
     from: (table) => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === "documents" ? doc : null, error: null }) }) }),
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === "documents" ? doc : table === "chamber_sessions" ? { id: INTAKE, user_id: opts.intakeOwner ?? null } : null, error: null }) }) }),
       update: (values) => ({
         eq: async () => {
           updates.push(values);
@@ -187,6 +191,18 @@ describe("document-extract handler: the request", () => {
     expect(t.updates).toEqual([]);
     expect(t.steps).toEqual([]);
     expect(t.event()).toMatchObject({ error_code: "not_found", session_id: null, document_id: null });
+  });
+
+  // Break caught (P-2.2): a census the broker added is never read, for the broker or for the client it belongs to.
+  const FROM_FIRM = { id: DOC, user_id: null, from_firm: true, session_id: INTAKE, file_name: "census.csv", storage_path: `firm/${INTAKE}/census.csv`, size_bytes: 10, status: "uploaded", category: "employee_census", file_sha256: null, scan_verdict: "clean" };
+  it.each([
+    ["a member who may enter answers", { member: true }, 200],
+    ["the employer whose intake it is", { intakeOwner: USER }, 200],
+    ["anyone else who can see it", { intakeOwner: OTHER_USER }, 404],
+  ] as const)("a document the firm added, read by %s", async (_label, who, status) => {
+    const t = setup({ doc: FROM_FIRM, reader: readsACensus, ...who });
+    expect((await read(await handleDocumentRequest(post({ document_id: DOC }), t.deps))).status).toBe(status);
+    expect(t.readDocument).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   });
 });
 

@@ -30,6 +30,8 @@ interface Setup {
   env?: Record<string, string | undefined>;
   reader?: Reader;
   responses?: Array<Response | Error>;
+  /** For a read of several files: the model's replies to each file, by its name. Files are read together, so the order the model is asked in is not fixed. */
+  replies?: Record<string, Array<Response | Error>>;
   user?: { id: string } | null;
   budget?: Record<string, boolean>;
   quote?: Record<string, unknown> | null;
@@ -47,9 +49,11 @@ const setup = (opts: Setup = {}) => {
   const logs: string[] = [];
   const steps: string[] = [];
   const queue = [...(opts.responses ?? [anthropicReply({ admin_fee: { value: { amount: 40, basis: "per_employee_per_month" }, source: 1 }, start_on: { value: "2027-01-01", source: 2 } })])];
-  const fetchFn = vi.fn(async (_url: string, _init?: RequestInit) => {
+  const replies = new Map(Object.entries(opts.replies ?? {}).map(([name, list]) => [name, [...list]]));
+  const fetchFn = vi.fn(async (_url: string, init?: RequestInit) => {
     steps.push("model");
-    const next = queue.shift();
+    const asked = [...replies.keys()].find((name) => String(init?.body).includes(name));
+    const next = opts.replies ? replies.get(asked ?? "")?.shift() : queue.shift();
     if (!next) throw new Error("fetch called more times than expected");
     if (next instanceof Error) throw next;
     return next;
@@ -347,10 +351,10 @@ describe("read-quote-document: several files of one PEO's quote", () => {
       files: { 61: stored(61, "proposal.pdf"), 62: stored(62, "medical rates.pdf") },
       messages: onThread([61, 62]),
       reader: readsOnePage,
-      responses: [
-        anthropicReply({ admin_fee: { value: { amount: 85, basis: "per_employee_per_month" }, source: 1 } }),
-        anthropicReply({ medical: { value: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }], source: 1 } }),
-      ],
+      replies: {
+        "proposal.pdf": [anthropicReply({ admin_fee: { value: { amount: 85, basis: "per_employee_per_month" }, source: 1 } })],
+        "medical rates.pdf": [anthropicReply({ medical: { value: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }], source: 1 } })],
+      },
     });
     const { status, body } = await read(await handleReadQuoteDocument(several([61, 62]), t.deps));
     expect(status).toBe(200);
@@ -400,7 +404,7 @@ describe("read-quote-document: several files of one PEO's quote", () => {
       missing: ["intake/9/63-gone.pdf"],
       reader: readsOnePage,
       // b.pdf's call fails, and so does its one retry.
-      responses: [anthropicReply({ start_on: { value: "2027-01-01", source: 1 } }), new Response(SECRET, { status: 500 }), new Response(SECRET, { status: 500 })],
+      replies: { "a.pdf": [anthropicReply({ start_on: { value: "2027-01-01", source: 1 } })], "b.pdf": [new Response(SECRET, { status: 500 }), new Response(SECRET, { status: 500 })] },
     });
     const { status, body } = await read(await handleReadQuoteDocument(several([61, 62, 63]), t.deps));
     expect(status).toBe(200);
@@ -445,7 +449,7 @@ describe("read-quote-document: several files of one PEO's quote", () => {
       files: { 61: stored(61, "a.pdf"), 62: stored(62, "b.pdf") },
       messages: onThread([61, 62]),
       reader: readsOnePage,
-      responses: [anthropicReply({ start_on: { value: "2027-01-01", source: 1 } }), anthropicReply({ start_on: { value: "2027-02-01", source: 1 } })],
+      replies: { "a.pdf": [anthropicReply({ start_on: { value: "2027-01-01", source: 1 } })], "b.pdf": [anthropicReply({ start_on: { value: "2027-02-01", source: 1 } })] },
     });
     const { body } = await read(await handleReadQuoteDocument(several([61, 62]), t.deps));
     expect(body.status).toBe("proposed");
@@ -541,12 +545,12 @@ describe("read-quote-document: what each of several files is", () => {
       files: { 61: stored(61, "proposal.pdf"), 62: stored(62, "w9.pdf"), 63: stored(63, "insperity.pdf"), 64: stored(64, "rates.pdf") },
       messages: onThread([61, 62, 63, 64]),
       reader: readsOnePage,
-      responses: [
-        anthropicReply({ about: { value: { is_quote: true, peo_name: "TriNet HR III, Inc." }, source: 1 }, admin_fee: { value: { amount: 85, basis: "per_employee_per_month" }, source: 1 } }),
-        anthropicReply({ about: { value: { is_quote: false, peo_name: null }, source: 1 }, start_on: { value: "2030-01-01", source: 1 } }),
-        anthropicReply({ about: { value: { is_quote: true, peo_name: "Insperity" }, source: 1 }, admin_fee: { value: { amount: 120, basis: "per_employee_per_month" }, source: 1 } }),
-        anthropicReply({ medical: { value: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }], source: 1 } }),
-      ],
+      replies: {
+        "proposal.pdf": [anthropicReply({ about: { value: { is_quote: true, peo_name: "TriNet HR III, Inc." }, source: 1 }, admin_fee: { value: { amount: 85, basis: "per_employee_per_month" }, source: 1 } })],
+        "w9.pdf": [anthropicReply({ about: { value: { is_quote: false, peo_name: null }, source: 1 }, start_on: { value: "2030-01-01", source: 1 } })],
+        "insperity.pdf": [anthropicReply({ about: { value: { is_quote: true, peo_name: "Insperity" }, source: 1 }, admin_fee: { value: { amount: 120, basis: "per_employee_per_month" }, source: 1 } })],
+        "rates.pdf": [anthropicReply({ medical: { value: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }], source: 1 } })],
+      },
     });
     const { body } = await read(await handleReadQuoteDocument(several([61, 62, 63, 64]), t.deps));
     expect(body.proposal.draft).toEqual({ adminFee: 85, adminFeeBasis: "per_employee_per_month", medical: [{ plan: "Gold PPO", tier: "family", monthly: 1800 }] });

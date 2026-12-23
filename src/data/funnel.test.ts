@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatShare, FUNNEL_STEPS, funnelRange, funnelRows, isFunnelPeriod } from "./funnel";
+import { clockOf, formatDuration, formatShare, FUNNEL_STEPS, funnelRange, funnelRows, isFunnelPeriod, questionFields } from "./funnel";
 
 describe("funnelRows", () => {
   it("lists every step in order, each as a share of the intakes that started, a missing step at zero", () => {
@@ -19,6 +19,23 @@ describe("funnelRows", () => {
     const rows = funnelRows([{ milestone: "started", intakes: 0, median_minutes: null }, { milestone: "answered", intakes: -3, median_minutes: "soon" }]);
     expect(rows.every((r) => r.ofStarted === null)).toBe(true);
     expect(rows[1]).toMatchObject({ intakes: 0, medianMinutes: null });
+  });
+});
+
+describe("clockOf", () => {
+  // Break caught: "days to a quote" read as days since the prospect began.
+  it("times a send, a quote and a win from certification, and the rest from starting", () => {
+    expect(FUNNEL_STEPS.filter((s) => clockOf(s) === "Certification")).toEqual(["sent_to_peo", "first_quote", "won"]);
+    expect(clockOf("certified")).toBe("Starting");
+    expect(clockOf("started")).toBeNull();
+  });
+});
+
+describe("questionFields", () => {
+  it("keeps the database's order, and reads nothing from what it can't", () => {
+    expect(questionFields({ questions: 3, tagged: 2, fields: [{ field: "census", questions: 2 }, { questions: 9 }] }))
+      .toEqual({ questions: 3, tagged: 2, fields: [{ field: "census", questions: 2 }] });
+    expect(questionFields(null)).toEqual({ questions: 0, tagged: 0, fields: [] });
   });
 });
 

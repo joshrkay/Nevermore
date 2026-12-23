@@ -32,7 +32,7 @@ import { OPEN_ITEM_STATUSES } from "@/data/openItems";
 import { INFORMATION_REQUEST_MAX, INFORMATION_REQUEST_MAX_EXTRA_QUESTIONS, NEEDS_ACTION_NOTE_MAX, PIPELINE_STATUSES, PIPELINE_TRANSITIONS } from "@/data/advisor";
 import { OUTBOX_KIND_LABELS } from "@/data/outbox";
 import { EMAIL_SIGNATURE_MAX_CHARS, EMAIL_SIGNATURE_MAX_LINES } from "@/data/emailSettings";
-import { FUNNEL_STEPS } from "@/data/funnel";
+import { FUNNEL_STEPS, INTAKE_STEPS, QUOTE_STEPS } from "@/data/funnel";
 import { SOURCE_CODE_MAX, SOURCE_CODE_PATTERN } from "@/data/intakeSource";
 import { REFERRAL_PARTNER_KINDS } from "@/data/referralPartners";
 import { OPPORTUNITY_SOURCES } from "@/data/opportunityFields";
@@ -240,10 +240,17 @@ describe("server and client intake rules agree", () => {
   });
 
   it("lists the funnel's steps in the order the database records and counts them", () => {
-    expect(quoted(blocks("intake_milestones").join("\n"))).toEqual([...FUNNEL_STEPS]);
-    const sql = readFileSync("supabase/migrations/20261105092000_intake_milestones.sql", "utf8");
+    expect(quoted(blocks("intake_milestones_all").join("\n"))).toEqual([...FUNNEL_STEPS]);
+    const sql = readFileSync("supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql", "utf8");
     const counted = /unnest\(ARRAY\[([\s\S]*?)\]\) WITH ORDINALITY AS s\(name, ord\)/.exec(sql)?.[1] ?? "";
     expect(quoted(counted)).toEqual([...FUNNEL_STEPS]);
+  });
+
+  // Break caught: a step timed from certification in the database and labelled "Starting" on the page, or the reverse.
+  it("times the same steps from certification as the page says", () => {
+    const sql = readFileSync("supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql", "utf8");
+    const lists = [...sql.matchAll(/(?:s\.name|p_milestone) IN \(([^)]*)\)/g)].map((m) => quoted(m[1]));
+    expect(lists).toEqual([[...QUOTE_STEPS], [...QUOTE_STEPS]]);
   });
 
   it("accepts the same intake source codes in the browser and the database", () => {
@@ -265,9 +272,9 @@ describe("server and client intake rules agree", () => {
     const sql = readFileSync("supabase/migrations/20261106100000_intake_sources.sql", "utf8");
     const returned = /advisor_intake_sources\([^)]*\)\s*RETURNS TABLE \(([\s\S]*?)\)\s*LANGUAGE/.exec(sql)?.[1] ?? "";
     const columns = [...returned.matchAll(/^\s*(\w+) bigint/gm)].map((m) => m[1]);
-    expect(columns).toEqual([...FUNNEL_STEPS]);
+    expect(columns).toEqual([...INTAKE_STEPS]);
     const counted = [...sql.matchAll(/FILTER \(WHERE m\.milestone = '(\w+)'\),?\n/g)].map((m) => m[1]);
-    expect(counted).toEqual([...FUNNEL_STEPS]);
+    expect(counted).toEqual([...INTAKE_STEPS]);
   });
 
   // CRM-E1.2a (20261122090000): the one address rule. Break caught: the database takes a CC or a person's address that the send-mail

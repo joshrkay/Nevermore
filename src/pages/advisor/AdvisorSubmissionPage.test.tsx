@@ -1744,7 +1744,7 @@ describe("AdvisorSubmissionPage", () => {
       quoteRequests: [{ id: 7, session_id: "s1", peo_name: "TriNet", status: "sent", sent_version: 1, sent_on: "2026-11-10",
         quote_received_on: null, quote_expires_on: null, proposed_start_on: null, admin_fee_pepm: null, note: null }],
       quoteRequestNotes: [{ id: 21, quote_request_id: 7, session_id: "s1", kind: "underwriter_question", noted_on: "2026-11-12",
-        body: "Can they send last year's loss runs?", created_by: "a1", created_by_email: "adv@example.com", created_at: "2026-11-12T15:00:00Z" }],
+        body: "Can they send last year's loss runs?", fields: ["wc_carrier"], created_by: "a1", created_by_email: "adv@example.com", created_at: "2026-11-12T15:00:00Z" }],
     }));
     renderPage();
     const quotes = await screen.findByRole("region", { name: "Quote requests" });
@@ -1752,6 +1752,8 @@ describe("AdvisorSubmissionPage", () => {
     const message = within(ask()).getByLabelText(/What do you need from them/i) as HTMLTextAreaElement;
     expect(message.value).toBe("Can they send last year's loss runs?");
     expect(message.value).not.toMatch(/TriNet/);
+    // Issue 88: the answers the question was tagged with come too, so the request names them.
+    expect(within(ask()).getByRole("list", { name: "Answers the request is about" }).children).toHaveLength(1);
     expect(api.requestInformation).not.toHaveBeenCalled();
     // Once sent, the question is spent: the next request starts empty.
     api.requestInformation.mockResolvedValue(undefined);

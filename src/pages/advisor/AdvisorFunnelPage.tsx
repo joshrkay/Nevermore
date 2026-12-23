@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import {
+  clockOf,
   DEFAULT_FUNNEL_PERIOD,
   formatDuration,
   formatShare,
@@ -11,13 +12,15 @@ import {
   isFunnelPeriod,
   type FunnelPeriodKey,
   type FunnelRow,
-  type FunnelStep,
+  type IntakeStep,
+  type QuestionFields,
 } from "@/data/funnel";
 import { sourceRows, sourceTitle, type SourceRow } from "@/data/referralPartners";
-import { loadFunnel, loadIntakeSourcesOfMyFirms, type MemberFirm } from "@/lib/advisorApi";
+import { answerLabel } from "@/data/advisor";
+import { loadFunnel, loadIntakeSourcesOfMyFirms, loadQuestionFields, type MemberFirm } from "@/lib/advisorApi";
 import { LoadFailed } from "@/components/workspace/states";
 
-type Load = { kind: "loading" } | { kind: "error"; error: Error } | { kind: "ready"; rows: FunnelRow[]; sources: SourceRow[]; firms: MemberFirm[] };
+type Load = { kind: "loading" } | { kind: "error"; error: Error } | { kind: "ready"; rows: FunnelRow[]; sources: SourceRow[]; firms: MemberFirm[]; asked: QuestionFields };
 
 /**
  * The pilot funnel: of the intakes started in a period, how many reached each step, and the median time it took.
@@ -34,8 +37,8 @@ const AdvisorFunnelPage = () => {
     let cancelled = false;
     setLoad({ kind: "loading" });
     const { from, to } = funnelRange(period);
-    Promise.all([loadFunnel(from, to), loadIntakeSourcesOfMyFirms(from, to)])
-      .then(([raw, mine]) => !cancelled && setLoad({ kind: "ready", rows: funnelRows(raw), sources: sourceRows(mine.rows), firms: mine.firms }))
+    Promise.all([loadFunnel(from, to), loadIntakeSourcesOfMyFirms(from, to), loadQuestionFields(from, to)])
+      .then(([raw, mine, asked]) => !cancelled && setLoad({ kind: "ready", rows: funnelRows(raw), sources: sourceRows(mine.rows), firms: mine.firms, asked }))
       .catch((error: Error) => !cancelled && setLoad({ kind: "error", error }));
     return () => {
       cancelled = true;
@@ -49,8 +52,9 @@ const AdvisorFunnelPage = () => {
       <main className="container mx-auto px-6 py-8 max-w-4xl">
         <h1 className="font-display text-3xl font-bold mb-1">Intake funnel</h1>
         <p className="text-sm text-muted-foreground mb-6">
-          Of the intakes started in the period, how many reached each step, and the median time from starting. Each step
-          is a share of the intakes that started, since prospects don't all take them in this order.
+          Of the intakes started in the period, how many reached each step, and the median time it took. Steps up to
+          the packet are timed from starting, and a send, a quote and a win from certification. Each step is a share of
+          the intakes that started, since prospects don't all take them in this order.
         </p>
 
         <div role="radiogroup" aria-label="Intakes started" className="flex flex-wrap gap-2 mb-6">
@@ -89,6 +93,7 @@ const AdvisorFunnelPage = () => {
             <SourceTable sources={load.sources} firms={load.firms} />
           </>
         ))}
+        {load.kind === "ready" && <QuestionTable asked={load.asked} />}
 
         <p className="text-xs text-muted-foreground mt-6">
           Counts only: nothing behind this page holds an answer, a name or an address. Intakes from before the funnel was
@@ -110,7 +115,8 @@ const FunnelTable = ({ rows }: { rows: FunnelRow[] }) => (
         <th scope="col" className="py-2 pr-4 font-normal w-2/5"><span className="sr-only">Share of started, as a bar</span></th>
         <th scope="col" className="py-2 pr-4 font-normal text-right">Intakes</th>
         <th scope="col" className="py-2 pr-4 font-normal text-right">Of started</th>
-        <th scope="col" className="py-2 font-normal text-right">Median time</th>
+        <th scope="col" className="py-2 pr-4 font-normal text-right">Median time</th>
+        <th scope="col" className="py-2 font-normal text-right whitespace-nowrap">Timed from</th>
       </tr>
     </thead>
     <tbody>
@@ -123,7 +129,8 @@ const FunnelTable = ({ rows }: { rows: FunnelRow[] }) => (
           </td>
           <td className="py-2.5 pr-4 text-right tabular-nums">{r.intakes.toLocaleString("en-US")}</td>
           <td className="py-2.5 pr-4 text-right tabular-nums text-muted-foreground">{formatShare(r.ofStarted)}</td>
-          <td className="py-2.5 text-right tabular-nums text-muted-foreground">{r.step === "started" ? "—" : formatDuration(r.medianMinutes)}</td>
+          <td className="py-2.5 pr-4 text-right tabular-nums text-muted-foreground">{r.step === "started" ? "—" : formatDuration(r.medianMinutes)}</td>
+          <td className="py-2.5 text-right text-muted-foreground">{clockOf(r.step) ?? "—"}</td>
         </tr>
       ))}
     </tbody>
@@ -131,7 +138,7 @@ const FunnelTable = ({ rows }: { rows: FunnelRow[] }) => (
 );
 
 // The steps compared across sources: enough to see where each channel's intakes stop, in a table that fits the page.
-const SOURCE_STEPS: { step: FunnelStep; label: string }[] = [
+const SOURCE_STEPS: { step: IntakeStep; label: string }[] = [
   { step: "started", label: "Started" },
   { step: "answered", label: "First answer" },
   { step: "census_provided", label: "Census" },
@@ -186,6 +193,37 @@ const SourceTable = ({ sources, firms }: { sources: SourceRow[]; firms: MemberFi
         </tbody>
       </table>
     </div>
+  </section>
+);
+
+/** What underwriters asked about: the questions noted in the period, whenever their intakes started. */
+const QuestionTable = ({ asked }: { asked: QuestionFields }) => (
+  <section aria-labelledby="asked-heading" className="mt-10">
+    <h2 id="asked-heading" className="font-display text-xl font-bold mb-1">What underwriters ask about</h2>
+    <p className="text-sm text-muted-foreground mb-4">
+      {asked.questions === 0
+        ? "No underwriter's questions were noted in this period. Note one on a quote request, with the answers it is about, and it is counted here."
+        : `${asked.questions.toLocaleString("en-US")} ${asked.questions === 1 ? "question" : "questions"} noted in this period, ${formatShare(Math.min(asked.tagged / asked.questions, 1))} with the answers they are about. A question about two answers counts for each.`}
+    </p>
+    {asked.fields.length > 0 && (
+      <table className="w-full text-sm border-collapse">
+        <caption className="sr-only">Answers underwriters asked about, the most asked about first</caption>
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground border-b border-border">
+            <th scope="col" className="py-2 pr-4 font-normal">Answer</th>
+            <th scope="col" className="py-2 font-normal text-right">Questions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {asked.fields.map((f) => (
+            <tr key={f.field} className="border-b border-border/60">
+              <th scope="row" className="py-2.5 pr-4 font-normal text-left">{answerLabel(f.field)}</th>
+              <td className="py-2.5 text-right tabular-nums">{f.questions.toLocaleString("en-US")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
   </section>
 );
 
