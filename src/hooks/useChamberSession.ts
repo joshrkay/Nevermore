@@ -430,26 +430,28 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
       chamber_data: dataRef.current as unknown as Record<string, unknown>,
       field_provenance: provenanceRef.current as unknown as Record<string, unknown>,
       transcript: messagesRef.current,
+      extra_answers: extraAnswersRef.current as unknown as Record<string, unknown>,
     });
   }, []);
-  useEffect(() => { backupNow(); }, [chamberData, provenance, messages, backupNow]);
+  useEffect(() => { backupNow(); }, [chamberData, provenance, messages, extraAnswers, backupNow]);
 
   // Removes the browser's copy once what it holds is on the server, or this tab chose to drop it. Every tab
   // of the same intake shares the copy, so one holding other answers belongs to another tab and stays.
-  const forgetBackup = useCallback((sid: string, held: { chamber_data: unknown; field_provenance: unknown; transcript: unknown }) => {
+  const forgetBackup = useCallback((sid: string, held: { chamber_data: unknown; field_provenance: unknown; transcript: unknown; extra_answers: unknown }) => {
     const uid = userIdRef.current;
     if (!uid || backupRef.current) return;
     const stored = readBackup(uid, sid);
     if (stored
         && sameJson(stored.chamber_data, withoutCensus(asStored(held.chamber_data)))
         && sameJson(stored.field_provenance, asStored(held.field_provenance))
-        && sameJson(stored.transcript, asStored(held.transcript))) {
+        && sameJson(stored.transcript, asStored(held.transcript))
+        && (stored.extra_answers === undefined || sameJson(stored.extra_answers, asStored(held.extra_answers)))) {
       clearBackup(uid, sid);
     }
   }, []);
 
   // What this tab has on screen, in the shape forgetBackup compares.
-  const onScreen = useCallback(() => ({ chamber_data: dataRef.current, field_provenance: provenanceRef.current, transcript: messagesRef.current }), []);
+  const onScreen = useCallback(() => ({ chamber_data: dataRef.current, field_provenance: provenanceRef.current, transcript: messagesRef.current, extra_answers: extraAnswersRef.current }), []);
   const report = useCallback((status: SaveStatus) => {
     if (mountedRef.current) setSaveStatus(status);
   }, []);
@@ -821,7 +823,14 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const sid = sessionIdRef.current;
-      if (!sid || !dirtyRef.current) return;
+      if (!dirtyRef.current) return;
+      if (!sid) {
+        // The intake doesn't exist yet (it is being created, or creating it failed): what was typed is nowhere but here, not even in this browser's copy, which is kept by
+        // intake. Ask before it is lost.
+        e.preventDefault();
+        e.returnValue = "";
+        return;
+      }
       stopTimer();
       // A normal request can be cancelled as the page unloads; a keepalive one is
       // allowed to finish, so send the pending changes straight to PostgREST.
@@ -901,7 +910,8 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     };
     if (sameJson(backup.chamber_data, shown.chamber_data)
         && sameJson(backup.field_provenance, shown.field_provenance)
-        && sameJson(backup.transcript, shown.transcript)) {
+        && sameJson(backup.transcript, shown.transcript)
+        && (backup.extra_answers === undefined || sameJson(backup.extra_answers, asStored(extraAnswersRef.current)))) {
       clearBackup(uid, row.id);
       return;
     }
@@ -1297,23 +1307,6 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     scheduleSave();
   }, [forgetChangedVerifications, scheduleSave, withdrawIfChanged]);
 
-  const restoreBackup = useCallback(() => {
-    const backup = backupRef.current;
-    backupRef.current = null;
-    setBackupOffer(null);
-    if (!backup) return;
-    const kept = dedupeGreetings(parseTranscript(backup.transcript));
-    if (kept.length > 0) {
-      messagesRef.current = kept;
-      setMessages(kept);
-    }
-    // Saved from the version on screen, like any edit. The census was never kept in the browser.
-    updateIntake((prev) => ({
-      data: parseChamberData({ ...backup.chamber_data, census: prev.data.census }),
-      provenance: parseProvenance(backup.field_provenance),
-    }));
-  }, [updateIntake]);
-
   const choosePeo = useCallback((name: string | null) => {
     const next = cleanPeoName(name);
     if (next === chosenPeoRef.current) return;
@@ -1338,6 +1331,25 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     }
     scheduleSave();
   }, [scheduleSave]);
+
+  const restoreBackup = useCallback(() => {
+    const backup = backupRef.current;
+    backupRef.current = null;
+    setBackupOffer(null);
+    if (!backup) return;
+    const kept = dedupeGreetings(parseTranscript(backup.transcript));
+    if (kept.length > 0) {
+      messagesRef.current = kept;
+      setMessages(kept);
+    }
+    // Saved from the version on screen, like any edit. The census was never kept in the browser.
+    updateIntake((prev) => ({
+      data: parseChamberData({ ...backup.chamber_data, census: prev.data.census }),
+      provenance: parseProvenance(backup.field_provenance),
+    }));
+    const extra = backup.extra_answers;
+    if (extra) updateExtraAnswers(() => parseExtraAnswers(extra));
+  }, [updateExtraAnswers, updateIntake]);
 
   const readIntake = useCallback(
     () => ({ data: dataRef.current, provenance: provenanceRef.current, messages: messagesRef.current }),

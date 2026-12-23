@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { certifiedViewShows, splitName, stepToOpenAt } from "./newQuote";
+import { certifiedViewShows, newAccountProblems, splitName, stepToOpenAt } from "./newQuote";
 
 describe("a contact's one name box", () => {
   // Catches: a one-word name ("Lucia") kept as a first name with no last name, which the contact record refuses (a last name is required).
@@ -38,5 +38,15 @@ describe("when step 3 shows the existing certified view (CRM-Q2.4, D-1770)", () 
     expect(certifiedViewShows({ intake: { certified: false }, quotesSent: 0 })).toBe(false);
     expect(certifiedViewShows({ intake: null, quotesSent: 0 })).toBe(false);
     expect(certifiedViewShows(null)).toBe(false);
+  });
+});
+
+describe("a new account's fields in step 1", () => {
+  const filled = { name: "Acme Bakery", contactName: "Lucia Ortega", contactEmail: "lucia@acme.example", contactPhone: "" };
+  // Catches: "1,200" or "about 50" typed as the employees being saved as no count at all, with nothing said.
+  it("asks for a whole number of employees when what was typed isn't one, and takes a blank", () => {
+    expect(newAccountProblems({ ...filled, employees: "1,200" })).toEqual({ employees: "Enter a whole number, like 45." });
+    expect(newAccountProblems({ ...filled, employees: " 45 " })).toEqual({});
+    expect(newAccountProblems({ ...filled, employees: "" })).toEqual({});
   });
 });

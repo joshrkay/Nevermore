@@ -1325,3 +1325,46 @@ describe("QuotePage: reading several files as one quote (ADR 0030)", () => {
     expect(screen.queryByRole("button", { name: "Read files from the emails" })).toBeNull();
   });
 });
+
+describe("QuotePage: a revised quote", () => {
+  const recorded = storedQuote({
+    expires_on: "2026-12-05", admin_fee: 2.375, admin_fee_basis: "percent_of_payroll", workers_comp: [{ state: "OR", class_code: "8810", rate: 0.165 }], note: "First offer",
+  });
+
+  // Catches: a fee charged as a percent of payroll, which only the quote holds, reading "Not yet" on a quote that gives one.
+  it("shows an admin fee quoted as a percent of payroll", async () => {
+    quotes.getQuotePage.mockResolvedValue(quotePage({ request: { status: "quoted" } }));
+    advisor.loadQuotes.mockResolvedValue([recorded]);
+    renderPage();
+    const panel = await screen.findByRole("region", { name: "Quote" });
+    await waitFor(() => expect(within(panel).getByText("Admin fee").nextElementSibling).toHaveTextContent("2.375% of payroll"));
+  });
+
+  // Catches: every line of a quote retyped because one figure changed; or an old expiry, received date or note carried onto the new quote; or figures marked as read from a document.
+  it("opens the form with the current quote's figures and no dates, and records a new quote", async () => {
+    const user = userEvent.setup();
+    quotes.getQuotePage.mockResolvedValue(quotePage({ request: { status: "quoted" } }));
+    advisor.loadQuotes.mockResolvedValue([recorded]);
+    advisor.recordQuote.mockResolvedValue({ id: 4 });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Revise the current quote" }));
+    const form = screen.getByRole("form", { name: "Record the quote from TriNet" });
+    expect(within(form).getByLabelText("Admin fee")).toHaveAccessibleDescription("From the current quote");
+    expect(within(form).getByLabelText("Expires on")).toHaveValue("");
+    expect(within(form).getByLabelText("Note")).toHaveValue("");
+    await user.clear(within(form).getByLabelText("Admin fee"));
+    await user.type(within(form).getByLabelText("Admin fee"), "2.1");
+    await user.click(within(form).getByRole("button", { name: "Save the quote" }));
+    await waitFor(() => expect(advisor.recordQuote).toHaveBeenCalledTimes(1));
+    expect(advisor.recordQuote.mock.calls[0]).toMatchObject([7, {
+      kind: "firm_offer", adminFee: 2.1, adminFeeBasis: "percent_of_payroll", workersComp: [{ state: "OR", class_code: "8810", rate: 0.165 }], expiresOn: null, receivedOn: null, note: null,
+    }]);
+  });
+
+  it("offers nothing to revise before a quote is recorded", async () => {
+    quotes.getQuotePage.mockResolvedValue(quotePage());
+    renderPage();
+    await screen.findByRole("button", { name: "Record the quote" });
+    expect(screen.queryByRole("button", { name: "Revise the current quote" })).not.toBeInTheDocument();
+  });
+});

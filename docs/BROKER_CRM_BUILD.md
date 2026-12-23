@@ -1964,3 +1964,14 @@ The founder's choice of the next build (2026-12-12): one verdict per PEO, with f
 | D-2501 | **Out of date** (90 days, `FRESH_DAYS`): the newest ISO loss-run valuation date; an unemployment rate for a year before today's; the certification (`certified_at`, else `signed_at`). A date written otherwise is never called old |
 | D-2502 | **On the PEO's card** (submission page): "Nothing to fix before sending" or "Before sending: … missing · … that don't agree · … out of date", under the missing line; "Show what's missing" gains "Answers that don't agree" and "Out of date". Never "ready", never a block |
 | D-2503 | **Not built**: the medical renewal date (free text); the verdict on the opportunity's quotes panel and in Send to several PEOs; questionnaire validity |
+
+## Quoting: faults found in an audit, and a faster round of quotes
+
+| Decision | What was decided |
+| --- | --- |
+| D-2510 | **Several files of one quote are read up to three at a time**, and one that can't be read is answered `failed` while the others are kept (ADR 0030 read them one after another and lost all of them). The request is refused only when the model answered for none. Each file still spends its own call of the budget, checked before it is asked about |
+| D-2511 | **"Revise the current quote"** on a quote's page opens Record the quote with the current quote's figures; the dates and the note start blank. It saves a new quote (D-720), never a change to the old one |
+| D-2512 | **A line with a blank number stops the save** in Record the quote: it was saved as $0. "Not quoted" is a line taken out (D-721) |
+| D-2513 | **An annual total matches class codes and plan names ignoring case**, and a workers' comp rate finer than a cent is shown as it was quoted ($0.165) |
+| D-2514 | **A message a mail provider took is recorded with up to three tries**, then ended as uncertain (D-632), so a moment's database trouble never emails a PEO or a client twice |
+| D-2515 | **New quote starts again for each account picked**: the contact and open opportunity chosen on one are never carried to the next |

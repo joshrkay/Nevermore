@@ -367,6 +367,39 @@ describe("New quote step 1, the account (CRM-Q2.1)", () => {
     expect(createOpportunity).not.toHaveBeenCalled();
   });
 
+  // Catches: the first account's open opportunity (or contact) still being the one chosen after another account is picked, so the quote is started on the wrong business.
+  it("on picking another account instead, forgets what was chosen on the first and continues the second's own opportunity", async () => {
+    searchRecords.mockResolvedValue(found([account("a1", "Harborview Dental Group"), account("a2", "Harbor Freight Supply")]));
+    listAccountTab.mockImplementation((_firm: string, id: string) => Promise.resolve({ count: 1, rows: [id === "a1" ? opportunity("o1", "Dental search", "qualifying") : opportunity("o2", "Freight search", "qualifying")] }));
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Business name"), "Harb");
+    await user.click(await within(dialog).findByRole("option", { name: /Harborview Dental Group/ }));
+    expect(await within(dialog).findByRole("radio", { name: /Dental search/ })).toBeChecked();
+    await user.click(within(dialog).getByRole("option", { name: /Harbor Freight Supply/ }));
+    expect(await within(dialog).findByRole("radio", { name: /Freight search/ })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    await vi.waitFor(() => expect(onContinue).toHaveBeenCalledWith("o2"));
+  });
+
+  // Catches: Start the quote doing nothing, and saying nothing, before an account is chosen.
+  it("says to choose an account when neither one is picked nor New account is", async () => {
+    const { user, dialog } = await open();
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Choose the account, or choose New account.");
+  });
+
+  // Catches: a picked account that couldn't be read saying "Loading the account…" for ever.
+  it("says the account couldn't be loaded, and loads it on Try again", async () => {
+    searchRecords.mockResolvedValue(found([account("a1", "Harborview Dental Group")]));
+    getNewOpportunityContext.mockRejectedValueOnce(new Error("offline"));
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Business name"), "Harb");
+    await user.click(await within(dialog).findByRole("option", { name: /Harborview Dental Group/ }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Couldn't load the account.");
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByRole("radiogroup", { name: "Contact" })).toBeInTheDocument();
+  });
+
   // Catches: a new opportunity on an existing account not made with the existing function and the chosen contact as its main contact, made on a new account too, or the account's employees not carried in.
   it("on Save and close with an existing account and New opportunity, makes just the opportunity, named as typed, with the chosen contact and the account's employees", async () => {
     searchRecords.mockResolvedValue(found([account("a1", "Harborview Dental Group")]));

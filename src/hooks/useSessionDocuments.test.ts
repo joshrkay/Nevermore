@@ -7,6 +7,8 @@ type Result = { data?: unknown; error: { message: string } | null };
 
 const calls: { op: string; args: unknown[] }[] = [];
 let listRows: Record<string, unknown>[] = [];
+// Set for a list that can't be read (offline).
+let listError: { message: string } | null = null;
 let insertResult: Result = { data: null, error: null };
 let deleteResult: Result = { error: null };
 // Storage lists what it deleted; an empty list means it deleted nothing.
@@ -48,7 +50,7 @@ vi.mock("@/integrations/supabase/client", () => {
           eq: (col: string, val: unknown) => {
             log("select.eq", col, val);
             return {
-              order: async () => ({ data: listRows, error: null }),
+              order: async () => (listError ? { data: null, error: listError } : { data: listRows, error: null }),
               maybeSingle: async () => ({ data: row({ id: val, status: readBackStatus }), error: null }),
             };
           },
@@ -89,6 +91,7 @@ describe("useSessionDocuments", () => {
   beforeEach(() => {
     calls.length = 0;
     listRows = [];
+    listError = null;
     insertResult = { data: null, error: null };
     deleteResult = { error: null };
     storageRemoveResult = { data: [{ name: "x" }], error: null };
@@ -245,6 +248,10 @@ describe("useSessionDocuments", () => {
       expect(reads()).toEqual([]);
 
       // document-scan clears it; the next look sees that and Lenore reads it.
+      // A look that fails in between (a moment offline) isn't the last one.
+      listError = { message: "Failed to fetch" };
+      await act(async () => { vi.advanceTimersByTime(16_000); });
+      listError = null;
       listRows = [row({ id: "d9", scan_verdict: "clean" })];
       await act(async () => { vi.advanceTimersByTime(16_000); });
       await waitFor(() => expect(reads()).toEqual(["d9"]));

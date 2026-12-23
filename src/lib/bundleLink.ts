@@ -65,9 +65,10 @@ export async function issueBundleLink(
       blob: new Blob([JSON.stringify(input.answers, null, 2)], { type: "application/json" }),
     },
   ];
-  // Every file is stored before the link exists: a link never lists a file that is not there.
+  // Every file is stored before the link exists: a link never lists a file that is not there. They are stored together, so a send to several PEOs waits once for each
+  // PEO's slowest file and not for every file in turn.
   try {
-    for (const [i, f] of stored.entries()) await deps.upload(`${input.quoteRequestId}/${folder}/${i + 1}-${f.name}`, f.blob);
+    await Promise.all(stored.map((f, i) => deps.upload(`${input.quoteRequestId}/${folder}/${i + 1}-${f.name}`, f.blob)));
   } catch (err) {
     console.error("Failed to store a bundle link's file:", err);
     throw new Error("We couldn't store the bundle's files. Try again.");

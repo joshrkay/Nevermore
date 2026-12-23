@@ -2,7 +2,7 @@ import { useState } from "react";
 import { RecordQuoteForm } from "@/components/quotes/RecordQuoteForm";
 import { failureWords } from "@/components/workspace/form";
 import type { QuoteLine } from "@/data/lines";
-import { MAX_QUOTE_FILES_READ, readQuoteDocument, readQuoteDocuments, type QuoteDocumentReading, type QuoteDocumentsReading, type QuoteRequestRow } from "@/lib/advisorApi";
+import { MAX_QUOTE_FILES_READ, readQuoteDocument, readQuoteDocuments, type QuoteDocumentReading, type QuoteDocumentsReading, type QuoteOffer, type QuoteRecord, type QuoteRequestRow } from "@/lib/advisorApi";
 
 /** What is said when the reading proposed nothing: the form stays as it was and the broker can still record the quote by hand (D-791). */
 const NOT_PROPOSED: Record<string, string> = {
@@ -52,15 +52,34 @@ function ChooseFiles({ mailFiles, onRead, onCancel }: {
 }
 
 /**
+ * The current quote's figures as the form takes them, to revise. Its dates and its note stay behind: they are about that quote, and an old expiry or received date carried onto
+ * a new one would be a date nobody gave. Saving is a new quote as ever, and the earlier one is kept (D-720).
+ */
+const toRevise = (q: QuoteRecord): Partial<QuoteOffer> => ({
+  kind: q.kind as QuoteOffer["kind"],
+  adminFee: q.admin_fee,
+  adminFeeBasis: q.admin_fee_basis as QuoteOffer["adminFeeBasis"],
+  oneOffFees: q.one_off_fees as unknown as QuoteOffer["oneOffFees"],
+  workersComp: q.workers_comp as unknown as QuoteOffer["workersComp"],
+  unemployment: q.unemployment as unknown as QuoteOffer["unemployment"],
+  medical: q.medical as unknown as QuoteOffer["medical"],
+  annualPremium: q.annual_premium,
+  experienceMod: q.experience_mod,
+  minimumPremium: q.minimum_premium,
+});
+
+/**
  * Record the quote (CRM-Q3.3): the button, and the form that records what a PEO quoted. Where the current quote names a document (`documentOf` is that quote's id), "Read the
  * document" (N-2.3, D-790) reads it on a click and opens the form for a revised quote, filled with what was read; nothing is recorded until the form is saved.
  */
-export function RecordQuote({ request, line = "peo", mailFiles, documentOf, onRecorded }: {
+export function RecordQuote({ request, line = "peo", mailFiles, documentOf, current, onRecorded }: {
   request: QuoteRequestRow;
   /** What the opportunity is a search for: a PEO search unless said. The form asks for what a quote of this line holds (ADR 0029). */
   line?: QuoteLine;
   mailFiles: readonly { id: number; file_name: string }[];
   documentOf?: number;
+  /** The current quote, once there is one: "Revise the current quote" opens the form with its figures, so a PEO that changes one figure costs one change. */
+  current?: QuoteRecord | null;
   onRecorded: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -68,11 +87,12 @@ export function RecordQuote({ request, line = "peo", mailFiles, documentOf, onRe
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [words, setWords] = useState<string | null>(null);
-  const close = () => { setOpen(false); setReading(null); };
+  const [revising, setRevising] = useState(false);
+  const close = () => { setOpen(false); setReading(null); setRevising(false); };
   if (open) {
     const several = reading && "files" in reading ? reading : null;
     return (
-      <RecordQuoteForm request={request} line={line} mailFiles={mailFiles} initial={reading?.draft} sources={reading?.sources}
+      <RecordQuoteForm request={request} line={line} mailFiles={mailFiles} initial={revising && current ? toRevise(current) : reading?.draft} sources={reading?.sources} carriedOver={revising}
         conflicts={several?.conflicts} notRead={several?.files.filter((f) => f.status !== "extracted")}
         initialMailFile={several?.files.find((f) => f.status === "extracted")?.attachmentId}
         onRecorded={() => { close(); onRecorded(); }} onCancel={close} />
@@ -123,6 +143,7 @@ export function RecordQuote({ request, line = "peo", mailFiles, documentOf, onRe
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="min-h-11 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium">Record the quote</button>
+      {current && <button type="button" onClick={() => { setWords(null); setRevising(true); setOpen(true); }} className="min-h-11 px-4 rounded-md border border-border text-sm font-medium">Revise the current quote</button>}
       {/* The reader proposes a PEO's figures and knows no other line's (N-2.3): it is offered on a PEO's quote only, never as a button that fills the wrong form. */}
       {documentOf !== undefined && line === "peo" && <button type="button" disabled={busy} onClick={() => void read()} className="min-h-11 px-4 rounded-md border border-border text-sm font-medium">Read the document</button>}
       {line === "peo" && mailFiles.length > 0 && <button type="button" onClick={() => { setWords(null); setChoosing(true); }} className="min-h-11 px-4 rounded-md border border-border text-sm font-medium">Read files from the emails</button>}

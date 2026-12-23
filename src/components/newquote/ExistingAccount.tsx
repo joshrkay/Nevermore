@@ -34,6 +34,13 @@ export function ExistingAccount({ firmId, accountId, onChoose }: { firmId: strin
   useEffect(() => { if (opportunity === null && open.length > 0) setOpportunity(open[0].id); }, [opportunity, open]);
   const opportunityChosen = opportunity ?? (open.length === 0 ? NEW_OPPORTUNITY : null);
   useEffect(() => { onChoose(context.data && opportunities.data && opportunityChosen ? { contactId, opportunityId: opportunityChosen, newName, employees: context.data.account.employees } : null); }, [onChoose, context.data, opportunities.data, contactId, opportunityChosen, newName]);
+  if (context.isError || opportunities.isError) {
+    return (
+      <p role="alert" className="text-sm">
+        Couldn't load the account. <button type="button" className="underline" onClick={() => { void context.refetch(); void opportunities.refetch(); }}>Try again</button>
+      </p>
+    );
+  }
   if (!context.data || !opportunities.data) return <p role="status" className="text-sm text-muted-foreground">Loading the account…</p>;
   return (
     <div className="space-y-4">

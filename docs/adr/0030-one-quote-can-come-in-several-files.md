@@ -38,3 +38,7 @@ A broker with quotes from several PEOs also had to open each quote's page and re
   - Recording which figures came from which file once saved (D-760's gap stands).
   - Files dropped onto the opportunity that arrived outside any thread. A hand upload still goes to one quote (D-731).
   - Reading a carrier's quote on a workers' comp search.
+
+## Amended: files read side by side (D-2510)
+
+A quote's files are read up to three at a time instead of one after another, so a five-file quote takes about two readings' time instead of five. The readings are still merged in the order the files were asked for. A file that can't be opened or read is answered `failed` and the others are kept. PEOs are still read one at a time.

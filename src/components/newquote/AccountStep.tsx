@@ -51,7 +51,7 @@ export function AccountStep({ firmId, onSaved, onContinue }: {
   // While a new account is typed, the database says which of the firm's accounts may be the same business (CRM-S4.2, D-193). It is advice and never stops the save.
   const duplicates = useAccountDuplicates(firmId, { name: making?.name ?? "", website: "", state: making?.state ?? "" });
   // What step 1 has already made, kept across a refused save: Save and close again goes on from here and never makes a second account or contact.
-  const made = useRef<{ accountId?: string; contactId?: string }>({});
+  const made = useRef<{ name?: string; accountId?: string; contactId?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -61,7 +61,7 @@ export function AccountStep({ firmId, onSaved, onContinue }: {
         name: v.name, tradeName: "", website: "", phone: "", street: "", city: "", state: v.state, postalCode: "", industry: "",
         employees: v.employees.trim() === "" ? null : Number(v.employees), statesOfOperation: [], currentProvider: "", ownerId: null, source: "new_quote",
       });
-      made.current.accountId = account.id;
+      made.current = { name: typed.trim(), accountId: account.id };
     }
     if (!made.current.contactId) {
       const { firstName, lastName } = splitName(v.contactName);
@@ -81,7 +81,11 @@ export function AccountStep({ firmId, onSaved, onContinue }: {
       const found = newAccountProblems(making);
       setProblems(found);
       if (Object.keys(found).length > 0) return;
-    } else if (!choice) return;
+    } else if (!choice) {
+      // Said, not ignored: the buttons are there before an account is.
+      setFailure(picked ? "The account is still loading. Try again in a moment." : "Choose the account, or choose New account.");
+      return;
+    }
     setSaving(true);
     // Where the flow goes once the opportunity is saved. A new account's intake is started first; if that is refused the opportunity is still saved, and step 2 offers Start the
     // intake again and says why it was refused, so nothing is lost and no second account is made.
@@ -113,16 +117,21 @@ export function AccountStep({ firmId, onSaved, onContinue }: {
       {accounts.length > 0 && (
         <ul role="listbox" aria-label="Accounts that could be this business" className="divide-y rounded-md border">
           {accounts.map((a) => (
-            <li key={a.id} role="option" aria-selected={picked === a.id} tabIndex={0} onClick={() => { setMaking(null); setPicked(a.id); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMaking(null); setPicked(a.id); } }} className="cursor-pointer px-3 py-2">
+            <li key={a.id} role="option" aria-selected={picked === a.id} tabIndex={0} onClick={() => { setMaking(null); setFailure(null); setPicked(a.id); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMaking(null); setFailure(null); setPicked(a.id); } }} className="cursor-pointer px-3 py-2">
               <span className="block font-medium">{a.name}</span>
               <span className="block text-xs text-muted-foreground">{a.city && a.state ? `${a.city}, ${a.state}` : a.city ?? a.state}</span>
             </li>
           ))}
         </ul>
       )}
-      {picked && <ExistingAccount firmId={firmId} accountId={picked} onChoose={setChoice} />}
+      {/* Keyed by the account: what was chosen on one (its contact, its open opportunity) must never be carried to the next one picked. */}
+      {picked && <ExistingAccount key={picked} firmId={firmId} accountId={picked} onChoose={setChoice} />}
       {making && <><NewAccountFields value={making} onChange={setMaking} problems={problems} /><DuplicateWarning found={duplicates} kind="account" /></>}
-      <Button type="button" variant="outline" onClick={() => { setPicked(null); setChoice(null); setMaking({ name: typed.trim(), state: "", employees: "", contactName: "", contactEmail: "", contactPhone: "" }); }}>New account</Button>
+      <Button type="button" variant="outline" onClick={() => {
+        // Another business typed after a refused save is another account: what the first one made isn't its.
+        if (made.current.name !== typed.trim()) made.current = {};
+        setPicked(null); setChoice(null); setFailure(null); setProblems({}); setMaking({ name: typed.trim(), state: "", employees: "", contactName: "", contactEmail: "", contactPhone: "" });
+      }}>New account</Button>
       {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={saving} onClick={() => void save(true)}>Start the quote</Button>

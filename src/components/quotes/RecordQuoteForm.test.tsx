@@ -160,3 +160,59 @@ describe("RecordQuoteForm: a PEO's quote holds no workers' comp figure (ADR 0029
     for (const figure of ["annualPremium", "experienceMod", "minimumPremium"]) expect(offer[figure] ?? null).toBeNull();
   });
 });
+
+describe("RecordQuoteForm: figures left blank", () => {
+  // Catches: a rate typed and cleared, or a line added and left, saved as $0: the PEO reads as charging nothing for it, and wins the comparison on it (D-721).
+  it("doesn't save a line with no number, says which, and saves once it is typed", async () => {
+    const user = userEvent.setup();
+    render(<RecordQuoteForm request={request} mailFiles={[]} onRecorded={() => {}} onCancel={() => {}} initial={{ kind: "estimate", workersComp: [{ state: "OR", class_code: "8810", rate: 0.45 }] }} />);
+    const rate = screen.getByLabelText("Workers' comp rate 1 rate per $100 of payroll");
+    await user.clear(rate);
+    await user.click(screen.getByRole("button", { name: "Save the quote" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Workers' comp rate 1 has no rate per $100 of payroll. Type it, or remove the line.");
+    expect(advisor.recordQuote).not.toHaveBeenCalled();
+    await user.type(rate, "0");
+    await user.click(screen.getByRole("button", { name: "Save the quote" }));
+    await waitFor(() => expect(advisor.recordQuote).toHaveBeenCalledTimes(1));
+    expect(advisor.recordQuote.mock.calls[0][1]).toMatchObject({ workersComp: [{ state: "OR", class_code: "8810", rate: 0 }] });
+  });
+
+  // Catches: an unemployment line at the employer's own rate, which has no percent, refused for not having one.
+  it("asks for no percent on an unemployment line at the employer's own rate", async () => {
+    render(<RecordQuoteForm request={request} mailFiles={[]} onRecorded={() => {}} onCancel={() => {}} initial={{ kind: "estimate", unemployment: [{ state: "OR", charge: "employer_rate" }] }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save the quote" }));
+    await waitFor(() => expect(advisor.recordQuote).toHaveBeenCalledTimes(1));
+  });
+
+  // Catches: a percent of payroll fee to a thousandth (2.375%) that the browser refuses to submit.
+  it("takes an admin fee with more than two decimals", async () => {
+    render(<RecordQuoteForm request={request} mailFiles={[]} onRecorded={() => {}} onCancel={() => {}} initial={{ kind: "estimate", adminFeeBasis: "percent_of_payroll" }} />);
+    const fee = screen.getByLabelText<HTMLInputElement>("Admin fee");
+    await userEvent.type(fee, "2.375");
+    expect(fee.validity.valid).toBe(true);
+  });
+});
+
+describe("RecordQuoteForm: one document (D-730)", () => {
+  const files = [{ id: 51, file_name: "proposal.pdf" }];
+  const upload = () => new File(["%PDF"], "newer.pdf", { type: "application/pdf" });
+
+  // Catches: a file picked from the computer dropped without a word because a file from the emails was already chosen by a reading.
+  it("keeps the document chosen last, from the computer or from the emails", async () => {
+    const user = userEvent.setup();
+    advisor.uploadQuoteDocument.mockResolvedValue({ status: "stored" });
+    render(<RecordQuoteForm request={request} mailFiles={files} initialMailFile={51} onRecorded={() => {}} onCancel={() => {}} initial={{ kind: "estimate" }} />);
+    const mail = screen.getByLabelText("Use a file from the emails");
+    const picker = screen.getByLabelText<HTMLInputElement>("Quote document");
+    expect(mail).toHaveValue("51");
+    await user.upload(picker, upload());
+    expect(mail).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Save the quote" }));
+    await waitFor(() => expect(advisor.uploadQuoteDocument).toHaveBeenCalledTimes(1));
+    expect(advisor.attachQuoteDocument).not.toHaveBeenCalled();
+    await user.selectOptions(mail, "51");
+    await user.click(screen.getByRole("button", { name: "Save the quote" }));
+    await waitFor(() => expect(advisor.attachQuoteDocument).toHaveBeenCalledWith(3, 51));
+    expect(advisor.uploadQuoteDocument).toHaveBeenCalledTimes(1);
+  });
+});

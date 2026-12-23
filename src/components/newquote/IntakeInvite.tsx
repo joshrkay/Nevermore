@@ -14,12 +14,16 @@ export function IntakeInvite({ intakeId, contact }: { intakeId: string; contact:
   const [email, setEmail] = useState(contact?.email ?? "");
   const [reminded, setReminded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // One send at a time: a second click would email the contact again, and the newer link stops the first one working.
+  const [sending, setSending] = useState(false);
   const status = useQuery({ queryKey: ["new-quote", intakeId, "invite"], queryFn: () => fetchIntakeInviteStatus(intakeId), retry: false });
   const s = status.data;
   // Runs a send, then reads the invitation's state again; a refusal is shown, never lost.
   const run = (action: () => Promise<unknown>, done?: () => void) => {
+    if (sending) return;
     setProblem(null);
-    void action().then(() => { done?.(); return status.refetch(); }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Couldn't send the invitation. Try again."));
+    setSending(true);
+    void action().then(() => { done?.(); return status.refetch(); }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Couldn't send the invitation. Try again.")).finally(() => setSending(false));
   };
   const send = () => run(() => inviteClient({ intakeId, email, name: contact?.name }));
   const alert = problem && <p role="alert" className="text-sm text-destructive">{problem}</p>;
@@ -32,7 +36,7 @@ export function IntakeInvite({ intakeId, contact }: { intakeId: string; contact:
         <p className="text-muted-foreground">{`Invited ${formatWhen(s.invitedAt.toISOString())} · ${s.lastOpenedAt ? `Last opened ${formatWhen(s.lastOpenedAt.toISOString())}` : "Not opened yet"}`}</p>
         {s.state === "expired" && <p className="text-destructive">{`The link expired ${formatWhen(s.expiresAt.toISOString())}. Remind sends a new one.`}</p>}
         {s.delivery === "failed" && <p className="text-destructive">The email didn't go out. Remind sends it again.</p>}
-        <Button type="button" variant="outline" size="sm" onClick={() => run(() => remindClient(intakeId), () => setReminded(true))}>Remind</Button>
+        <Button type="button" variant="outline" size="sm" disabled={sending} onClick={() => run(() => remindClient(intakeId), () => setReminded(true))}>Remind</Button>
         {reminded && <p role="status">{`Reminder sent to ${who}.`}</p>}
         {alert}
       </div>
@@ -58,7 +62,7 @@ export function IntakeInvite({ intakeId, contact }: { intakeId: string; contact:
           <Label htmlFor="invite-email">Contact's email</Label>
           <Input id="invite-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
-        <Button type="submit">Send invitation</Button>
+        <Button type="submit" disabled={sending}>Send invitation</Button>
       </div>
       {alert}
     </form>

@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { QuoteLinesField, type LineColumn } from "@/components/quotes/QuoteLinesField";
@@ -33,10 +33,22 @@ const MEDICAL_COLUMNS: LineColumn[] = [
 const asLines = (lines: readonly object[] | null | undefined): Lines => (lines ?? []).map((l) => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, String(v)])));
 
 /**
+ * What to say of a line whose number is blank, or null when every line has one. A blank is not a figure: saved, it would read as a rate or a fee of 0 the market never gave
+ * (D-721). A box the line does not show (the percent of an unemployment line at the employer's own rate) is not asked for.
+ */
+const blankNumberIn = (noun: string, columns: readonly LineColumn[], held: Lines): string | null => {
+  for (const [at, line] of held.entries()) {
+    const blank = columns.find((c) => c.type === "number" && (!c.when || c.when(line)) && (line[c.key] ?? "").trim() === "");
+    if (blank) return `${noun} ${at + 1} has no ${blank.label.toLowerCase()}. Type it, or remove the line.`;
+  }
+  return null;
+};
+
+/**
  * The form that records what a PEO or a carrier quoted (CRM-Q3.3, screen 12). Nothing is saved until the agent saves. It asks for what a quote of the
  * opportunity's line holds and nothing else (ADR 0029, QUOTE_LINE_AREAS): the database refuses a quote that holds another line's areas.
  */
-export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sources, conflicts = [], notRead = [], initialMailFile, onRecorded, onCancel }: {
+export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sources, carriedOver = false, conflicts = [], notRead = [], initialMailFile, onRecorded, onCancel }: {
   request: QuoteRequestRow;
   /** What the opportunity is a search for: a PEO search unless said. */
   line?: QuoteLine;
@@ -46,6 +58,8 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
   initial?: Partial<QuoteOffer>;
   /** Where each figure of `initial` was read, as the reader says it ("Page 2"): a figure in `initial` is marked Suggested, with this beside it (D-790). */
   sources?: Partial<Record<QuoteFigure, string>>;
+  /** `initial` is the current quote's own figures, to revise (not a reading of a document): each is marked as the current quote's, never as Suggested. */
+  carriedOver?: boolean;
   /** Where the files read together disagree (ADR 0030): each figure is left empty and both values are said, so the broker types the right one. */
   conflicts?: readonly QuoteConflict[];
   /** The files of a reading that could not be read, and why. */
@@ -56,8 +70,9 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
   onCancel: () => void;
 }) {
   const id = `record-quote-${request.id}`;
-  /** The words beside a figure that was read from the document, or null when the broker typed it. */
-  const suggestion = (figure: QuoteFigure) => (initial?.[figure] != null ? `Suggested${sources?.[figure] ? `, from ${sources[figure]}` : ""}` : null);
+  /** The words beside a figure that was read from the document or is the current quote's, or null when the broker typed it. */
+  const suggestion = (figure: QuoteFigure) =>
+    initial?.[figure] == null ? null : carriedOver ? "From the current quote" : `Suggested${sources?.[figure] ? `, from ${sources[figure]}` : ""}`;
   /** The mark under a single box (its id is what the box is described by) and the box's `aria-describedby`. */
   const mark = (figure: QuoteFigure, box: string) => ({
     describedBy: suggestion(figure) ? `${id}-${box}-suggested` : undefined,
@@ -87,17 +102,26 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
   const figure = (typed: string) => (typed.trim() !== "" ? Number(typed) : null);
   const [note, setNote] = useState(initial?.note ?? "");
   const [file, setFile] = useState<File | null>(null);
+  // A quote names one document (D-730): choosing a file from the emails lets go of the one picked here, and the other way round, so the one chosen last is the one kept.
+  const upload = useRef<HTMLInputElement>(null);
+  const clearUpload = () => {
+    setFile(null);
+    if (upload.current) upload.current.value = "";
+  };
   const [mailFile, setMailFile] = useState(initialMailFile !== undefined && mailFiles.some((f) => f.id === initialMailFile) ? String(initialMailFile) : "");
   const [missing, setMissing] = useState(false);
+  const [blankLine, setBlankLine] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const failure = useSaveFailure("The quote wasn't recorded. Check your connection and try again. What you typed is still here.");
   const offlineSave = useOfflineSave();
   const save = async () => {
-    if (kind === "") {
-      setMissing(true);
-      return;
-    }
-    setMissing(false);
+    const blank = (holds("one_off_fees") ? blankNumberIn("One-off fee", ONE_OFF_COLUMNS, oneOff) : null)
+      ?? (holds("workers_comp") ? blankNumberIn("Workers' comp rate", WORKERS_COMP_COLUMNS, workersComp) : null)
+      ?? (holds("unemployment") ? blankNumberIn("Unemployment line", UNEMPLOYMENT_COLUMNS, unemployment) : null)
+      ?? (holds("medical") ? blankNumberIn("Medical rate", MEDICAL_COLUMNS, medical) : null);
+    setMissing(kind === "");
+    setBlankLine(blank);
+    if (kind === "" || blank) return;
     setSaving(true);
     failure.clear();
     try {
@@ -162,6 +186,7 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
           <ul className="list-disc pl-4 text-xs">{notRead.map((f) => <li key={f.attachmentId}>{notReadWords(f)}</li>)}</ul>
         </section>
       )}
+      {carriedOver && <p className="text-xs text-muted-foreground">These are the current quote's figures. Change what {request.peo_name} revised. The dates are left blank, because a revised quote has its own.</p>}
       <label htmlFor={`${id}-kind`} className="block text-xs text-muted-foreground">Estimate or firm offer</label>
       <select id={`${id}-kind`} value={kind} onChange={(e) => setKind(e.target.value as QuoteKind | "")} aria-describedby={kindMark.describedBy} className={inputClass}>
         <option value="">Choose one</option>
@@ -176,7 +201,7 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
             return (
               <Fragment key={area}>
                 <label htmlFor={`${id}-fee`} className="block text-xs text-muted-foreground">Admin fee</label>
-                <input id={`${id}-fee`} type="number" min={0} step="0.01" value={fee} onChange={(e) => setFee(e.target.value)} aria-describedby={feeMark.describedBy} className={inputClass} />
+                <input id={`${id}-fee`} type="number" min={0} step="any" value={fee} onChange={(e) => setFee(e.target.value)} aria-describedby={feeMark.describedBy} className={inputClass} />
                 {feeMark.note}
                 <label htmlFor={`${id}-basis`} className="block text-xs text-muted-foreground">Admin fee basis</label>
                 <select id={`${id}-basis`} value={basis} onChange={(e) => setBasis(e.target.value as QuoteAdminFeeBasis | "")} className={inputClass}>
@@ -232,14 +257,15 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
       {mailFiles.length > 0 && (
         <>
           <label htmlFor={`${id}-mail-file`} className="block text-xs text-muted-foreground">Use a file from the emails</label>
-          <select id={`${id}-mail-file`} value={mailFile} onChange={(e) => setMailFile(e.target.value)} className={inputClass}>
+          <select id={`${id}-mail-file`} value={mailFile} onChange={(e) => { setMailFile(e.target.value); if (e.target.value !== "") clearUpload(); }} className={inputClass}>
             <option value="">No file from the emails</option>
             {mailFiles.map((f) => <option key={f.id} value={f.id}>{f.file_name}</option>)}
           </select>
         </>
       )}
       <label htmlFor={`${id}-document`} className="block text-xs text-muted-foreground">Quote document</label>
-      <input id={`${id}-document`} type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block text-sm" />
+      <input id={`${id}-document`} ref={upload} type="file" onChange={(e) => { const picked = e.target.files?.[0] ?? null; setFile(picked); if (picked) setMailFile(""); }} className="block text-sm" />
+      {blankLine && <p role="alert" className="text-xs text-destructive">{blankLine}</p>}
       <SaveFailed message={failure.message} className="text-xs" />
       {offlineSave.reason}
       <div className="flex gap-2">

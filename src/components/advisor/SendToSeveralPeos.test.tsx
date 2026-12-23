@@ -515,6 +515,46 @@ describe("SendToSeveralPeos: choosing (CRM-Q2.5)", () => {
     expect(within(region).queryByRole("button", { name: "Review" })).not.toBeInTheDocument();
   });
 
+  // Break caught: Send pressed before a PEO's people were read sends it to nobody, and it fails for a reason that isn't true.
+  it("waits for each chosen PEO's people before it can send", async () => {
+    let answer: (v: unknown) => void = () => {};
+    const read = loadPeoSendContext.getMockImplementation()!;
+    loadPeoSendContext.mockImplementation((s: string, peo: string) => (peo === "Oasis" ? new Promise((r) => { answer = r; }) : read(s, peo)));
+    const region = await open();
+    fireEvent.click(await within(region).findByRole("button", { name: "Review" }));
+    expect(await within(region).findByText("Reading who each is sent to…")).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: /^Send to/ })).toBeDisabled();
+    answer({ mailbox: { connected: true, address: "sam@acme.example" }, contacts: contacts.Oasis, reply_address: null });
+    await waitFor(() => expect(within(region).getByRole("button", { name: "Send to 2 PEOs" })).toBeEnabled());
+  });
+
+  // Break caught: a send to several with nothing on screen but a spinner for its whole length, so the agent can't tell it is still going.
+  it("says which PEO it is sending to while it sends", async () => {
+    let first: (v: unknown) => void = () => {};
+    sendToPeo.mockReset().mockReturnValueOnce(new Promise((r) => { first = r; })).mockResolvedValue({ quoteRequestId: 1, messageId: 2 });
+    const region = await open();
+    await waitFor(() => expect(loadPeoSendContext).toHaveBeenCalledTimes(3));
+    fireEvent.click(within(region).getByRole("button", { name: "Review" }));
+    fireEvent.click(await within(region).findByRole("button", { name: "Send to 2 PEOs" }));
+    expect(await within(region).findByText("Sending to Justworks, 1 of 2…")).toBeInTheDocument();
+    first({ quoteRequestId: 1, messageId: 2 });
+    expect(await within(region).findByText("Oasis: Sent. It is on the Oasis thread.")).toBeInTheDocument();
+  });
+
+  // Break caught: Try again pressed twice emails the PEO twice.
+  it("sends once however often Try again is pressed", async () => {
+    sendToPeo.mockReset().mockRejectedValueOnce(Object.assign(new Error("The mail provider refused the message."), { code: "PT500" })).mockResolvedValue({ quoteRequestId: 1, messageId: 2 });
+    const region = await open();
+    await waitFor(() => expect(loadPeoSendContext).toHaveBeenCalledTimes(3));
+    fireEvent.click(within(region).getByRole("button", { name: "Review" }));
+    fireEvent.click(await within(region).findByRole("button", { name: "Send to 2 PEOs" }));
+    const again = await within(region).findByRole("button", { name: "Try again with Justworks" });
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await within(region).findByText("Justworks: Sent. It is on the Justworks thread.");
+    expect(sendToPeo).toHaveBeenCalledTimes(3);
+  });
+
   // Break caught (CRM-Q2.6): a send that failed stays failed with no way to retry it, so the agent re-sends all of them (the PEOs that went get a second email),
   // or retries and sends to the wrong PEO.
   it("offers Try again on a PEO whose send failed, which sends that PEO alone", async () => {

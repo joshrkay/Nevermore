@@ -5,7 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { QUOTE_TIER_WORDS, quoteKindLabel, type QuoteTier } from "@/data/quoteRequests";
 import { formatDay, quoteStatusLabel, today } from "@/data/accountPage";
 import { AREA_LABELS, lineOf, MARKET_WORDS, QUOTE_LINE_AREAS, type QuoteLine } from "@/data/lines";
-import { annualTotal, currentCosts, dollars, type AnnualTotal } from "@/lib/annualTotal";
+import { annualTotal, currentCosts, dollars, rateDollars, type AnnualTotal } from "@/lib/annualTotal";
 import { type ComparisonArea, ComparisonColumn, ComparisonNote, NewComparisonNote, QuoteComparison as Comparison } from "@/lib/quoteComparisonApi";
 
 // The broker's comparison of an opportunity's quotes (N-3.1, slice 7.7): one column for each PEO (each carrier, on a workers' comp search), one row for each cost
@@ -19,7 +19,7 @@ const feeWords = (fee: number, basis: string | null) => (basis === "percent_of_p
 
 /** A list of lines in one cell, or Not quoted when the quote leaves the area out (null, never an empty list). */
 const lines = <T,>(items: T[] | null | undefined, words: (item: T) => string) =>
-  items ? <ul className="space-y-1">{items.map((item) => <li key={words(item)}>{words(item)}</li>)}</ul> : NOT_QUOTED;
+  items ? <ul className="space-y-1">{items.map((item, i) => <li key={i}>{words(item)}</li>)}</ul> : NOT_QUOTED;
 
 /** What a note is about: a PEO, and within it a cost area, or the comparison as a whole. */
 const aboutWords = (n: ComparisonNote, columns: ComparisonColumn[]) => {
@@ -48,7 +48,7 @@ const STANDING_ROWS: Row[] = [
 const AREA_CELLS: Record<ComparisonArea, (c: ComparisonColumn) => React.ReactNode> = {
   admin_fee: (c) => (c.quote?.adminFee != null ? feeWords(c.quote.adminFee, c.quote.adminFeeBasis) : NOT_QUOTED),
   one_off_fees: (c) => lines(c.quote?.oneOffFees, (f) => `${f.name}: ${dollars(f.amount)}`),
-  workers_comp: (c) => lines(c.quote?.workersComp, (w) => `${w.state} ${w.classCode}: ${dollars(w.rate)} per $100 of payroll`),
+  workers_comp: (c) => lines(c.quote?.workersComp, (w) => `${w.state} ${w.classCode}: ${rateDollars(w.rate)} per $100 of payroll`),
   unemployment: (c) => lines(c.quote?.unemployment, (u) => (u.charge === "peo_rate" ? `${u.state}: the PEO's rate, ${u.rate}% of taxable wages` : `${u.state}: the employer's own rate`)),
   medical: (c) => lines(c.quote?.medical, (m) => `${m.plan}, ${QUOTE_TIER_WORDS[m.tier as QuoteTier] ?? m.tier}: ${dollars(m.monthly)} a month`),
   annual_premium: (c) => (c.quote?.annualPremium != null ? `${dollars(c.quote.annualPremium)} a year` : NOT_QUOTED),

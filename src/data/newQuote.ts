@@ -1,3 +1,5 @@
+import { wholeNumberRule } from "@/components/workspace/form/fieldRules";
+
 // New quote (CRM-Q2.1, slice 5.4; D-1702, D-1709, D-1763). Steps 2 to 4 are the existing /start chamber (founder's direction), so there is no steps list here:
 // `stepToOpenAt` is only the seam where a Continue will open the intake for an opportunity once slice 5.3's start-intake function exists.
 
@@ -32,9 +34,12 @@ export function splitName(name: string): { firstName: string; lastName: string }
 }
 
 /** What is wrong with a new account's fields in step 1, in words, by field. Empty when nothing is. */
-export function newAccountProblems(v: { name: string; contactName: string; contactEmail: string; contactPhone: string }): Partial<Record<"name" | "contactName" | "contact", string>> {
-  const problems: Partial<Record<"name" | "contactName" | "contact", string>> = {};
+export function newAccountProblems(v: { name: string; employees?: string; contactName: string; contactEmail: string; contactPhone: string }): Partial<Record<"name" | "employees" | "contactName" | "contact", string>> {
+  const problems: Partial<Record<"name" | "employees" | "contactName" | "contact", string>> = {};
   if (v.name.trim() === "") problems.name = "Enter the account's name.";
+  // The same rule every other form has: a count typed as "1,200" or "about 50" isn't a number, and would be saved as no count at all.
+  const employees = wholeNumberRule().safeParse(v.employees ?? "");
+  if (!employees.success) problems.employees = employees.error.issues[0].message;
   if (v.contactName.trim() === "") problems.contactName = "Enter the contact's name.";
   if (v.contactEmail.trim() === "" && v.contactPhone.trim() === "") problems.contact = "Give the contact an email or a phone.";
   return problems;

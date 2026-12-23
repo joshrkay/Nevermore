@@ -19,6 +19,8 @@ export const GRAPH_SEND_URL = "https://graph.microsoft.com/v1.0/me/sendMail";
 
 // Sends are one after another, so a batch finishes well inside the function's time limit and the claim's lease.
 const BATCH_SIZE = 10;
+// How often recording a message that went is tried before it is given up as uncertain.
+const RECORD_TRIES = 3;
 // A send is cut off after this, far inside the claim's lease.
 const SEND_TIMEOUT_MS = 15_000;
 
@@ -216,6 +218,12 @@ async function sendOne(db: SendMailClient, deps: SendMailDeps, config: MailboxCo
   }
   // Graph returns no id, and a Gmail answer may carry none we can read: our own Message-ID is then the send's id (D-633). It went either way.
   const providerId = microsoft ? m.message_id : await gmailId(res) ?? m.message_id;
-  await db.rpc(queue.complete, { p_event_id: row.event_id, p_attempt: row.attempt, p_provider_message_id: providerId });
-  return "sent";
+  // It has gone, and until the database holds that, the claim runs out and the message is claimed and sent again: the PEO or the client gets it twice. So recording it is
+  // tried again, and one that can't be recorded ends as uncertain (D-632), never as work still to do.
+  for (let tried = 1; tried <= RECORD_TRIES; tried++) {
+    const { error } = await db.rpc(queue.complete, { p_event_id: row.event_id, p_attempt: row.attempt, p_provider_message_id: providerId });
+    if (!error) return "sent";
+    deps.log(`SEND_MAIL_UNRECORDED event=${row.event_id} attempt=${row.attempt} try=${tried} code=${error.code ?? "unexpected"}`);
+  }
+  return fail(db, deps, queue, row, "uncertain", REASONS.uncertain, null);
 }

@@ -106,16 +106,19 @@ async function handle(req: Request, deps: QuoteReadDeps, requestId: string): Pro
     return reply({ status: "unavailable", proposal: emptyProposal(which.several), ...(which.several ? { files: [] } : {}) }, 200);
   }
 
-  const readings: FileReading[] = [];
-  const outcomes: { attachment_id: number; file_name: string; status: string; message?: string; peo_named?: string }[] = [];
-  for (const file of files) {
+  /** What reading one file came to: its outcome for the answer, its figures when it is this quote's, or why it couldn't be read just now. */
+  type FileRead = { outcome: FileOutcome; reading?: FileReading; refusal?: AiErrorReply };
+  const readOne = async (file: Row): Promise<FileRead> => {
     const name = String(file.file_name);
-    if (Number(file.size_bytes ?? 0) > MAX_EXTRACT_BYTES) {
-      outcomes.push({ attachment_id: Number(file.id), file_name: name, status: "too_large" });
-      continue;
-    }
+    const said = (status: string, more: Partial<FileOutcome> = {}): FileOutcome => ({ attachment_id: Number(file.id), file_name: name, status, ...more });
+    const couldNot = (refusal: AiErrorReply): FileRead => ({ outcome: said("failed"), refusal });
+    if (Number(file.size_bytes ?? 0) > MAX_EXTRACT_BYTES) return { outcome: said("too_large") };
     const { data: blob } = await supabase.storage.from(String(file.storage_bucket)).download(String(file.storage_path));
-    const bytes = new Uint8Array(await blob!.arrayBuffer());
+    if (!blob) {
+      deps.logError(`QUOTE_FILE_DOWNLOAD_FAILED request=${requestId} attachment=${Number(file.id)}`);
+      return couldNot(aiError("internal", { message: "The file couldn't be opened just now. Try again." }));
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
     let proposal: QuoteProposal = { draft: {}, sources: {} };
     let about: DocumentAbout = { isQuote: null, peoName: null };
     let failed: ModelFailureKind | null = null;
@@ -140,25 +143,31 @@ async function handle(req: Request, deps: QuoteReadDeps, requestId: string): Pro
     } catch (e) {
       // A budget refusal is not the document's fault: say when to come back.
       const later = retryLater(e);
-      if (later) return refuse(aiError(later.code, { status: later.status, message: later.message }));
+      if (later) return couldNot(aiError(later.code, { status: later.status, message: later.message }));
       throw e;
     }
     if (failed) {
       const f = failureResponse(failed);
-      return refuse(aiError(f.code, { status: f.status, message: f.message }));
+      return couldNot(aiError(f.code, { status: f.status, message: f.message }));
     }
     // Of several files, one that is not a quote, or is another PEO's, is said and kept out of this quote: its figures are not this PEO's (ADR 0030).
-    if (which.several && outcome.status === "extracted" && about.isQuote === false) {
-      outcomes.push({ attachment_id: Number(file.id), file_name: name, status: "not_a_quote" });
-      continue;
-    }
+    if (which.several && outcome.status === "extracted" && about.isQuote === false) return { outcome: said("not_a_quote") };
     if (which.several && outcome.status === "extracted" && about.peoName !== null && !namesSamePeo(about.peoName, which.peoName)) {
-      outcomes.push({ attachment_id: Number(file.id), file_name: name, status: "another_peo", peo_named: about.peoName });
-      continue;
+      return { outcome: said("another_peo", { peo_named: about.peoName }) };
     }
-    outcomes.push({ attachment_id: Number(file.id), file_name: name, status: outcome.status, ...(outcome.message ? { message: outcome.message } : {}) });
-    if (outcome.status === "extracted") readings.push({ file: name, proposal });
-  }
+    return {
+      outcome: said(outcome.status, outcome.message ? { message: outcome.message } : {}),
+      ...(outcome.status === "extracted" ? { reading: { file: name, proposal } } : {}),
+    };
+  };
+
+  const reads = await inOrder(files, FILES_AT_ONCE, readOne);
+  // A file that couldn't be read just now doesn't throw away what the others gave: their share of the day's budget is spent. It is said as "failed" beside them. Only when
+  // the model answered for no file at all is the whole request refused, with the reason and when to come back.
+  const refusal = reads.find((r) => r.refusal)?.refusal;
+  if (refusal && !reads.some((r) => r.reading || ANSWERED.has(r.outcome.status))) return refuse(refusal);
+  const readings = reads.flatMap((r) => (r.reading ? [r.reading] : []));
+  const outcomes = reads.map((r) => r.outcome);
 
   const merged = mergeQuoteProposals(readings, { nameFiles: which.several });
   const found = Object.keys(merged.draft).length > 0 || merged.conflicts.length > 0;
@@ -172,10 +181,41 @@ async function handle(req: Request, deps: QuoteReadDeps, requestId: string): Pro
   return reply({ status: found ? "proposed" : "nothing_found", proposal: merged, files: outcomes }, 200);
 }
 
+interface FileOutcome {
+  attachment_id: number;
+  file_name: string;
+  status: string;
+  message?: string;
+  peo_named?: string;
+}
+
+/** The outcomes that only an answer from the model gives a file whose figures are left out. */
+const ANSWERED = new Set(["not_a_quote", "another_peo"]);
+
+/** Runs `work` over every item, at most `atOnce` at a time, answering in the items' own order whichever finishes first. */
+async function inOrder<T, R>(items: readonly T[], atOnce: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await work(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, worker));
+  return results;
+}
+
 const emptyProposal = (several: boolean) => (several ? { draft: {}, sources: {}, conflicts: [] } : { draft: {}, sources: {} });
 
 /** At most this many files are read together: each is one call of the AI budget and up to 30 seconds of the model's time. */
 export const MAX_FILES = 5;
+
+/**
+ * Files read at the same time. One after another, five slow files could outlast the function's own time limit and answer nothing; all five at once could hold five 10 MB
+ * files in its memory.
+ */
+const FILES_AT_ONCE = 3;
 
 const FILE_COLUMNS = "id, message_id, file_name, status, storage_bucket, storage_path, size_bytes";
 
