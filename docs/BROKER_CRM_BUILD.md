@@ -1991,21 +1991,17 @@ Issues #242 (its last part) and #88 (parts 1 and 5). Migrations `20261223090000_
 | D-2526 | **An underwriter's question can name the answers it is about** (optional, the picker Ask the prospect uses), and Ask the prospect starts with them. Correcting the note to another kind clears them; every change is logged |
 | D-2527 | **What underwriters ask about** is on the funnel page: questions noted in the period, the share tagged, and the answers named. The decline and lost reasons and the per-PEO numbers #88 also asked for are in Reports (D-2405, D-2406) and are not repeated. Reordering Lenore's questions stays a change made by hand |
 
-## For brokers with their own PEO contracts
+## The client's comparison
 
-Q-1.3 and L-2.4 of `docs/QUOTING_PLATFORM_STORIES.md`; `docs/adr/0035`. Migration `20261224100000_firm_market_contracts.sql`; tests `supabase/tests/firm_market_contracts.sql` and `e2e/pre-check.spec.ts`.
+BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 0035. Migration `20261224090000_client_comparison.sql`; test `supabase/tests/client_comparison.sql`.
 
 | Decision | What was decided |
 | --- | --- |
-| D-2530 | **A firm says which PEOs and carriers it has a contract with**: contracted, not contracted, or nothing said (no row). It is the firm's word and nobody checks it. With a contract it can keep the code the PEO gave it (60 characters), and with either answer the PEO's own referral tool (200 characters) |
-| D-2531 | **An owner says it, every member reads it**, on the PEOs page under the PEO. No other firm sees it, and neither do the PEO, the employer or a support session. Only a listed PEO can be marked; what was said of one since taken off the list can still be taken back |
-| D-2532 | **Send to several PEOs lists the contracted first**, alphabetical within each part. It starts with only those ticked, of the ones it would have ticked anyway, so a contract never ticks a PEO that isn't ready. A contract with a carrier unticks no PEO. Marked not contracted, a PEO starts unticked |
-| D-2533 | **A firm that has said nothing sees no change**, and neither does one whose contracts couldn't be read. A read that arrives late moves no tick the agent made |
-| D-2534 | **A send to a PEO marked not contracted warns** that the firm may not be paid for it, in the review and on a single send, and is never stopped. The referral tool is said there too |
-| D-2535 | **Closing a firm deletes them** (`firm_closing_plan`) |
-| D-2536 | **The pre-check is a page of the workspace** (`/pre-check`, in the menu after Quotes): employees, states, industry from the official list, class codes and the current mod against each listed PEO's published rules, as they are typed. Any can be left empty. An answer that isn't understood is said and left out, never guessed at |
-| D-2537 | **The same checks as an intake's** (`peoFit`), so the two agree on the same facts. Typed class codes stand in for the census's, and the sentences speak of the employer, not a census |
-| D-2538 | **Contracted PEOs first, then the other listed ones**, alphabetical in each. How a check comes out moves nothing. A PEO with no published profile says its rules aren't checked yet |
-| D-2539 | **It says it is a check against published rules, and that only the PEO decides**. No price or cost is shown (QP-D12 is open) |
-| D-2540 | **Nothing typed is stored** until Start a quote. A support session can check, but reads no contracts and is offered no quote |
-| D-2541 | **Start a quote carries employees, states and the industry with its NAICS code** onto a new account, and so into its intake as broker entries. One state is also offered as the account's own, to change. An account the firm already has keeps its own. Class codes live on the census and the mod has no place on an account, so the intake asks for both; the page says so |
+| D-2530 | **"Make the client's copy"** under the comparison opens a choice of quotes and downloads a PDF. It amends D-2473, which held the PDF for counsel: the broker hands it over, the product shows the employer nothing |
+| D-2531 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section. A support session gets neither |
+| D-2532 | **Quotes that still stand start ticked**: quoted and not expired. Any other PEO with a quote can be ticked; an expired one says Expired in the PDF, and one whose PEO has since declined or been closed says so. PEOs stay in alphabetical order, unranked |
+| D-2533 | **"The total leaves out"** names every cost area not in a total, those not quoted among them, so a quote that says little does not read as the cheapest |
+| D-2534 | **The words under the figures** are `CLIENT_COMPARISON_NOTICE`, a draft, and the PDF says so |
+| D-2535 | **The logo** is one PNG for a firm (`firm_logos`, up to 720 by 240 pixels), an owner's to set in Settings. With none, the firm's name stands alone |
+| D-2536 | **A download is recorded** as a document downloaded from the submission, with no word on which quotes it held |
+| D-2537 | **Not built:** an expiring link, emailing it, the employer's own view (N-3.3), choosing in the product (N-3.4), the logo on the intake and invitations, editing or deleting a comparison note |
