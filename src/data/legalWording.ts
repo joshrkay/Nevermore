@@ -94,7 +94,7 @@ export function endFirmAccessText(firm: string): string {
 }
 
 /**
- * What the client's copy of a comparison says under its figures (BR-4.2, D-2534): what it is, what it is not, and that only the PEO's own agreement binds. Printed with
+ * What the client's copy of a comparison says under its figures (BR-4.2, D-2546): what it is, what it is not, and that only the PEO's own agreement binds. Printed with
  * DRAFT_WORDING_NOTICE while this module is a draft. Counsel's wording replaces this one (D-12, QP-D2). DRAFT: NOT LEGALLY REVIEWED.
  */
 export const CLIENT_COMPARISON_NOTICE: Record<QuoteLine, string> = {
