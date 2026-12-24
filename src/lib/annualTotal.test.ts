@@ -297,7 +297,11 @@ describe("a fee that already holds other costs", () => {
   it("says nothing is held by a fee it can't count, and doesn't work out taxes without a whole payroll", () => {
     const short = { ...bakery, withoutSalary: 2 };
     expect(annualTotal(bundled, "peo", short, all).covered).toEqual([]);
-    expect(annualTotal(bundled, "peo", short, all).uncounted.map((p) => p.area)).toEqual(["admin_fee"]);
+    // The employees' share of medical alone is not medical, so it waits for the fee that holds the rest.
+    const r = annualTotal(bundled, "peo", short, all);
+    expect(r.uncounted.map((p) => p.area)).toEqual(["admin_fee", "medical"]);
+    expect(r.counted.map((p) => p.area)).toEqual(["one_off_fees"]);
+    expect(areasIn(r).has("medical")).toBe(false);
     expect(annualTotal(itemized, "peo", short, all).uncounted.map((p) => p.area)).toContain("payroll_taxes");
   });
 

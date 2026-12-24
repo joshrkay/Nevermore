@@ -30,7 +30,8 @@ function SharedQuotes({ line, comparison, choose }: {
   choose: ((c: SharedQuote) => React.ReactNode) | null;
 }) {
   const { basis, columns, notes } = comparison;
-  const options = { payrollTaxes: showsPayrollTaxes(columns.map((c) => c.quote)) };
+  // As the broker's screen and the PDF have it, whichever quotes were shared (D-2663). A quote shared before it was revised can call for them on its own.
+  const options = { payrollTaxes: comparison.payrollTaxes || showsPayrollTaxes(columns.map((c) => c.quote)) };
   const rows: { label: string; cell: (c: SharedQuote) => React.ReactNode }[] = [
     { label: "What it is", cell: (c) => quoteKindLabel(c.quote.kind) },
     { label: "Expires", cell: (c) => (!c.quote.expiresOn ? "Not given" : expired(c) ? <span className="text-destructive">Expired {formatDay(c.quote.expiresOn)}</span> : formatDay(c.quote.expiresOn)) },
