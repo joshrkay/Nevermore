@@ -71,6 +71,41 @@ export const PEO_SEND_NOTICE =
 export const CARRIER_SEND_NOTICE =
   "Draft wording: sent with the authorization of the employer, for this carrier alone to consider them for a quote. Please do not pass the link on.";
 
+/**
+ * The version of the words an employer chooses a quote under (#85, N-3.4, N-3.5). The database records them with the choice and refuses any other version (EA005);
+ * src/data/schemaSync.test.ts keeps it equal to public.quote_choice_version(). DRAFT: NOT LEGALLY REVIEWED.
+ */
+export const QUOTE_CHOICE_VERSION = "2026-12-draft-1";
+
+/** The exact words recorded when the employer says they want a quote: their choice, and their yes to the final packet going to that PEO. */
+export function quoteChoiceText(peo: string): string {
+  return `I want to go ahead with ${peo}'s quote. My advisor may send ${peo} my final certified packet and documents, including my employees' personal information, so it can set up my company. This is not an agreement with ${peo}: I will sign that separately.`;
+}
+
+/** The exact words recorded when the employer takes that back. */
+export function quoteChoiceWithdrawnText(peo: string): string {
+  return `I no longer want to go ahead with ${peo}'s quote.`;
+}
+
+/** How the advisor is paid, beside the quotes an employer reads (#85, decision 5). Counsel words this line. DRAFT: NOT LEGALLY REVIEWED. */
+export const QUOTE_PAY_DISCLOSURE =
+  "Your advisor may be paid by the company you choose, and the amount can differ between them. Ask your advisor how they are paid. The quotes are in alphabetical order, not ranked.";
+
+/**
+ * The version of the terms an underwriter agrees to before reading anything in the PEO portal (#87, D-2645). The database records them with the yes and refuses any other version
+ * (EA005); src/data/schemaSync.test.ts keeps it equal to public.peo_portal_terms_version(). DRAFT: NOT LEGALLY REVIEWED.
+ */
+export const PEO_PORTAL_TERMS_VERSION = "2026-12-draft-1";
+
+/** The portal's terms, a point each: shown, and recorded, word for word. Counsel's wording replaces them (D-12). DRAFT: NOT LEGALLY REVIEWED. */
+export const PEO_PORTAL_TERMS = [
+  "I work for the PEO I was invited for, and I am reading these submissions only to decide whether it can offer a quote.",
+  "Submissions hold employees' personal information. I will keep it confidential, share it only with colleagues who need it for that quote, and delete it when the quote is no longer being considered.",
+  "This sign-in is mine alone. I will not share it or its codes.",
+  "Nevermore records each submission I open and each file I download, and the advisor who sent it can see that record.",
+  "My access ends when the submission is closed or withdrawn, or when the advisor removes me.",
+];
+
 /** The heading on the employer's profile (D-608). */
 export const PEO_AUTHORIZATION_PROFILE_HEADING = "Who can receive my packet";
 

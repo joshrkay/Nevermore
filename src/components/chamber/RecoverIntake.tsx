@@ -13,9 +13,11 @@ const buttonClass =
  * cleared): they sign in with a code emailed to the address they verified. The Chamber then opens their
  * intake. A guest who never verified an email has no account to return to, which the copy says.
  *
+ * The PEO portal signs an underwriter in the same way, with its own `emailLabel`.
+ *
  * The answer is the same whether or not the address has an account, so the form can't be used to find out.
  */
-const RecoverIntake = ({ idPrefix = "recover" }: { idPrefix?: string }) => {
+const RecoverIntake = ({ idPrefix = "recover", emailLabel = "The email you verified" }: { idPrefix?: string; emailLabel?: string }) => {
   const { requestSignInCode, verifySignInCode } = useAuth();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -51,7 +53,7 @@ const RecoverIntake = ({ idPrefix = "recover" }: { idPrefix?: string }) => {
       {!sentTo ? (
         <>
           <label htmlFor={`${idPrefix}-email`} className="text-sm text-muted-foreground block">
-            The email you verified
+            {emailLabel}
           </label>
           <div className="flex gap-2">
             <input

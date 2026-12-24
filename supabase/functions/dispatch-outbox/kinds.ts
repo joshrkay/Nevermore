@@ -10,6 +10,7 @@ import { fieldLabels } from "./fieldLabels.ts";
 import {
   firmAddressUrl,
   parseAdvisorNotification,
+  parseClientQuoteNotice,
   parseDailySummary,
   parseDraftExpiryReminder,
   parseExportAlert,
@@ -26,6 +27,8 @@ import {
   parsePeoRequest,
   parseProspectConfirmation,
   renderAdvisorNotification,
+  renderClientPacketSent,
+  renderClientQuotesReady,
   renderDailySummary,
   renderDraftExpiryReminder,
   renderExportAlert,
@@ -140,6 +143,9 @@ const reviewUrl = (appBaseUrl: string, sessionId: string) => `${appBaseUrl}/advi
 /** The intake itself, as the person filling it in opens it. */
 const intakeUrl = (appBaseUrl: string, sessionId: string) => `${appBaseUrl}/start?session=${encodeURIComponent(sessionId)}`;
 
+/** The employer's packet, with their quotes on it. */
+const quotesUrl = (appBaseUrl: string, sessionId: string) => `${appBaseUrl}/manuscript?session=${encodeURIComponent(sessionId)}`;
+
 /**
  * Every kind, in the order kinds are claimed and reported in.
  *
@@ -183,6 +189,13 @@ export const KINDS: Record<OutboxKind, KindSpec> = {
   ),
   draft_expiry_reminder: letter("prospectLink", "prospect", parseDraftExpiryReminder, (d, s, sessionId) =>
     renderDraftExpiryReminder(d, { supportEmail: s.supportEmail, intakeUrl: intakeUrl(s.appBaseUrl, sessionId), profileUrl: `${s.appBaseUrl}/profile` }),
+  ),
+  // The employer's side of their quotes (#85).
+  client_packet_sent: letter("prospectLink", "prospect", parseClientQuoteNotice, (n, s, sessionId) =>
+    renderClientPacketSent(n, { supportEmail: s.supportEmail, quotesUrl: quotesUrl(s.appBaseUrl, sessionId) }),
+  ),
+  client_quotes_ready: letter("prospectLink", "prospect", parseClientQuoteNotice, (n, s, sessionId) =>
+    renderClientQuotesReady(n, { supportEmail: s.supportEmail, quotesUrl: quotesUrl(s.appBaseUrl, sessionId) }),
   ),
   // Links to the firm's own address on the app's domain, and names the support address.
   firm_decision: letter("prospectLink", "person", parseFirmDecision, (n, s) =>

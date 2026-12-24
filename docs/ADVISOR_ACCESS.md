@@ -334,6 +334,20 @@ still stored and open by their link; a verified prospect's empty draft is still 
 - Loading, empty (none yet / none with this status / no search match / past the last page) and error
   states are all shown.
 
+## PEO underwriters (`/portal`, switched off)
+
+A PEO underwriter is a person at one PEO whom a firm lets read what it sends that PEO (joshrkay/Nevermore#87). They hold no role and
+belong to no firm: the invitation is the whole of their access. The portal stays off until counsel's wording is on file.
+
+- **Letting someone in.** Any member opens the PEO's page and invites a work email under "Who can sign in". The invitation lasts 14 days.
+  The list keeps every invitation and removal, with who did it and when.
+- **Signing in.** With a code sent to that address, each time. There is no password and no sign-up. They agree to the portal's terms first.
+- **What they read.** The files made for the version last sent to their PEO, by the firms that invited them: the reviewed packet, the census in
+  the PEO's layout and the documents. Never a note, a review, a message, another PEO's submission or the employer's account.
+- **When it ends.** At once, when the quote request is closed or declined, the employer withdraws the PEO, the search is lost, archived or won
+  with another PEO, the files are revoked, the firm removes them, or the firm is suspended or closes.
+- **What you see.** Each submission they open and each file they download is on that PEO's timeline.
+
 ## What prospects see
 
 `prospect_submission_status()` returns the latest status we chose to share, for the caller's own

@@ -47,6 +47,19 @@ These make claims that only counsel can stand behind. They are not part of the p
 - *Privacy Policy:* "When an advisor corresponds with a PEO about your submission, we keep that correspondence with your submission: the messages, their senders and times, and any files the PEO attaches, such as a proposal. Only our advisory team can read it, and it is deleted with your submission."
 - *Service providers, Resend:* add "receives the PEO's replies to your submission and the files attached to them" to what it handles.
 
+**Proposed wording for counsel, for the employer's side of their quotes (joshrkay/Nevermore#85; built, switched off).** Nothing here is shown until a migration turns on `client_quotes_on()`. Before it does, put counsel's written answer to questions 1 and 2 and to QP-D2 on file here, replace the drafts below, bump `QUOTE_CHOICE_VERSION` with `quote_choice_version()`, and check the intake consent, the Terms and `src/copy.guard.test.ts` still say what is true.
+- *How the advisor is paid*, beside the quotes: `QUOTE_PAY_DISCLOSURE`.
+- *Choosing a quote*, recorded with the choice: `quoteChoiceText` and `quoteChoiceWithdrawnText`.
+- *Under the figures*: `CLIENT_COMPARISON_NOTICE`, as on the client's PDF.
+- *The two emails*: `renderClientPacketSent` and `renderClientQuotesReady` in `supabase/functions/dispatch-outbox/messages.ts`.
+- *Where each PEO stands*: `STATE_WORDS` in `src/components/MyQuotes.tsx`.
+
+**Proposed wording for counsel, for the PEO portal (joshrkay/Nevermore#87; built, switched off).** Nobody can be invited until a migration turns on `peo_portal_on()`. Before it does, put counsel's written answer to questions 1 and 2 on file here, replace the drafts below, and bump `PEO_PORTAL_TERMS_VERSION` with `peo_portal_terms_version()`.
+
+- *The invitation email*: `invitationEmail` in `supabase/functions/peo-portal/handler.ts`.
+- *The portal's terms*, agreed to before anything is shown and recorded word for word: `PEO_PORTAL_TERMS` in `src/data/legalWording.ts`.
+- *To settle with counsel*: whether these terms are enough between the firm and the PEO, or a signed agreement comes first; and how long a PEO may keep what it downloaded.
+
 1. **Compensation and affiliation.** Does Edgar Allan Advisory receive, or expect to receive, referral fees,
    commissions or any other payment from a PEO or carrier, including one listed in the PEO comparison? If so, what
    must be disclosed, where (intake consent, PEO Match, Privacy Policy, Terms), and does it change the statement

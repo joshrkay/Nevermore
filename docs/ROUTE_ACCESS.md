@@ -105,6 +105,7 @@ information is used, so the table describes it with the page.
 |---|---|---|---|
 | `/b/:token` | A PEO opening a firm's send. No sign-in. | None | The `bundle-link` edge function (no JWT) hashes the token. It then calls `bundle_link_open()` and `bundle_link_file()` as the service role, and `bundle_link_can_answer()` and `bundle_link_answer()` for a PEO's answer (only while `PEO_MAIL_RECEIVING` is on, 20 a day for each quote request). The link must be live, and misses are capped at 20 an hour per address. |
 | `/f` | A contact downloading a file a broker sent. No sign-in. | None | The token after `#`, sent only when Download is pressed. The `message-file` edge function calls `conversation_file_open()`, with the same live-link rule and miss cap. |
+| `/portal` | A PEO underwriter a firm invited (#87). Anyone can open the page; it asks for the invited address and a code sent to it. | The page's own sign-in | `peo_portal_home()`, `peo_portal_join()` and `peo_portal_open()` answer for the signed-in account alone, by the one rule in `peo_portal_open_links()`; files come through the `peo-portal` edge function. Empty while `peo_portal_on()` says no. |
 
 ### The firm's workspace
 

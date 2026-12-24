@@ -1,7 +1,7 @@
 // Pure helpers for scripts/supabase-setup.mjs: parsing, validation, the SQL it runs and how it
 // reads the results. No I/O, so they are unit-tested (scripts/supabase-setup-lib.test.ts).
 
-export const FUNCTIONS = ["chamber-extract", "document-upload", "census-template-upload", "document-extract", "document-scan", "dispatch-outbox", "resend-webhook", "receive-mail", "held-mail", "mailbox", "invite-member", "send-mail", "bundle-link", "message-file", "purge-intakes", "ops-monitor", "contact-request", "peo-request", "quote-document-upload", "read-quote-document"];
+export const FUNCTIONS = ["chamber-extract", "document-upload", "census-template-upload", "document-extract", "document-scan", "dispatch-outbox", "resend-webhook", "receive-mail", "held-mail", "mailbox", "invite-member", "invite-client", "peo-portal", "send-mail", "bundle-link", "message-file", "purge-intakes", "ops-monitor", "contact-request", "peo-request", "quote-document-upload", "read-quote-document"];
 
 // The functions a visitor calls signed in nowhere, each checking a Cloudflare Turnstile token instead of a JWT: the 'contact me' form on a firm's link (slice 8.7b) and the
 // request form on the PEOs page (docs/SIGNUP_FLOWS_SPEC.md, W-6). An empty request gets their own 400, or their own 503 while TURNSTILE_SECRET_KEY is unset.

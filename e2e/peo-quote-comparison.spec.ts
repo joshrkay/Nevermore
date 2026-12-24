@@ -293,6 +293,109 @@ test("a PEO search is sent to two PEOs, both quotes are recorded and compared wi
       }
     });
 
+    await test.step("nothing is shared with the client as shipped; once it may be, the broker shares Birch, and the employer reads it and says they want it (#85)", async () => {
+      await expect(page.getByRole("button", { name: "Share with the client" })).toHaveCount(0);
+      const on = (body: string) => withDb((c) => c.query(`CREATE OR REPLACE FUNCTION public.client_quotes_on(p_firm_id uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$ ${body} $$`));
+      // What recording counsel's wording would change, put back after.
+      await on("SELECT p_firm_id IS NOT NULL");
+      const theirs = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      try {
+        await page.reload();
+        await page.getByRole("button", { name: "Share with the client" }).click();
+        const dialog = page.getByRole("dialog", { name: "Share with the client" });
+        await dialog.getByRole("checkbox", { name: ALDER }).setChecked(false);
+        await dialog.getByRole("checkbox", { name: BIRCH }).setChecked(true);
+        await dialog.getByRole("button", { name: "Share", exact: true }).click();
+        await expect(page.getByText(`The client sees ${BIRCH}`)).toBeVisible();
+
+        const client = await theirs.newPage();
+        await client.goto("/login");
+        await client.getByLabel("Email").fill(EMPLOYER);
+        await client.getByLabel("Password").fill(PASSWORD);
+        await client.getByRole("button", { name: "Sign In", exact: true }).click();
+        await expect(client).not.toHaveURL(/\/login/);
+        await client.goto(`/manuscript?session=${intakeId}`);
+        const quotes = client.getByRole("region", { name: "Your quotes", exact: true });
+        await expect(quotes.getByRole("columnheader")).toHaveText([BIRCH]);
+        await expect(quotes.getByRole("row", { name: /^Annual total/ })).toContainText("$36,510.00");
+        await expect(quotes).not.toContainText("Birch will quote medical");
+        await client.screenshot({ path: "e2e/.output/my-quotes.png", fullPage: false });
+        await quotes.getByRole("button", { name: `I want ${BIRCH}'s quote` }).click();
+        await quotes.getByRole("button", { name: "Tell my advisor" }).click();
+        await expect(quotes.getByText(`You told your advisor you want ${BIRCH}'s quote.`)).toBeVisible();
+
+        await page.reload();
+        await expect(page.getByText(`The client wants ${BIRCH}'s quote`)).toBeVisible();
+      } finally {
+        await theirs.close();
+        await on("SELECT false");
+      }
+      await page.reload();
+      await expect(page.getByRole("button", { name: `Mark ${BIRCH} as the one chosen` })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Share/ })).toHaveCount(0);
+    });
+
+    await test.step("an underwriter Birch's broker let in reads what was sent to Birch and nothing of Alder's, and the broker sees that they opened it (#87)", async () => {
+      const on = (body: string) => withDb((c) => c.query(`CREATE OR REPLACE FUNCTION public.peo_portal_on(p_firm_id uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$ ${body} $$`));
+      const underwriter = `underwriter-${stamp}@example.test`;
+      const signup = await request.post(`${GATEWAY_URL}/auth/v1/signup`, { headers: { apikey: ANON_KEY }, data: { email: underwriter, password: PASSWORD } });
+      expect(signup.status()).toBe(200);
+      // The files the screen makes and stores with each send: their list, which is what the portal reads (this stack has no file store).
+      for (const peo of [ALDER, BIRCH]) {
+        const issued = await request.post(`${GATEWAY_URL}/rest/v1/rpc/issue_bundle_link`, { headers: await asFounder(), data: {
+          p_quote_request_id: quoteRequests[peo], p_version: 1, p_folder: crypto.randomUUID(), p_open_items: ["Loss runs for 2024"],
+          p_files: [{ name: `${FILE_ID}-packet-v1.pdf`, what: "The packet" }, { name: `${FILE_ID}-census-v1.xlsx`, what: "The census" }],
+        } });
+        expect(issued.status(), await issued.text()).toBe(200);
+      }
+      // The invitation the peo-portal function records and emails: this stack has no mail, and signs people in by password.
+      await withDb((c) => c.query("INSERT INTO public.peo_underwriters (firm_id, peo_id, email) SELECT f.id, p.id, $3 FROM public.firms f, public.peos p WHERE f.address = $1 AND p.name = $2", [ADDRESS, BIRCH, underwriter]));
+      const theirs = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      try {
+        const portal = await theirs.newPage();
+        await portal.goto("/portal");
+        await expect(portal.getByLabel("The email address you were invited at")).toBeVisible();
+        await portal.goto("/login");
+        await portal.getByLabel("Email").fill(underwriter);
+        await portal.getByLabel("Password").fill(PASSWORD);
+        await portal.getByRole("button", { name: "Sign In", exact: true }).click();
+        await expect(portal).not.toHaveURL(/\/login/);
+        await portal.goto("/portal");
+        await expect(portal.getByText("Nothing is open to you now.")).toBeVisible();
+
+        await on("SELECT p_firm_id IS NOT NULL");
+        await portal.reload();
+        await portal.screenshot({ path: "e2e/.output/portal-terms.png", fullPage: true });
+        await portal.getByRole("button", { name: "I agree" }).click();
+        const list = portal.getByRole("list", { name: "Submissions" });
+        await expect(list.getByRole("listitem")).toHaveCount(1);
+        await expect(list).toContainText(`for ${BIRCH}`);
+        await list.getByRole("button", { name: `Open ${ACCOUNT}` }).click();
+        await expect(portal.getByRole("list", { name: "Files" }).getByRole("listitem").first()).toBeVisible();
+        await portal.screenshot({ path: "e2e/.output/portal-submission.png", fullPage: true });
+        // Alder's, by its number.
+        await portal.goto(`/portal?submission=${quoteRequests[ALDER]}`);
+        await expect(portal.getByRole("alert")).toContainText("This submission isn't open to you.");
+
+        const logged = await withDb((c) => c.query("SELECT quote_request_id::int AS id, new_value, changed_by_email FROM public.quote_request_events WHERE field LIKE 'portal%'"));
+        expect(logged.rows).toEqual([{ id: quoteRequests[BIRCH], new_value: "Version 1", changed_by_email: underwriter }]);
+
+        await page.goto(`${firmUrl(ADDRESS)}/advisor/peos`);
+        await page.getByRole("navigation", { name: "Choose a PEO" }).getByRole("link", { name: BIRCH }).click();
+        const access = page.getByRole("region", { name: `Who can sign in at ${BIRCH}` });
+        await expect(access.getByText(/Signed in and agreed to the terms/)).toBeVisible();
+        await access.screenshot({ path: "e2e/.output/portal-access.png" });
+        await access.getByRole("button", { name: `Remove ${underwriter}` }).click();
+        await expect(access.getByText(`Nobody at ${BIRCH} can sign in yet.`)).toBeVisible();
+        await portal.goto("/portal");
+        await expect(portal.getByText("Nothing is open to you now.")).toBeVisible();
+      } finally {
+        await theirs.close();
+        await on("SELECT false");
+      }
+      await page.goto(`${firmUrl(ADDRESS)}/opportunities/${opportunityId}`);
+    });
+
     await test.step("Mark the one chosen under Birch opens Mark won with Birch's quote picked (D-2472); closing it marks nothing", async () => {
       await page.getByRole("button", { name: `Mark ${BIRCH} as the one chosen` }).click();
       const close = page.getByRole("dialog");

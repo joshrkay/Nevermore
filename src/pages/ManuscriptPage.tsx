@@ -35,6 +35,7 @@ import { usePeoCatalog } from "@/hooks/usePeoCatalog";
 import { finalManuscriptUrl } from "@/lib/advisorApi";
 import { certificationOf } from "@/lib/certificationCheck";
 import { certifiedAnswersSource } from "@/data/certifiedAnswersDocument";
+import MyQuotes from "@/components/MyQuotes";
 import ProspectStatusNote from "@/components/ProspectStatusNote";
 import LegalLinks from "@/components/LegalLinks";
 
@@ -472,6 +473,7 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
           </div>
         )}
         {state.kind === "ready" && <ProspectStatusNote sessionId={state.sessionId} />}
+        {state.kind === "ready" && <MyQuotes sessionId={state.sessionId} />}
         {finalVersion && (
           <div className="bg-success/10 border border-success/40 rounded-xl p-4 text-sm text-foreground" data-testid="final-manuscript">
             <p className="font-medium mb-1">Your final packet is ready.</p>

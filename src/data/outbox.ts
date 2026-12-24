@@ -36,6 +36,8 @@ export const OUTBOX_KIND_LABELS: Record<string, string> = {
   information_request: "Request for information",
   draft_expiry_reminder: "Draft expiry reminder",
   peo_mail_arrived: "New PEO mail",
+  client_packet_sent: "Packet sent, to the employer",
+  client_quotes_ready: "Quotes ready or expiring, to the employer",
   member_left: "Member left the firm",
   firm_closing: "Request to close the firm",
   export_alert: "A large or repeated export",

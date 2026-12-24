@@ -115,6 +115,20 @@ only through `advisor_add_referral_partner()` and `advisor_update_referral_partn
 - **Known limit:** the host's request log (Vercel's, for the page) sees the path `/b/<token>`, token included, as it sees
   every address requested. The token is not in the function's own log or in the database. See SR-36.
 
+### The PEO portal (joshrkay/Nevermore#87, switched off)
+
+- A new kind of signed-in person who reads Restricted data: a PEO underwriter, with an account tied to one PEO by the firm that invited them. It is
+  not a role: `user_roles` and firm membership are untouched, so every policy and function written for members refuses them. `data_isolation.sql` runs
+  them as a caller of the matrix (their own profile and what every signed-in person reads, nothing else) and as an outsider to both firms.
+- One function decides what they read (`peo_portal_open_links`). The list, opening and each file ask it anew, so ending access needs no session to end.
+  `peo_portal.sql` tries every quote request by its id after each way access ends.
+- The invitation is taken up only by an account whose confirmed address is the invited one, and is then tied to the account, not the address.
+- Files leave through the `peo-portal` function: the account is read from the caller's token, never from the request, and the browser gets no link,
+  bucket or path.
+- **Known limits.** Sign-in is an emailed code with no second factor, so whoever reads that mailbox reads the submissions. What was downloaded stays
+  with the PEO: ending access takes back nothing. Inviting makes an account for an address its owner didn't ask for; it holds no data and opens only
+  with a code sent there.
+
 ### The checks can't quietly fall behind
 
 `data_isolation.sql` fails when:

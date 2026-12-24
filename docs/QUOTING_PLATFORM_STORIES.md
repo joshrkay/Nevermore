@@ -459,12 +459,15 @@ As a broker, I want every quote on a submission on the same lines.
 As a prospect, I want to see the quotes my broker has checked, with their notes.
 - AC: a broker shares a comparison; the prospect sees it in their intake and as a PDF; what the broker hasn't checked, and internal notes, are never shown.
 - AC: how the broker is paid by each PEO is disclosed on the page if counsel requires it.
+- Built, switched off: D-2620 to D-2624 (`docs/BROKER_CRM_BUILD.md`). The PDF is the broker's (D-2542).
 
 **N-3.4 The employer chooses.** S · FS · needs N-3.3
 - AC: the prospect can mark a quote as the one they want; the broker is told; marking the submission won still names the winning quote as today.
+- Built, switched off: D-2625 (`docs/BROKER_CRM_BUILD.md`).
 
 **N-3.5 Hand the won employer to the PEO.** S · FS · needs N-3.4
 - AC: the winning PEO can be sent the final certified export and documents on its thread, with the prospect's recorded yes.
+- Built, switched off: D-2626 (`docs/BROKER_CRM_BUILD.md`).
 
 ---
 

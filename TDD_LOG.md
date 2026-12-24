@@ -1319,3 +1319,16 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 2. `censusEdit.test.ts`, `provenance.test.ts`, `CensusWorkspaceTab.test.tsx`: a row corrected, a cell that can't be read named, whose correction it was.
 3. `client_comparison.sql` part 5, `manuscriptPdf.test.ts`, `ManuscriptPage.test.tsx`: who reads the firm on a packet, and what is printed.
 4. `bundle_links.sql` parts 25 and 26, `bundle-link/answer.test.ts`, `BundleLinkPage.test.tsx`, `PeoThreadPanel.test.tsx`, `QuotePage.test.tsx`: a visit, an answer recorded once, nothing kept while the switch is off or a file can't be scanned, figures a draft.
+
+## The employer sees and chooses their quotes (#85): client_quotes.sql, 20261226090000_client_quotes.sql
+
+1. `client_quotes.sql`: off, nothing is seen, shared, chosen or queued; on, each PEO's standing, what a share holds and never holds, who may share and choose, the emails, and what withdrawing, winning and leaving the firm do.
+2. `MyQuotes.test.tsx`, `ShareWithClient.test.tsx`, `dispatch.test.ts` (no price or PEO's name in the emails).
+3. `e2e/peo-quote-comparison.spec.ts`: a broker shares one quote, the employer reads it and says they want it, and the broker is told.
+
+## The PEO portal (#87): peo_portal.sql, 20261226100000_peo_portal.sql
+
+1. `peo_portal.sql`: off, nobody is let in and nothing is read; on, who may invite, one account at one PEO, the terms before anything, exactly what each person reads (every quote request in the database is tried by id, to open and to download), what is logged, and each way it ends: closed, declined, withdrawn by the employer, lost, archived, won with another PEO, files revoked, the firm's access ended, the person removed, the firm suspended.
+2. `data_isolation.sql`: `peo_underwriter` is a caller of the matrix and one of the outsiders.
+3. `peo-portal/handler.test.ts`, `PeoPortalPage.test.tsx`, `PortalAccess.test.tsx`, `PeoThreadPanel.test.tsx`.
+4. `e2e/peo-quote-comparison.spec.ts`: an underwriter agrees to the terms, reads what was sent to their PEO, is refused the other PEO's, and the broker sees it and removes them. The email, the code and the file's bytes are not in that stack.

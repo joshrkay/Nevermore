@@ -178,7 +178,7 @@ const Entry = ({ entry, showPeo, prospectUserId, corrected, onMoved }: { entry: 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {peo}
         <span className={`${badge} bg-muted font-semibold`}>Opened</span>
-        <span>{`The bundle link was opened. ${entry.version}.`}</span>
+        <span>{entry.by ? `${entry.by} opened it in the PEO portal. ${entry.version}.` : `The bundle link was opened. ${entry.version}.`}</span>
         <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(entry.at)}</span>
       </div>
     );
@@ -188,7 +188,7 @@ const Entry = ({ entry, showPeo, prospectUserId, corrected, onMoved }: { entry: 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {peo}
         <span className={`${badge} bg-muted font-semibold`}>Download</span>
-        <span>{`Downloaded ${entry.file}, by the bundle link.`}</span>
+        <span>{entry.by ? `${entry.by} downloaded ${entry.file} in the PEO portal.` : `Downloaded ${entry.file}, by the bundle link.`}</span>
         <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(entry.at)}</span>
       </div>
     );

@@ -1439,6 +1439,12 @@ export type Database = {
       home_page: { Args: { p_firm_id: string; p_whose?: string; p_time_zone?: string }; Returns: Json }
       // Sendable (20261127090000; BR-1.3, BR-1.4, BR-2.2): a firm's own contacts at a PEO or carrier, its requests for one that isn't listed and a platform
       // admin's answer, and the firm's producer number and licences on record with the admin's check.
+      // The PEO portal (20261226100000, #87): who a firm let in, and what an underwriter reads.
+      peo_underwriters_list: { Args: { p_firm_id: string; p_peo_id: number }; Returns: Json }
+      remove_peo_underwriter: { Args: { p_firm_id: string; p_id: number }; Returns: undefined }
+      peo_portal_home: { Args: Record<PropertyKey, never>; Returns: Json }
+      peo_portal_join: { Args: { p_version: string; p_text: string }; Returns: number }
+      peo_portal_open: { Args: { p_quote_request_id: number }; Returns: Json }
       firm_market_contacts_list: { Args: { p_firm_id: string }; Returns: Json }
       add_firm_market_contact: {
         Args: { p_firm_id: string; p_peo_id: number; p_name: string; p_role: string | null; p_email: string; p_phone: string | null }
@@ -2166,6 +2172,23 @@ export type Database = {
       peo_authorization_states: {
         Args: { p_session_id: string }
         Returns: { peo: string; state: string; signed_at: string | null; wording_version: string | null }[]
+      }
+      // The employer's side of their quotes (#85, 20261226090000).
+      my_quotes: {
+        Args: { p_session_id: string }
+        Returns: Json
+      }
+      choose_quote: {
+        Args: { p_session_id: string; p_quote_id: number | null; p_version: string; p_text: string }
+        Returns: undefined
+      }
+      client_quotes_state: {
+        Args: { p_firm_id: string; p_opportunity_id: string }
+        Returns: Json
+      }
+      share_quotes_with_client: {
+        Args: { p_firm_id: string; p_opportunity_id: string; p_quote_ids: number[] }
+        Returns: undefined
       }
       peo_authorization_version: {
         Args: Record<PropertyKey, never>
