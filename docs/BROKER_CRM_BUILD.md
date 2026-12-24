@@ -1999,7 +1999,7 @@ BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 00
 | --- | --- |
 | D-2530 | **"Make the client's copy"** under the comparison opens a choice of quotes and downloads a PDF. It amends D-2473, which held the PDF for counsel: the broker hands it over, the product shows the employer nothing |
 | D-2531 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section. A support session gets neither |
-| D-2532 | **Quotes that still stand start ticked**: quoted and not expired. Any other PEO with a quote can be ticked; an expired one says Expired in the PDF. PEOs stay in alphabetical order, unranked |
+| D-2532 | **Quotes that still stand start ticked**: quoted and not expired. Any other PEO with a quote can be ticked; an expired one says Expired in the PDF, and one whose PEO has since declined or been closed says so. PEOs stay in alphabetical order, unranked |
 | D-2533 | **"The total leaves out"** names every cost area not in a total, those not quoted among them, so a quote that says little does not read as the cheapest |
 | D-2534 | **The words under the figures** are `CLIENT_COMPARISON_NOTICE`, a draft, and the PDF says so |
 | D-2535 | **The logo** is one PNG for a firm (`firm_logos`, up to 720 by 240 pixels), an owner's to set in Settings. With none, the firm's name stands alone |

@@ -1,5 +1,5 @@
 import jsPDF from "jspdf";
-import { formatDay, today } from "@/data/accountPage";
+import { formatDay, quoteStatusLabel, today } from "@/data/accountPage";
 import { CLIENT_COMPARISON_NOTICE, DRAFT_WORDING_NOTICE, WORDING_IS_DRAFT } from "@/data/legalWording";
 import { AREA_LABELS, QUOTE_LINE_AREAS } from "@/data/lines";
 import { quoteKindLabel } from "@/data/quoteRequests";
@@ -42,7 +42,7 @@ export const notesForClient = (notes: ComparisonNote[], chosen: number[]): Compa
 export const clientComparisonFilename = (employer: string, on: Date) =>
   `${pdfSafe(employer).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "client"}-quote-comparison-${today(on)}.pdf`;
 
-interface Column { name: string; sub: string | null; total: AnnualTotal | null; quote: ComparedQuote | null }
+interface Column { name: string; sub: string | null; /** What became of the request when it is no longer "quoted", or null. */ status: string | null; total: AnnualTotal | null; quote: ComparedQuote | null }
 
 export function buildClientComparisonPdf(input: ClientComparisonInput, opts: { generatedOn?: Date; compress?: boolean } = {}): { blob: Blob; filename: string; pageCount: number } {
   const { comparison, chosen, firmName, employer } = input;
@@ -51,8 +51,8 @@ export function buildClientComparisonPdf(input: ClientComparisonInput, opts: { g
   const quoted = comparison.columns.filter((c): c is Quoted => c.quote !== null && chosen.includes(c.quoteRequestId));
   if (quoted.length === 0) throw new Error("Choose at least one quote.");
   const now = basis ? currentCosts(basis, line) : null;
-  const current: Column | null = now && { name: "Current costs", sub: "From your certified intake", total: now, quote: null };
-  const columns: Column[] = quoted.map((c) => ({ name: c.peoName, sub: null, quote: c.quote, total: basis ? annualTotal(c.quote, line, basis) : null }));
+  const current: Column | null = now && { name: "Current costs", sub: "From your certified intake", status: null, total: now, quote: null };
+  const columns: Column[] = quoted.map((c) => ({ name: c.peoName, sub: null, status: c.status === "quoted" ? null : quoteStatusLabel(c.status), quote: c.quote, total: basis ? annualTotal(c.quote, line, basis) : null }));
 
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter", compress: opts.compress !== false });
   pdf.setProperties({ title: pdfSafe(`Quote comparison — ${employer}`), author: pdfSafe(firmName), creator: "Nevermore" });
@@ -110,7 +110,7 @@ export function buildClientComparisonPdf(input: ClientComparisonInput, opts: { g
     return [why ? `Not worked out: ${why.why}` : "—"];
   };
   const rows: { label: string; bold?: boolean; cell: (c: Column) => string[]; warn?: (c: Column) => boolean }[] = [
-    { label: "Quote", cell: (c) => [c.quote ? quoteKindLabel(c.quote.kind) : "—"] },
+    { label: "Quote", cell: (c) => [c.quote ? quoteKindLabel(c.quote.kind) : "—", ...(c.status ? [c.status] : [])], warn: (c) => c.status !== null },
     {
       label: "Good until",
       cell: (c) => [!c.quote ? "—" : !c.quote.expiresOn ? "Not given" : `${c.quote.expiresOn < today(on) ? "Expired " : ""}${formatDay(c.quote.expiresOn)}`],

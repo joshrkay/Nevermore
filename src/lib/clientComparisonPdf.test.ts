@@ -61,6 +61,13 @@ describe("what the client's copy holds", () => {
     expect(t).not.toContain("$12,000.00");
   });
 
+  // Catches: a PEO that has since declined reading to the client as a firm offer that still stands.
+  it.each([["declined", "Declined"], ["closed", "Closed"]])("says a %s PEO's quote no longer stands", async (status, words) => {
+    const t = await text({ chosen: [1], comparison: comparison({ columns: [{ quoteRequestId: 1, peoName: "Alder PEO", status, quote: quote() }] }) });
+    expect(t).toContain("Firm offer");
+    expect(t).toContain(words);
+  });
+
   it("says its wording is a draft", async () => {
     expect(await text()).toContain("Draft wording, not yet reviewed by counsel");
   });
