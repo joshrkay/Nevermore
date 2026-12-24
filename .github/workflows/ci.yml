@@ -63,7 +63,10 @@ jobs:
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
+      # Two files at once: one at a time took 18 of this job's 20 minutes, and a slower runner went over.
       - run: supabase/tests/run.sh
+        env:
+          SQL_TEST_JOBS: 2
 
   # The prospect's path in a real browser: guest text intake, review, PEO choice, email verification,
   # certification, submission, then the Manuscript page and PDF download (see e2e/). Postgres runs every

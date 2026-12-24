@@ -49,6 +49,30 @@ describe("a firm's own contacts at a market", () => {
   });
 });
 
+describe("which markets the firm has a contract with (Q-1.3)", () => {
+  beforeEach(() => { rpc.mockReset(); });
+
+  // Break caught: "not contracted" read as nothing said, or an agent offered a form the database refuses.
+  it("reads what the firm said, and whether the reader may change it", async () => {
+    rpc.mockReturnValue(ok({ can_change: true, contracts: [{ peo_id: 2, peo_name: "Harbor PEO", contracted: false, partner_code: null, referral_tool: "Portal" }] }));
+    expect(await api.loadFirmMarketContracts("f1")).toEqual({ canChange: true, contracts: [{ peoId: 2, peoName: "Harbor PEO", contracted: false, partnerCode: null, referralTool: "Portal" }] });
+    expect(rpc).toHaveBeenCalledWith("firm_market_contracts_list", { p_firm_id: "f1" });
+  });
+
+  it("says one, with a code only where there is a contract, and takes one back with null", async () => {
+    rpc.mockReturnValue(ok(null));
+    await api.setFirmMarketContract("f1", 2, { contracted: true, partnerCode: " V-1 ", referralTool: "" });
+    expect(rpc).toHaveBeenLastCalledWith("set_firm_market_contract", { p_firm_id: "f1", p_peo_id: 2, p_contracted: true, p_partner_code: "V-1", p_referral_tool: null });
+    await api.setFirmMarketContract("f1", 2, { contracted: null, partnerCode: "V-1", referralTool: "" });
+    expect(rpc).toHaveBeenLastCalledWith("set_firm_market_contract", { p_firm_id: "f1", p_peo_id: 2, p_contracted: null, p_partner_code: null, p_referral_tool: null });
+  });
+
+  it("says a refusal in the database's words", async () => {
+    rpc.mockReturnValue(refused("42501", "Only an owner of the firm says which PEOs and carriers it has a contract with."));
+    await expect(api.setFirmMarketContract("f1", 2, { contracted: true, partnerCode: "", referralTool: "" })).rejects.toThrow("Only an owner of the firm says");
+  });
+});
+
 describe("asking for a market that isn't listed", () => {
   beforeEach(() => { rpc.mockReset(); });
 

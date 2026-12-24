@@ -11,7 +11,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 const harbor = { id: 2, name: "Harbor PEO", line: "peo", listed: true, versions: [] };
 const api = { loadPeoDirectory: vi.fn(), loadPeoCatalogDirectory: vi.fn(), fetchHasPlatformRole: vi.fn(), fetchIsAdmin: vi.fn(), loadVersionContacts: vi.fn() };
 vi.mock("@/lib/advisorApi", () => api);
-const market = { loadFirmMarketContacts: vi.fn(), loadFirmMarketRequests: vi.fn(), loadAdminMarketRequests: vi.fn() };
+const market = { loadFirmMarketContacts: vi.fn(), loadFirmMarketContracts: vi.fn(), loadFirmMarketRequests: vi.fn(), loadAdminMarketRequests: vi.fn() };
 vi.mock("@/lib/marketApi", () => market);
 
 const { WorkspaceContext } = await import("@/components/workspace/workspaceContext");
@@ -33,6 +33,7 @@ beforeEach(() => {
   api.loadPeoDirectory.mockResolvedValue([harbor]);
   api.loadVersionContacts.mockResolvedValue({});
   market.loadFirmMarketContacts.mockResolvedValue([]);
+  market.loadFirmMarketContracts.mockResolvedValue({ canChange: false, contracts: [] });
   market.loadFirmMarketRequests.mockResolvedValue([]);
   market.loadAdminMarketRequests.mockResolvedValue([{ id: 1, firmName: "Acme Brokers", name: "Summit PEO", line: "peo", contactName: null, contactEmail: null, note: null, status: "open", answer: null, requestedBy: null, createdAt: "2026-11-27T10:00:00Z" }]);
 });
@@ -44,6 +45,8 @@ describe("the PEOs page, for a firm", () => {
     expect(screen.getByRole("heading", { name: "Ask for a PEO or carrier that isn't listed" })).toBeInTheDocument();
     // The heading is drawn before the read is asked for: wait for the ask rather than assume it has happened.
     await waitFor(() => expect(market.loadFirmMarketContacts).toHaveBeenCalledWith("f1"));
+    expect(screen.getByRole("heading", { name: "Your firm's contract with Harbor PEO" })).toBeInTheDocument();
+    expect(market.loadFirmMarketContracts).toHaveBeenCalledWith("f1");
     expect(market.loadAdminMarketRequests).not.toHaveBeenCalled();
   });
 
@@ -54,6 +57,7 @@ describe("the PEOs page, for a firm", () => {
     expect(screen.queryByRole("heading", { name: /Your firm's contacts/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: /Ask for a PEO or carrier/ })).toBeNull();
     expect(market.loadFirmMarketContacts).not.toHaveBeenCalled();
+    expect(market.loadFirmMarketContracts).not.toHaveBeenCalled();
   });
 
   it("offers no contacts of its own at a market taken off the list", async () => {

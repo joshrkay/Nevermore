@@ -15,6 +15,7 @@ vi.mock("@/lib/marketApi", () => ({
   loadAdminMarketRequests: () => Promise.resolve([]),
   loadFirmMarketRequests: () => Promise.resolve([]),
   loadFirmMarketContacts: () => Promise.resolve([]),
+  loadFirmMarketContracts: () => Promise.resolve({ canChange: false, contracts: [] }),
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { email: "adv@example.com" }, signOut }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

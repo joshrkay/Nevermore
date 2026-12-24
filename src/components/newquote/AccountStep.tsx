@@ -8,7 +8,9 @@ import { Label } from "@/components/ui/label";
 import { NewAccountFields, type NewAccountValues } from "./NewAccountFields";
 import { ExistingAccount, type ExistingChoice } from "./ExistingAccount";
 import { newAccountProblems, splitName } from "@/data/newQuote";
+import { carryLine, type PreCheckCarry } from "@/data/preCheck";
 import { createAccount } from "@/lib/accountCreateApi";
+import { updateAccount, type AccountFields } from "@/lib/accountPageApi";
 import { addContact } from "@/lib/contactApi";
 import { startBrokerIntake } from "@/lib/brokerIntake";
 import { createOpportunity } from "@/lib/opportunityCreateApi";
@@ -33,8 +35,19 @@ function useDebounced<T>(value: T, ms: number): T {
   return held;
 }
 
-export function AccountStep({ firmId, onSaved, onContinue }: {
+/** Puts the picked industry's NAICS code on the account just made: making an account takes the industry's words only (ADR 0032), so the code is an edit of it. */
+async function keepIndustryCode(firmId: string, a: AccountFields, naicsCode: string): Promise<void> {
+  // Answered with a conflict, someone changed the account within the second: theirs stands, and the industry's words are on it already.
+  await updateAccount(firmId, a.id, {
+    name: a.name, tradeName: a.tradeName ?? "", website: a.website ?? "", phone: a.phone ?? "", street: a.street ?? "", city: a.city ?? "", state: a.state ?? "", postalCode: a.postalCode ?? "",
+    industry: a.industry ?? "", naicsCode, employees: a.employees, statesOfOperation: a.statesOfOperation, currentProvider: a.currentProvider ?? "",
+  }, a.version);
+}
+
+export function AccountStep({ firmId, preCheck = null, onSaved, onContinue }: {
   firmId: string;
+  /** The pre-check's answers (L-2.4), for a new account only: an account the firm already has keeps its own. */
+  preCheck?: PreCheckCarry | null;
   /** Save and close: the opportunity is saved and the flow ends. */
   onSaved: (done: { opportunityId: string }) => void;
   /** Start the quote: the opportunity is saved and the flow goes on to step 2 on it. */
@@ -51,17 +64,21 @@ export function AccountStep({ firmId, onSaved, onContinue }: {
   // While a new account is typed, the database says which of the firm's accounts may be the same business (CRM-S4.2, D-193). It is advice and never stops the save.
   const duplicates = useAccountDuplicates(firmId, { name: making?.name ?? "", website: "", state: making?.state ?? "" });
   // What step 1 has already made, kept across a refused save: Save and close again goes on from here and never makes a second account or contact.
-  const made = useRef<{ name?: string; accountId?: string; contactId?: string }>({});
+  const made = useRef<{ name?: string; accountId?: string; contactId?: string; codeOwed?: AccountFields }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const makeAll = async (v: NewAccountValues): Promise<string> => {
     if (!made.current.accountId) {
       const account = await createAccount(firmId, {
-        name: v.name, tradeName: "", website: "", phone: "", street: "", city: "", state: v.state, postalCode: "", industry: "",
-        employees: v.employees.trim() === "" ? null : Number(v.employees), statesOfOperation: [], currentProvider: "", ownerId: null, source: "new_quote",
+        name: v.name, tradeName: "", website: "", phone: "", street: "", city: "", state: v.state, postalCode: "", industry: preCheck?.industry ?? "",
+        employees: v.employees.trim() === "" ? null : Number(v.employees), statesOfOperation: preCheck?.states ?? [], currentProvider: "", ownerId: null, source: "new_quote",
       });
-      made.current = { name: typed.trim(), accountId: account.id };
+      made.current = { name: typed.trim(), accountId: account.id, ...(preCheck?.naicsCode ? { codeOwed: account } : {}) };
+    }
+    if (made.current.codeOwed && preCheck) {
+      await keepIndustryCode(firmId, made.current.codeOwed, preCheck.naicsCode);
+      delete made.current.codeOwed;
     }
     if (!made.current.contactId) {
       const { firstName, lastName } = splitName(v.contactName);
@@ -110,6 +127,7 @@ export function AccountStep({ firmId, onSaved, onContinue }: {
   };
   return (
     <section aria-label="The account" className="space-y-4">
+      {preCheck && <p role="note" className="rounded-md bg-muted p-3 text-sm">{`From your pre-check: ${carryLine(preCheck)}. These go on a new account; an account you already have keeps its own.`}</p>}
       <div className="space-y-1">
         <Label htmlFor="new-quote-business">Business name</Label>
         <Input id="new-quote-business" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
@@ -130,7 +148,7 @@ export function AccountStep({ firmId, onSaved, onContinue }: {
       <Button type="button" variant="outline" onClick={() => {
         // Another business typed after a refused save is another account: what the first one made isn't its.
         if (made.current.name !== typed.trim()) made.current = {};
-        setPicked(null); setChoice(null); setFailure(null); setProblems({}); setMaking({ name: typed.trim(), state: "", employees: "", contactName: "", contactEmail: "", contactPhone: "" });
+        setPicked(null); setChoice(null); setFailure(null); setProblems({}); setMaking({ name: typed.trim(), state: preCheck?.states.length === 1 ? preCheck.states[0] : "", employees: preCheck?.employees ?? "", contactName: "", contactEmail: "", contactPhone: "" });
       }}>New account</Button>
       {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
       <div className="flex flex-wrap gap-2">
