@@ -9,11 +9,12 @@ import { quoteKindLabel } from "@/data/quoteRequests";
 import { recordActivity } from "@/lib/advisorApi";
 import { clientComparisonKey, getFirmClientComparison } from "@/lib/clientComparisonApi";
 import { downloadBlob } from "@/lib/downloadFile";
+import { columnKey, type ColumnKey } from "@/lib/comparisonWords";
 import type { ComparisonColumn, QuoteComparison } from "@/lib/quoteComparisonApi";
 
 const expired = (c: ComparisonColumn) => !!c.quote?.expiresOn && c.quote.expiresOn < today();
 /** The quotes a client's copy starts with: those that still stand. */
-const standing = (columns: ComparisonColumn[]) => columns.filter((c) => c.quote && c.status === "quoted" && !expired(c)).map((c) => c.quoteRequestId);
+const standing = (columns: ComparisonColumn[]) => columns.filter((c) => c.quote && c.status === "quoted" && !expired(c)).map(columnKey);
 
 /**
  * The client's copy of the comparison (BR-4.2): the broker picks which quotes go in and downloads a PDF with the firm's name and logo. Drawn only for a firm the
@@ -24,7 +25,7 @@ export function ClientComparison({ firmId, firmName, employer, submissionId, com
 }) {
   const firm = useQuery({ queryKey: clientComparisonKey(firmId), queryFn: () => getFirmClientComparison(firmId) });
   const [open, setOpen] = useState(false);
-  const [chosen, setChosen] = useState<number[]>([]);
+  const [chosen, setChosen] = useState<ColumnKey[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(false);
   const quoted = comparison.columns.filter((c) => c.quote !== null);
@@ -60,9 +61,9 @@ export function ClientComparison({ firmId, firmName, employer, submissionId, com
           <fieldset className="space-y-2 text-sm">
             <legend className="mb-1 font-medium">Quotes to include</legend>
             {quoted.map((c) => (
-              <label key={c.quoteRequestId} className="flex min-h-11 items-center gap-3 rounded-md border border-border px-3 py-2">
-                <input type="checkbox" className="h-4 w-4" checked={chosen.includes(c.quoteRequestId)}
-                  onChange={(e) => setChosen((now) => (e.target.checked ? [...now, c.quoteRequestId] : now.filter((id) => id !== c.quoteRequestId)))} />
+              <label key={columnKey(c)} className="flex min-h-11 items-center gap-3 rounded-md border border-border px-3 py-2">
+                <input type="checkbox" className="h-4 w-4" checked={chosen.includes(columnKey(c))}
+                  onChange={(e) => setChosen((now) => (e.target.checked ? [...now, columnKey(c)] : now.filter((key) => key !== columnKey(c))))} />
                 <span>
                   <span className="block font-medium">{c.peoName}</span>
                   <span className="block text-xs text-muted-foreground">

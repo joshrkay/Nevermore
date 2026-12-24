@@ -1395,6 +1395,17 @@ export type Database = {
         Args: { p_firm_id: string; p_opportunity_id: string; p_quote_request_id: number | null; p_area: string | null; p_visibility: string; p_body: string }
         Returns: Json
       }
+      // Quotes a firm already had, put on an opportunity to compare (20261224120000, ADR 0037): {can_change, quotes}; raises PT404 as opportunity_page does.
+      brought_quotes_list: { Args: { p_firm_id: string; p_opportunity_id: string }; Returns: Json }
+      save_brought_quote: {
+        Args: {
+          p_firm_id: string; p_opportunity_id: string; p_peo_name: string; p_kind: string; p_received_on?: string | null; p_expires_on?: string | null; p_start_on?: string | null
+          p_admin_fee?: number | null; p_admin_fee_basis?: string | null; p_one_off_fees?: Json | null; p_workers_comp?: Json | null; p_unemployment?: Json | null
+          p_medical?: Json | null; p_note?: string | null; p_annual_premium?: number | null; p_experience_mod?: number | null; p_minimum_premium?: number | null; p_file_names?: string[] | null
+        }
+        Returns: number
+      }
+      remove_brought_quote: { Args: { p_firm_id: string; p_opportunity_id: string; p_id: number }; Returns: undefined }
       // The duplicate warning for a new lead (20261202090000, BR-5.4).
       duplicate_lead_check: { Args: { p_firm_id: string; p_name: string; p_business: string | null; p_email: string | null; p_state: string | null }; Returns: Json }
       // Merging two leads (20261207090000, CRM-S4.3, BR-5.4): the preview, the merge, and where a merged-away lead's address leads.

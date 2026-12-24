@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ACCOUNT_REFRESH_MS, TAB_STEP } from "@/components/accounts/useAccountQueries";
+import { getBroughtQuotes, type BroughtQuotes } from "@/lib/broughtQuotesApi";
 import { getOpportunityOutcome, getOpportunityPage, listOpportunityActivity, type OpportunityActivityFilter, type OpportunityOutcome, type OpportunityPage } from "@/lib/opportunityPageApi";
 
 /** The key every query of one opportunity's page starts with, so everything on it can be asked again together. */
@@ -60,6 +61,16 @@ export function useOpportunityActivityQuery(firmId: string | null, opportunityId
     }
   }, [dropped, query]);
   return { query, data };
+}
+
+/** The quotes the firm already had and put on the opportunity (ADR 0037). Read beside the page, so a failure of it never hides the page. */
+export function useBroughtQuotesQuery(firmId: string | null, opportunityId: string, enabled: boolean) {
+  return useQuery<BroughtQuotes>({
+    queryKey: [...opportunityKey(firmId, opportunityId), "brought"],
+    queryFn: () => getBroughtQuotes(firmId as string, opportunityId),
+    enabled: firmId !== null && enabled,
+    retry: false,
+  });
 }
 
 /** How the opportunity ended and what its win made: the lost reason, the placement with its payments, and each quote's close reason (CRM-O1.3b). */

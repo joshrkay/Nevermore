@@ -43,6 +43,8 @@ vi.mock("@/lib/peoRegistrationsApi", async () => ({ ...(await vi.importActual<ob
 const comparison = { getQuoteComparison: vi.fn(), addComparisonNote: vi.fn() };
 vi.mock("@/lib/quoteComparisonApi", async () => ({ ...(await vi.importActual<object>("@/lib/quoteComparisonApi")), ...comparison }));
 const search = { noteRecentRecord: vi.fn() };
+const brought = { getBroughtQuotes: vi.fn() };
+vi.mock("@/lib/broughtQuotesApi", async () => ({ ...(await vi.importActual<object>("@/lib/broughtQuotesApi")), ...brought }));
 vi.mock("@/lib/searchApi", async () => ({ ...(await vi.importActual<object>("@/lib/searchApi")), ...search }));
 
 // What "Still needs" reads, as the submission's page reads it: the submission (its last certified version) and the PEOs' requirement profiles.
@@ -117,6 +119,7 @@ beforeEach(() => {
   for (const fn of [...Object.values(client), ...Object.values(advisor), ...Object.values(conversations), ...Object.values(peoSend), ...Object.values(peoAuthorizations), ...Object.values(peoRegistrations), ...Object.values(activity), ...Object.values(comparison), listFirmMembers, listAccountOwners, search.noteRecentRecord, signOut]) fn.mockReset();
   peoCatalogRows = [];
   comparison.getQuoteComparison.mockResolvedValue({ canAdd: true, columns: [], notes: [] });
+  brought.getBroughtQuotes.mockReset().mockResolvedValue({ canChange: true, quotes: [] });
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
   listFirmMembers.mockResolvedValue([{ value: "u1", label: "Dana Reyes" }, { value: "u2", label: "Marcus Hale" }]);
@@ -2506,5 +2509,42 @@ describe("OpportunityPage: Read quote files (ADR 0030)", () => {
     await waitFor(() => expect(advisor.loadSubmission).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 50));
     expect(within(panel).queryByRole("button", { name: "Read quote files" })).toBeNull();
+  });
+});
+
+describe("OpportunityPage: quotes the broker already has (ADR 0037)", () => {
+  const theirs = {
+    id: 3, peoName: "TriNet", fileNames: ["trinet.pdf"], savedBy: "Dana Reyes", savedAt: "2026-12-24T10:00:00+00:00",
+    quote: {
+      id: 3, kind: "firm_offer", receivedOn: null, expiresOn: "2099-01-31", proposedStartOn: null, adminFee: 100, adminFeeBasis: "per_employee_per_month", oneOffFees: null, workersComp: null,
+      unemployment: null, medical: null, note: null, annualPremium: null, experienceMod: null, minimumPremium: null,
+    },
+  };
+
+  // Catches: the comparison waiting for an intake or a send that these quotes never had.
+  it("compares them on an opportunity with no intake and no quote request, starting from the employees the opportunity gives", async () => {
+    client.getOpportunityPage.mockResolvedValue(page({ intake: null, quotes: [] }));
+    brought.getBroughtQuotes.mockResolvedValue({ canChange: true, quotes: [theirs] });
+    comparison.getQuoteComparison.mockResolvedValue({ line: "peo", canAdd: true, basis: null, columns: [], notes: [] });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quotes side by side" });
+    expect(within(table).getByRole("columnheader", { name: /TriNet.*Added by you/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("Employees")).toHaveValue("45");
+    expect(within(table).getByRole("row", { name: /^Annual total/ })).toHaveTextContent("$54,000.00");
+  });
+
+  // Catches: a support session or a closed opportunity offered a change the database refuses, or a failed read hiding the page.
+  it("offers no change in a support session, and says when they couldn't be loaded without hiding the page", async () => {
+    client.getOpportunityPage.mockResolvedValue(page());
+    brought.getBroughtQuotes.mockResolvedValue({ canChange: true, quotes: [theirs] });
+    renderPage("/opportunities/o1", workspace({ isSupport: true }));
+    const panel = await screen.findByRole("region", { name: /quotes you already have/ });
+    expect(await within(panel).findByText("TriNet")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button")).toBeNull();
+    cleanup();
+    brought.getBroughtQuotes.mockRejectedValue(new Error("down"));
+    renderPage();
+    expect(await screen.findByText("We couldn't load the quotes you already have.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("January 2027 PEO search");
   });
 });

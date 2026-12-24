@@ -245,6 +245,7 @@
 \i supabase/migrations/20261224090000_client_comparison.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
 \i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
+\i supabase/migrations/20261224120000_brought_quotes.sql
 \i supabase/migrations/20261225090000_packet_firm.sql
 \i supabase/migrations/20261225100000_bundle_link_answers.sql
 \i supabase/migrations/20261226090000_client_quotes.sql
@@ -423,6 +424,8 @@ BEGIN
   -- 7.7, N-3.2: a note on each firm's opportunity's comparison, which closing deletes before the opportunities they are on.
   INSERT INTO public.quote_comparison_notes (firm_id, opportunity_id, visibility, body)
   SELECT o.firm_id, o.id, 'internal', 'A note on ' || o.name FROM public.opportunities o WHERE o.firm_id IN (fa, fb);
+  -- Quotes each firm already had (20261224120000), which closing deletes before the opportunities they are on.
+  INSERT INTO public.brought_quotes (firm_id, opportunity_id, peo_name, kind) SELECT o.firm_id, o.id, 'TriNet', 'estimate' FROM public.opportunities o WHERE o.firm_id IN (fa, fb);
   -- Sendable (20261127090000): each firm's contact at a market, its request for one, and its licence on record, which closing deletes.
   INSERT INTO public.peos (name) SELECT 'Closing Fixture PEO' WHERE NOT EXISTS (SELECT 1 FROM public.peos);
   INSERT INTO public.firm_market_contacts (firm_id, peo_id, name, email) SELECT f, (SELECT min(id) FROM public.peos), 'A contact', 'contact@market.example' FROM unnest(ARRAY[fa, fb]) f;
@@ -1247,6 +1250,7 @@ BEGIN
   PERFORM pg_temp.is((SELECT count(*) FROM public.activities WHERE firm_id = fb), 1::bigint, 'the other firm''s are kept');
   PERFORM pg_temp.is((SELECT count(*) FROM public.quote_comparison_notes WHERE firm_id = fa), 0::bigint, 'the firm''s notes on its comparisons are deleted');
   PERFORM pg_temp.is((SELECT count(*) FROM public.quote_comparison_notes WHERE firm_id = fb), 1::bigint, 'the other firm''s are kept');
+  PERFORM pg_temp.is((SELECT count(*) || ':' || count(*) FILTER (WHERE firm_id = fb) FROM public.brought_quotes WHERE firm_id IN (fa, fb)), '1:1', 'the quotes the firm already had are deleted and the other firm''s kept');
   PERFORM pg_temp.is((SELECT (SELECT count(*) FROM public.firm_market_contacts WHERE firm_id = fa) + (SELECT count(*) FROM public.market_requests WHERE firm_id = fa)
                            + (SELECT count(*) FROM public.firm_licences WHERE firm_id = fa) + (SELECT count(*) FROM public.firm_licence_records WHERE firm_id = fa)), 0::bigint,
     'the firm''s contacts at markets, its requests for one and its licences on record are deleted');

@@ -4,7 +4,7 @@ import { CLIENT_COMPARISON_NOTICE, DRAFT_WORDING_NOTICE, WORDING_IS_DRAFT } from
 import { AREA_LABELS, QUOTE_LINE_AREAS } from "@/data/lines";
 import { quoteKindLabel } from "@/data/quoteRequests";
 import { annualTotal, currentCosts, dollars, type AnnualTotal } from "@/lib/annualTotal";
-import { areaWords } from "@/lib/comparisonWords";
+import { areaWords, columnKey, type ColumnKey } from "@/lib/comparisonWords";
 import { PACKET_STYLE, pdfSafe } from "@/lib/manuscriptPdf";
 import type { ComparedQuote, ComparisonColumn, ComparisonNote, QuoteComparison } from "@/lib/quoteComparisonApi";
 
@@ -13,8 +13,8 @@ import type { ComparedQuote, ComparisonColumn, ComparisonNote, QuoteComparison }
 
 export interface ClientComparisonInput {
   comparison: QuoteComparison;
-  /** The quote requests whose quotes go in. */
-  chosen: number[];
+  /** The columns whose quotes go in, by `columnKey`. */
+  chosen: ColumnKey[];
   firmName: string;
   /** A PNG data URL, or null: then the firm's name stands alone. */
   logo: string | null;
@@ -36,7 +36,7 @@ const SIZE = 8.5;
 const lh = (size: number) => size * 0.3528 * 1.35;
 
 /** The client's notes that belong in this copy: marked for the client, and about the whole comparison or a PEO that is in it. Oldest first, as they were written. */
-export const notesForClient = (notes: ComparisonNote[], chosen: number[]): ComparisonNote[] =>
+export const notesForClient = (notes: ComparisonNote[], chosen: ColumnKey[]): ComparisonNote[] =>
   notes.filter((n) => n.visibility === "client" && (n.quoteRequestId === null || chosen.includes(n.quoteRequestId))).reverse();
 
 export const clientComparisonFilename = (employer: string, on: Date) =>
@@ -48,7 +48,7 @@ export function buildClientComparisonPdf(input: ClientComparisonInput, opts: { g
   const { comparison, chosen, firmName, employer } = input;
   const { line, basis } = comparison;
   const on = opts.generatedOn ?? new Date();
-  const quoted = comparison.columns.filter((c): c is Quoted => c.quote !== null && chosen.includes(c.quoteRequestId));
+  const quoted = comparison.columns.filter((c): c is Quoted => c.quote !== null && chosen.includes(columnKey(c)));
   if (quoted.length === 0) throw new Error("Choose at least one quote.");
   const now = basis ? currentCosts(basis, line) : null;
   const current: Column | null = now && { name: "Current costs", sub: "From your certified intake", status: null, total: now, quote: null };
@@ -190,7 +190,7 @@ export function buildClientComparisonPdf(input: ClientComparisonInput, opts: { g
   if (notes.length > 0) {
     heading("Notes");
     for (const n of notes) {
-      const peo = quoted.find((c) => c.quoteRequestId === n.quoteRequestId)?.peoName;
+      const peo = n.quoteRequestId === null ? undefined : quoted.find((c) => c.quoteRequestId === n.quoteRequestId)?.peoName;
       const about = [peo, n.area && AREA_LABELS[n.area]].filter(Boolean).join(", ");
       if (about) paragraph(about, 9, "bold");
       paragraph(n.body);

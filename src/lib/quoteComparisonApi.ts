@@ -35,7 +35,15 @@ export interface ComparedQuote {
   minimumPremium: number | null;
 }
 
-export interface ComparisonColumn { quoteRequestId: number; peoName: string; status: string; quote: ComparedQuote | null }
+export interface ComparisonColumn {
+  /** Null for a quote the broker already had (ADR 0037), which no quote request was sent for: it takes no note of its own and can't be marked as the one chosen. */
+  quoteRequestId: number | null;
+  /** Its id in brought_quotes, when it is one of those. */
+  broughtId?: number;
+  peoName: string;
+  status: string;
+  quote: ComparedQuote | null;
+}
 
 /** What a note can be about: one of the cost areas of the comparison's own line (the database refuses any other). */
 export type ComparisonArea = QuoteArea;

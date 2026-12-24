@@ -11,10 +11,13 @@ import { Refusal } from "@/lib/refusal";
 // The comparison of one opportunity's quotes with its notes, asked of the database and drawn (N-3.1, N-3.2, slice 7.7). The opportunity's page mounts it under the quotes
 // panel (CRM-Q4.2, slice 7.8, D-780).
 
-export function QuoteComparisonPanel({ firmId, opportunityId, noNotesBecause, onChoose, client: forClient }: {
+export function QuoteComparisonPanel({ firmId, opportunityId, noNotesBecause, onChoose, brought = [], employees, client: forClient }: {
   firmId: string;
   opportunityId: string;
   noNotesBecause?: string;
+  /** The quotes the broker already had (ADR 0037), read by the page: columns beside the quote requests' own. */
+  brought?: readonly ComparisonColumn[];
+  employees?: number | null;
   /** Mark the one chosen (D-2472): the page opens Mark won with that quote picked; left out where the opportunity can't be closed. */
   onChoose?: (quoteRequestId: number) => void;
   /** Whose copy a client's PDF would be (BR-4.2); left out for a Nevermore support session, which downloads nothing. */
@@ -39,6 +42,11 @@ export function QuoteComparisonPanel({ firmId, opportunityId, noNotesBecause, on
       </ListPanel>
     );
   }
+  // By name, as the database lists its own (D-770).
+  const columns = [...query.data.columns, ...brought].sort((a, b) => a.peoName.toLowerCase().localeCompare(b.peoName.toLowerCase()));
+  const comparison = brought.length > 0 ? { ...query.data, columns } : query.data;
+  return <QuoteComparison comparison={comparison} employees={employees} noNotesBecause={noNotesBecause} onChoose={onChoose}
+    clientCopy={forClient && <ClientComparison firmId={firmId} comparison={comparison} {...forClient} />} onAddNote={async (note) => {
   return <QuoteComparison comparison={query.data} noNotesBecause={noNotesBecause} onChoose={onChoose}
     clientCopy={forClient && <><ClientComparison firmId={firmId} comparison={query.data} {...forClient} /><ShareWithClient firmId={firmId} opportunityId={opportunityId} columns={query.data.columns} /></>} onAddNote={async (note) => {
     await addComparisonNote(firmId, opportunityId, note);

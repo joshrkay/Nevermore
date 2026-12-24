@@ -1,7 +1,7 @@
 import type { QuoteArea } from "@/data/lines";
 import { QUOTE_TIER_WORDS, type QuoteTier } from "@/data/quoteRequests";
 import { dollars, rateDollars } from "@/lib/annualTotal";
-import type { ComparedQuote } from "@/lib/quoteComparisonApi";
+import type { ComparedQuote, ComparisonColumn } from "@/lib/quoteComparisonApi";
 
 // What a quote says about each cost area, in the words both the comparison on screen and the client's PDF of it use, so the two never read differently.
 
@@ -22,3 +22,7 @@ export function areaWords(quote: ComparedQuote | null, area: QuoteArea): string 
     case "minimum_premium": return quote.minimumPremium == null ? null : dollars(quote.minimumPremium);
   }
 }
+
+/** What tells one column from another: its quote request, or for a quote the broker already had, which has none, its own id (ADR 0037). */
+export type ColumnKey = number | string;
+export const columnKey = (c: ComparisonColumn): ColumnKey => c.quoteRequestId ?? `brought-${c.broughtId}`;

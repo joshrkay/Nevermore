@@ -72,6 +72,18 @@ describe("what the client's copy holds", () => {
     expect(await text()).toContain("Draft wording, not yet reviewed by counsel");
   });
 
+  // Catches: a note about the whole comparison headed with the name of a quote that has no quote request.
+  it("takes a quote the broker already had, and leaves a note about the whole comparison without a PEO's name", async () => {
+    const brought = { quoteRequestId: null, broughtId: 7, peoName: "Dogwood PEO", status: "quoted", quote: quote() };
+    const columns = [...comparison().columns, brought];
+    const names = async (notes: ComparisonNote[]) => (await text({ chosen: ["brought-7"], comparison: comparison({ columns, notes }) })).split("Dogwood PEO").length;
+    const t = await text({ chosen: ["brought-7"], comparison: comparison({ columns, notes: [note({ body: "Call us with questions" })] }) });
+    expect(t).toContain("Dogwood PEO");
+    expect(t).toContain("Call us with questions");
+    expect(t).not.toContain("Alder PEO");
+    expect(await names([note({ body: "Call us with questions" })])).toBe(await names([]));
+  });
+
   it("refuses to make one with no quote in it", () => {
     expect(() => make({ chosen: [3] })).toThrow("Choose at least one quote.");
   });

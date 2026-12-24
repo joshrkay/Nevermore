@@ -14,8 +14,8 @@ const inputClass = "w-full bg-muted border border-border rounded-md px-3 py-2 te
  * The form that records what a PEO or a carrier quoted (CRM-Q3.3, screen 12). Nothing is saved until the agent saves. It asks for what a quote of the
  * opportunity's line holds and nothing else (ADR 0029, QUOTE_LINE_AREAS): the database refuses a quote that holds another line's areas.
  */
-export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sources, carriedOver = false, conflicts = [], notRead = [], initialMailFile, onRecorded, onCancel }: {
-  request: QuoteRequestRow;
+export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sources, carriedOver = false, conflicts = [], notRead = [], initialMailFile, onSave, onRecorded, onCancel }: {
+  request: Pick<QuoteRequestRow, "id" | "peo_name">;
   /** What the opportunity is a search for: a PEO search unless said. */
   line?: QuoteLine;
   /** The stored, scanned files on this quote request's own emails: the quote's document can be one without uploading it again (D-730). */
@@ -32,6 +32,8 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
   notRead?: readonly QuoteFileOutcome[];
   /** The file from the emails to name as the quote's document, chosen at the start: the first file a reading read. */
   initialMailFile?: number;
+  /** Where the quote goes when it is not a quote request's: a quote the broker already had (ADR 0037). Its document isn't kept, so none is asked for. */
+  onSave?: (offer: QuoteOffer) => Promise<unknown>;
   onRecorded: () => void;
   onCancel: () => void;
 }) {
@@ -91,7 +93,7 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
     setSaving(true);
     failure.clear();
     try {
-      const recorded = await recordQuote(request.id, {
+      const offer: QuoteOffer = {
         kind,
         receivedOn: receivedOn || null,
         expiresOn: expiresOn || null,
@@ -106,7 +108,8 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
         ...(holds("annual_premium") || holds("experience_mod") || holds("minimum_premium")
           ? { annualPremium: holds("annual_premium") ? figure(premium) : null, experienceMod: holds("experience_mod") ? figure(experienceMod) : null, minimumPremium: holds("minimum_premium") ? figure(minimum) : null }
           : {}),
-      });
+      };
+      const recorded = onSave ? await onSave(offer) : await recordQuote(request.id, offer);
       toast.success(`Recorded ${request.peo_name}'s quote.`);
       // The quote exists now, so its document can be named (D-738): the form saves first and uploads with the new quote's id.
       if (mailFile !== "") {
@@ -152,7 +155,7 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
           <ul className="list-disc pl-4 text-xs">{notRead.map((f) => <li key={f.attachmentId}>{notReadWords(f)}</li>)}</ul>
         </section>
       )}
-      {carriedOver && <p className="text-xs text-muted-foreground">These are the current quote's figures. Change what {request.peo_name} revised. The dates are left blank, because a revised quote has its own.</p>}
+      {carriedOver && !onSave && <p className="text-xs text-muted-foreground">These are the current quote's figures. Change what {request.peo_name} revised. The dates are left blank, because a revised quote has its own.</p>}
       <label htmlFor={`${id}-kind`} className="block text-xs text-muted-foreground">Estimate or firm offer</label>
       <select id={`${id}-kind`} value={kind} onChange={(e) => setKind(e.target.value as QuoteKind | "")} aria-describedby={kindMark.describedBy} className={inputClass}>
         <option value="">Choose one</option>
@@ -229,8 +232,8 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
           </select>
         </>
       )}
-      <label htmlFor={`${id}-document`} className="block text-xs text-muted-foreground">Quote document</label>
-      <input id={`${id}-document`} ref={upload} type="file" onChange={(e) => { const picked = e.target.files?.[0] ?? null; setFile(picked); if (picked) setMailFile(""); }} className="block text-sm" />
+      {!onSave && <label htmlFor={`${id}-document`} className="block text-xs text-muted-foreground">Quote document</label>}
+      {!onSave && <input id={`${id}-document`} ref={upload} type="file" onChange={(e) => { const picked = e.target.files?.[0] ?? null; setFile(picked); if (picked) setMailFile(""); }} className="block text-sm" />}
       {blankLine && <p role="alert" className="text-xs text-destructive">{blankLine}</p>}
       <SaveFailed message={failure.message} className="text-xs" />
       {offlineSave.reason}
