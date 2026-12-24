@@ -550,8 +550,31 @@ BEGIN
   PERFORM pg_temp.as_owner();
   PERFORM pg_temp.is((SELECT count(*) FROM public.outbox_events WHERE kind = 'client_quotes_ready' AND payload ->> 'expires_on' = (current_date + 3)::text), 1::bigint, 'one warning before the first quote expires');
   PERFORM pg_temp.is((SELECT bool_and(payload ->> 'recipient_email' = 'p_reyes@example.test' AND payload::text NOT LIKE '%TriNet%') FROM public.outbox_events WHERE kind = 'client_quotes_ready'), true, 'to the employer, naming no PEO');
-  PERFORM pg_temp.sent('reyes', 'Rippling');
-  PERFORM pg_temp.is(pg_temp.emails('client_packet_sent'), 1::bigint, 'the packet''s first send since the switch');
+END $$;
+
+-- Catches: the employer told their packet went when the send's link or the mailbox failed, told again for each PEO, or never told of a send recorded by hand.
+DO $$
+DECLARE c record; ripp bigint; tri bigint := (SELECT max(id) FROM public.quote_request_messages WHERE quote_request_id = pg_temp.qr('TriNet') AND direction = 'sent');
+BEGIN
+  ripp := (pg_temp.sent('reyes', 'Rippling') ->> 'message_id')::bigint;
+  PERFORM pg_temp.is(pg_temp.emails('client_packet_sent'), 0::bigint, 'nothing while the message waits');
+  PERFORM pg_temp.as_service();
+  FOR c IN SELECT * FROM public.claim_peo_mail(50, 5) LOOP
+    IF (c.message ->> 'id')::bigint = ripp THEN PERFORM public.fail_peo_mail(c.event_id, c.attempt, 'refused', 'No such address', NULL); END IF;
+  END LOOP;
+  PERFORM pg_temp.as_owner();
+  PERFORM pg_temp.is((SELECT status FROM public.quote_request_messages WHERE id = ripp), 'failed', 'the mailbox refused it');
+  PERFORM pg_temp.is(pg_temp.emails('client_packet_sent'), 0::bigint, 'nor when it failed');
+  PERFORM pg_temp.as_service();
+  FOR c IN SELECT e.id, e.attempts, (e.payload ->> 'message_id')::bigint AS message_id FROM public.outbox_events e WHERE e.kind = 'peo_message' AND e.status = 'claimed' LOOP
+    PERFORM pg_temp.is(public.complete_peo_mail(c.id, c.attempts, 'gmail-' || c.message_id), true, 'sent');
+  END LOOP;
+  PERFORM pg_temp.as_owner();
+  PERFORM pg_temp.is((SELECT status FROM public.quote_request_messages WHERE id = tri), 'sent', 'the others went');
+  PERFORM pg_temp.is(pg_temp.emails('client_packet_sent'), 1::bigint, 'told once, when the first one had gone');
+  DELETE FROM public.outbox_events WHERE kind = 'client_packet_sent';
+  PERFORM pg_temp.is(pg_temp.tries('acme_agent', 'acme-brokers', format('SELECT public.advisor_record_quote_send(%L, %L)', pg_temp.id('reyes'), 'Rippling')), 'ok', 'sent by hand instead');
+  PERFORM pg_temp.is(pg_temp.emails('client_packet_sent'), 1::bigint, 'and the employer is told of that');
 END $$;
 
 -- ---------- 7. Withdrawing a PEO, stopping, winning, ending the firm's access ----------

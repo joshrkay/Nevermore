@@ -2058,7 +2058,7 @@ joshrkay/Nevermore#85 and N-3.3 to N-3.5 of `docs/QUOTING_PLATFORM_STORIES.md`. 
 | D-2625 | **The employer can say which quote they want** (N-3.4 replaces the issue's "no in-app choose button"). It is not the win: the submission is marked as needing the advisor, who confirms it and marks it won. It can be taken back, and each change is appended with the words shown |
 | D-2626 | **Those words are also the yes N-3.5 asks for**: the advisor may send that PEO the final packet and documents. The send itself is the one the PEO's thread already has |
 | D-2627 | **A share is seen only while the intake is with the firm that shared it**, and never holds a PEO the employer has since withdrawn |
-| D-2628 | **Two emails, to the employer alone**: the packet first went to a PEO, and quotes are shared (once a day at most) or the first shared quote expires within five days. No price and no PEO's name |
+| D-2628 | **Two emails, to the employer alone**: the packet first went to a PEO (once the message has gone, or the broker records a send by hand), and quotes are shared (once a day at most) or the first shared quote expires within five days. No price and no PEO's name |
 | D-2629 | **Closing a firm** deletes what it shared; what the employer chose stays with their intake |
 
 ## The PEO portal

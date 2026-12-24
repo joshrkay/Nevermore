@@ -315,7 +315,7 @@ REVOKE ALL ON FUNCTION public.choose_quote(uuid, bigint, text, text) FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.choose_quote(uuid, bigint, text, text) TO authenticated;
 
 -- ---------- 8. Two emails to the employer's own address ----------
--- `client_packet_sent` once, when the packet first goes to a PEO; `client_quotes_ready` when the broker shares (once a day at most) and when a shared quote is about to
+-- `client_packet_sent` once, when the packet has first gone to a PEO; `client_quotes_ready` when the broker shares (once a day at most) and when a shared quote is about to
 -- expire with nothing chosen. Neither carries a price, a PEO's answer or an answer of the intake: they lead back to it.
 CREATE OR REPLACE FUNCTION public.outbox_kind_reaches_prospect(p_kind text)
 RETURNS boolean
@@ -366,6 +366,8 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.queue_client_quote_email(text, uuid, text, date) FROM PUBLIC, anon, authenticated, service_role;
 
+-- When a message carrying the packet's link has gone, never when it is written: a send whose link can't be made, or that the mailbox refuses, leaves its quote request
+-- behind with nothing sent. The first packet only: an update, or another PEO's, is not news.
 CREATE FUNCTION public.queue_client_packet_sent()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -373,13 +375,76 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  PERFORM public.queue_client_quote_email('client_packet_sent', NEW.session_id, NEW.session_id::text, NULL);
+  IF NOT EXISTS (SELECT 1 FROM public.quote_request_messages m
+                 WHERE m.session_id = NEW.session_id AND m.id <> NEW.id AND m.status = 'sent' AND m.bundle_link_id IS NOT NULL) THEN
+    PERFORM public.queue_client_quote_email('client_packet_sent', NEW.session_id, NEW.session_id::text, NULL);
+  END IF;
   RETURN NULL;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.queue_client_packet_sent() FROM PUBLIC, anon, authenticated;
-CREATE TRIGGER quote_requests_tell_client AFTER INSERT ON public.quote_requests
-  FOR EACH ROW WHEN (NEW.sent_on IS NOT NULL) EXECUTE FUNCTION public.queue_client_packet_sent();
+CREATE TRIGGER quote_request_messages_tell_client AFTER UPDATE OF status ON public.quote_request_messages
+  FOR EACH ROW WHEN (NEW.status = 'sent' AND OLD.status IS DISTINCT FROM 'sent' AND NEW.bundle_link_id IS NOT NULL) EXECUTE FUNCTION public.queue_client_packet_sent();
+
+-- A send recorded by hand has no message to wait for. advisor_record_quote_send restated from its newest definition (20261123100000_quote_statuses.sql) with every line kept
+-- and that one call added.
+CREATE OR REPLACE FUNCTION public.advisor_record_quote_send(p_session_id uuid, p_peo text, p_sent_on date DEFAULT NULL::date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  req public.quote_requests;
+  stage text;
+  peo text := btrim(COALESCE(p_peo, ''));
+BEGIN
+  -- Closing firms are read-only (CRM-P1.7): the one check, before anything is read or changed.
+  PERFORM public.assert_firm_writable((SELECT zs.firm_id FROM public.chamber_sessions zs WHERE zs.id = p_session_id));
+  PERFORM public.require_advisor();
+  PERFORM public.require_intake_in_my_firm(p_session_id, 'PT404');
+  IF peo = '' THEN
+    RAISE EXCEPTION 'Name the PEO the packet went to' USING ERRCODE = '22023';
+  END IF;
+  -- sync:begin quote_peo_length
+  IF char_length(peo) > 80 THEN
+  -- sync:end quote_peo_length
+    RAISE EXCEPTION 'A PEO name is limited to 80 characters' USING ERRCODE = '22023';
+  END IF;
+  -- M-1.1: no send to a PEO without the employer's live authorization; the database refuses it, not only the screen.
+  PERFORM public.assert_peo_authorized(p_session_id, peo);
+  SELECT w.status INTO stage FROM public.submission_workflow w WHERE w.session_id = p_session_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Submission not found' USING ERRCODE = 'PT404';
+  END IF;
+  IF stage NOT IN (
+    -- sync:begin quote_sendable_stages
+    'ready_for_market', 'sent_to_carrier', 'quoted'
+    -- sync:end quote_sendable_stages
+  ) THEN
+    RAISE EXCEPTION 'Move this submission to Ready for market first. It is %', replace(stage, '_', ' ') USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.quote_requests (session_id, peo_name, status, sent_version, sent_on)
+  VALUES (
+    p_session_id, peo, 'sent',
+    (SELECT max(c.version) FROM public.chamber_certifications c WHERE c.session_id = p_session_id),
+    COALESCE(p_sent_on, current_date)
+  )
+  ON CONFLICT (session_id, lower(peo_name)) DO UPDATE
+    SET sent_version = EXCLUDED.sent_version, sent_on = EXCLUDED.sent_on,
+        status = CASE WHEN quote_requests.status IN ('closed', 'question_open') THEN 'sent' ELSE quote_requests.status END
+  RETURNING * INTO req;
+  -- The address replies about this quote request are sent to; kept if it already has one.
+  PERFORM public.issue_quote_request_address(req.id);
+  -- ADR 0026: a send recorded while the submission is Ready for market moves it to Sent to PEOs, in this transaction, and at no other stage.
+  IF stage = 'ready_for_market' THEN
+    PERFORM public.submission_move_for_cause(p_session_id, 'ready_for_market', 'sent_to_carrier', 'quote_send', req.id);
+  END IF;
+  -- The packet already went: the employer is told, once for the intake.
+  PERFORM public.queue_client_quote_email('client_packet_sent', p_session_id, p_session_id::text, NULL);
+  RETURN to_jsonb(req);
+END;
+$function$;
 
 -- A shared quote within five days of its last day, while nothing is chosen and the search is open. Once for each day of expiry.
 CREATE FUNCTION public.queue_client_quote_expiries()
