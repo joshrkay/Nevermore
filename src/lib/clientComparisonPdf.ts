@@ -8,7 +8,7 @@ import { areaWords, columnKey, type ColumnKey } from "@/lib/comparisonWords";
 import { PACKET_STYLE, pdfSafe } from "@/lib/manuscriptPdf";
 import type { ComparedQuote, ComparisonColumn, ComparisonNote, QuoteComparison } from "@/lib/quoteComparisonApi";
 
-// The client's copy of a comparison (BR-4.2, D-2530 on): the quotes the broker chose, on the same lines as the screen, with the firm's name and logo. It never holds an
+// The client's copy of a comparison (BR-4.2, D-2542 on): the quotes the broker chose, on the same lines as the screen, with the firm's name and logo. It never holds an
 // internal note, who wrote a note, the note kept on a quote itself, or a word about a PEO the broker left out.
 
 export interface ClientComparisonInput {

@@ -295,6 +295,7 @@
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
 \i supabase/migrations/20261224090000_client_comparison.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
+\i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
 \i supabase/migrations/20261224120000_brought_quotes.sql
 SET client_min_messages = notice;
 
@@ -1121,12 +1122,12 @@ INSERT INTO matrix VALUES
 -- Templates (BR-3.5, 20261203090000): closed to the API; read through firm_message_templates, written by an owner through set_firm_message_template.
 INSERT INTO matrix VALUES
   ('public.firm_message_templates',                     '{}', NULL);
--- The client's comparison (BR-4.3, 20261224090000): closed to the API; read through firm_client_comparison, written by an owner through set_firm_logo.
-INSERT INTO matrix VALUES
-  ('public.firm_logos',                                 '{}', NULL);
 -- Contracts (Q-1.3, 20261224100000): closed to the API; read through firm_market_contracts_list, written by an owner through set_firm_market_contract.
 INSERT INTO matrix VALUES
   ('public.firm_market_contracts',                      '{}', NULL);
+-- The client's comparison (BR-4.3, 20261224090000): closed to the API; read through firm_client_comparison, written by an owner through set_firm_logo.
+INSERT INTO matrix VALUES
+  ('public.firm_logos',                                 '{}', NULL);
 -- A person's own settings for the daily summary (BR-3.3, 20261129090000): closed to the API, read and changed through functions about the caller only
 -- (supabase/tests/daily_summary.sql). The first firm's advisor has a row.
 INSERT INTO public.member_settings (user_id, time_zone) VALUES (pg_temp.id('advisor'), 'America/Chicago');

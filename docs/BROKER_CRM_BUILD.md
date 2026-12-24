@@ -1991,21 +1991,6 @@ Issues #242 (its last part) and #88 (parts 1 and 5). Migrations `20261223090000_
 | D-2526 | **An underwriter's question can name the answers it is about** (optional, the picker Ask the prospect uses), and Ask the prospect starts with them. Correcting the note to another kind clears them; every change is logged |
 | D-2527 | **What underwriters ask about** is on the funnel page: questions noted in the period, the share tagged, and the answers named. The decline and lost reasons and the per-PEO numbers #88 also asked for are in Reports (D-2405, D-2406) and are not repeated. Reordering Lenore's questions stays a change made by hand |
 
-## The client's comparison
-
-BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 0035. Migration `20261224090000_client_comparison.sql`; test `supabase/tests/client_comparison.sql`.
-
-| Decision | What was decided |
-| --- | --- |
-| D-2530 | **"Make the client's copy"** under the comparison opens a choice of quotes and downloads a PDF. It amends D-2473, which held the PDF for counsel: the broker hands it over, the product shows the employer nothing |
-| D-2531 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section. A support session gets neither |
-| D-2532 | **Quotes that still stand start ticked**: quoted and not expired. Any other PEO with a quote can be ticked; an expired one says Expired in the PDF, and one whose PEO has since declined or been closed says so. PEOs stay in alphabetical order, unranked |
-| D-2533 | **"The total leaves out"** names every cost area not in a total, those not quoted among them, so a quote that says little does not read as the cheapest |
-| D-2534 | **The words under the figures** are `CLIENT_COMPARISON_NOTICE`, a draft, and the PDF says so |
-| D-2535 | **The logo** is one PNG for a firm (`firm_logos`, up to 720 by 240 pixels), an owner's to set in Settings. With none, the firm's name stands alone |
-| D-2536 | **A download is recorded** as a document downloaded from the submission, with no word on which quotes it held |
-| D-2537 | **Not built:** an expiring link, emailing it, the employer's own view (N-3.3), choosing in the product (N-3.4), the logo on the intake and invitations, editing or deleting a comparison note |
-
 ## For brokers with their own PEO contracts
 
 Q-1.3 and L-2.4 of `docs/QUOTING_PLATFORM_STORIES.md`; `docs/adr/0035`. Migration `20261224100000_firm_market_contracts.sql`; tests `supabase/tests/firm_market_contracts.sql` and `e2e/pre-check.spec.ts`.
@@ -2024,6 +2009,21 @@ Q-1.3 and L-2.4 of `docs/QUOTING_PLATFORM_STORIES.md`; `docs/adr/0035`. Migratio
 | D-2539 | **It says it is a check against published rules, and that only the PEO decides**. No price or cost is shown (QP-D12 is open) |
 | D-2540 | **Nothing typed is stored** until Start a quote. A support session can check, but reads no contracts and is offered no quote |
 | D-2541 | **Start a quote carries employees, states and the industry with its NAICS code** onto a new account, and so into its intake as broker entries. One state is also offered as the account's own, to change. An account the firm already has keeps its own. Class codes live on the census and the mod has no place on an account, so the intake asks for both; the page says so |
+
+## The client's comparison
+
+BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 0036. Migrations `20261224090000_client_comparison.sql` and `20261224110000_closing_plan_logos_and_contracts.sql` (closing a firm deletes its logo and its contracts: the two migrations of that day each restated the plan without the other's table); test `supabase/tests/client_comparison.sql`.
+
+| Decision | What was decided |
+| --- | --- |
+| D-2542 | **"Make the client's copy"** under the comparison opens a choice of quotes and downloads a PDF. It amends D-2473, which held the PDF for counsel: the broker hands it over, the product shows the employer nothing |
+| D-2543 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section. A support session gets neither |
+| D-2544 | **Quotes that still stand start ticked**: quoted and not expired. Any other PEO with a quote can be ticked; an expired one says Expired in the PDF, and one whose PEO has since declined or been closed says so. PEOs stay in alphabetical order, unranked |
+| D-2545 | **"The total leaves out"** names every cost area not in a total, those not quoted among them, so a quote that says little does not read as the cheapest |
+| D-2546 | **The words under the figures** are `CLIENT_COMPARISON_NOTICE`, a draft, and the PDF says so |
+| D-2547 | **The logo** is one PNG for a firm (`firm_logos`, up to 720 by 240 pixels), an owner's to set in Settings. With none, the firm's name stands alone |
+| D-2548 | **A download is recorded** as a document downloaded from the submission, with no word on which quotes it held |
+| D-2549 | **Not built:** an expiring link, emailing it, the employer's own view (N-3.3), choosing in the product (N-3.4), the logo on the intake and invitations, editing or deleting a comparison note |
 
 ## Quotes a broker already has
 

@@ -244,6 +244,7 @@
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
 \i supabase/migrations/20261224090000_client_comparison.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
+\i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
 \i supabase/migrations/20261224120000_brought_quotes.sql
 SET client_min_messages = notice;
 

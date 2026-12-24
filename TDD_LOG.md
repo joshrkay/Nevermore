@@ -1300,12 +1300,6 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 4. The unit run found an intermittent failure already on main: `read-quote-document`'s tests answered by the order the model was asked in, and files are read three at a time (D-2510). The stand-in now answers by file; 12 runs in a row green. The function itself was right.
 5. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (403 files, 7,940 tests), `npm run build`, `supabase/tests/run.sh` (all 155 files), `npx playwright test` (40 passed), and the notification pipeline driven with every migration loaded.
 
-## The client's copy of a comparison (BR-4.2, BR-4.3): client_comparison.sql, 20261224090000_client_comparison.sql
-
-1. `supabase/tests/client_comparison.sql`: who may make one, an owner's logo set, replaced and removed, an agent and another firm refused, and only a small PNG kept. `data_isolation.sql` and `close_a_firm.sql` name the new table and functions.
-2. `clientComparisonPdf.test.ts`: what it holds and never holds, what a total leaves out, an expired quote, and long and many quotes over pages. `ClientComparison.test.tsx`, `FirmLogo.test.tsx`.
-3. `e2e/peo-quote-comparison.spec.ts`: an outside firm is offered nothing; with the switch on, an owner sets a logo and downloads the PDF of the quote picked.
-
 ## For contracted brokers (Q-1.3, L-2.4): firm_market_contracts.sql, 20261224100000_firm_market_contracts.sql, preCheck.ts
 
 1. `supabase/tests/firm_market_contracts.sql`, 2 groups: an owner says it, every member reads it and nobody else does; said again, taken back, and refused in words. `close_a_firm.sql` and `data_isolation.sql` place the new table and probe both functions with two firms.
@@ -1313,9 +1307,15 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 3. `e2e/pre-check.spec.ts`: a contract marked, a business checked, and the answers read back from the account and the intake Start a quote made.
 4. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (406 files, 7,983 tests), `supabase/tests/run.sh` (all 156 files), `npx playwright test` (41 passed, which builds the app), and the notification pipeline driven with every migration loaded.
 
+## The client's copy of a comparison (BR-4.2, BR-4.3): client_comparison.sql, 20261224090000_client_comparison.sql
+
+1. `supabase/tests/client_comparison.sql`: who may make one, an owner's logo set, replaced and removed, an agent and another firm refused, and only a small PNG kept. `data_isolation.sql` and `close_a_firm.sql` name the new table and functions.
+2. `clientComparisonPdf.test.ts`: what it holds and never holds, what a total leaves out, an expired quote, and long and many quotes over pages. `ClientComparison.test.tsx`, `FirmLogo.test.tsx`.
+3. `e2e/peo-quote-comparison.spec.ts`: an outside firm is offered nothing; with the switch on, an owner sets a logo and downloads the PDF of the quote picked.
+
 ## Quotes a broker already has (ADR 0037): brought_quotes.sql, 20261224120000_brought_quotes.sql, BroughtQuotes.tsx
 
 1. `supabase/tests/brought_quotes.sql`, 4 groups: kept with no intake and read back as given; who may; what a quote of each line holds, refused in words; closed to changes. `close_a_firm.sql` and `data_isolation.sql` place the table and probe the three functions with two firms.
 2. `handler.test.ts` (a file sent with the request), `broughtQuotes.test.ts`, `typedBasis.test.ts`, `broughtQuotesApi.test.ts`, `BroughtQuotes.test.tsx`, `QuoteComparison.test.tsx`, `OpportunityPage.test.tsx`. Written after the code, not before.
 3. `e2e/brought-quotes.spec.ts`: files of two PEOs sorted, saved and compared with a third typed in, one removed, and another firm refused. The reader's answers are stood in for: the stack has no model.
-4. Found while bringing in the client's copy: `20261224100000` restates `firm_closing_plan` without `firm_logos`, so a closed firm kept its logo. `close_a_firm.sql` failed on main for it; `20261224120000` holds both lines. `clientComparisonPdf.test.ts`: a quote the broker already had goes in the client's copy.
+4. `clientComparisonPdf.test.ts`: a quote the broker already had goes in the client's copy, and a note about the whole comparison carries no PEO's name.

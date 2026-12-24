@@ -205,8 +205,7 @@ REVOKE ALL ON FUNCTION public.remove_brought_quote(uuid, uuid, bigint) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.remove_brought_quote(uuid, uuid, bigint) TO authenticated;
 
 -- ---------- 4. Closing a firm deletes them ----------
--- firm_closing_plan restated from its newest definition (20261224100000_firm_market_contracts.sql) with every line kept, one line for the new table, and
--- the firm_logos line of 20261224090000_client_comparison.sql, which that definition replaced without it.
+-- firm_closing_plan restated from its newest definition (20261224110000_closing_plan_logos_and_contracts.sql) with every line kept, and one line for the new table.
 CREATE OR REPLACE FUNCTION public.firm_closing_plan()
 RETURNS TABLE (ord integer, src text, action text, firm_column text, why text)
 LANGUAGE sql
