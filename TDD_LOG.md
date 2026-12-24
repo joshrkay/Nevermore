@@ -1300,6 +1300,13 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 4. The unit run found an intermittent failure already on main: `read-quote-document`'s tests answered by the order the model was asked in, and files are read three at a time (D-2510). The stand-in now answers by file; 12 runs in a row green. The function itself was right.
 5. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (403 files, 7,940 tests), `npm run build`, `supabase/tests/run.sh` (all 155 files), `npx playwright test` (40 passed), and the notification pipeline driven with every migration loaded.
 
+## For contracted brokers (Q-1.3, L-2.4): firm_market_contracts.sql, 20261224100000_firm_market_contracts.sql, preCheck.ts
+
+1. `supabase/tests/firm_market_contracts.sql`, 2 groups: an owner says it, every member reads it and nobody else does; said again, taken back, and refused in words. `close_a_firm.sql` and `data_isolation.sql` place the new table and probe both functions with two firms.
+2. `firmContracts.test.ts`, `preCheck.test.ts`, `peoCatalog.test.ts` (typed class codes), `marketApi.test.ts`, `FirmMarkets.test.tsx`, `SendToSeveralPeos.test.tsx`, `SendToPeo.test.tsx`, `PreCheckPage.test.tsx`, `NewQuoteDialog.test.tsx`, `WorkspaceShell.test.tsx`. Written after the code, not before it.
+3. `e2e/pre-check.spec.ts`: a contract marked, a business checked, and the answers read back from the account and the intake Start a quote made.
+4. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (406 files, 7,983 tests), `supabase/tests/run.sh` (all 156 files), `npx playwright test` (41 passed, which builds the app), and the notification pipeline driven with every migration loaded.
+
 ## The client's copy of a comparison (BR-4.2, BR-4.3): client_comparison.sql, 20261224090000_client_comparison.sql
 
 1. `supabase/tests/client_comparison.sql`: who may make one, an owner's logo set, replaced and removed, an agent and another firm refused, and only a small PNG kept. `data_isolation.sql` and `close_a_firm.sql` name the new table and functions.
