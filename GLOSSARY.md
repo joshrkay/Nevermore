@@ -1021,8 +1021,16 @@ An intake a member of a firm starts on one of the firm's opportunities (New quot
 _Avoid_: draft intake, agent intake
 
 **Intake invitation**:
-The one-use link, at the firm's address and good for 14 days, that asks the client of a **Broker-started intake** to finish and certify it. It is emailed as "<Firm> via Nevermore" by Nevermore's own sender, kept only as a hash, and opening it (signed in with the address it was sent to) makes the intake the client's. **Remind** sends a fresh link and revokes the old; the first invitation's time and when the client last opened a link carry over, and show on the broker's step 3.
+The one-use link, at the firm's address and good for 14 days, that asks the client of a **Broker-started intake** to finish and certify it. It is emailed as "<Firm> via Nevermore" by Nevermore's own sender, or copied by the agent to send themselves (D-2670), kept only as a hash, and opening it (signed in with the address it was sent to) makes the intake the client's. **Remind** sends a fresh link and revokes the old; the first invitation's time and when the client last opened a link carry over, and show on the broker's step 3.
 _Avoid_: client link, share link
+
+**Send to client**:
+What an agent does on an opportunity, an account or a lead to give the client their intake: it starts a **Broker-started intake** if there is none and sends its **Intake invitation**, by email or as a link to share (D-2671).
+_Avoid_: share intake, invite
+
+**Client portal**:
+The employer's own page (`/client`): each of their intakes, who they are working on it with, what is next, and their packet and who may receive it (D-2673). It shows only the signed-in person's own.
+_Avoid_: client dashboard, employer console (a PEO's underwriter has the PEO portal, which is another thing)
 
 ### Advisors
 

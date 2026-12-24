@@ -15,9 +15,11 @@ const NEW = "new";
  * it goes straight there; with none, the New opportunity form comes first; with several, the agent picks one (the newest is chosen) or a new opportunity. Nothing is
  * drawn while the account's opportunities are read but a line saying so.
  */
-export function StartAQuoteDialog({ firmId, accountId, onOpportunity, onNew, onClose }: {
+export function StartAQuoteDialog({ firmId, accountId, toSend = false, onOpportunity, onNew, onClose }: {
   firmId: string;
   accountId: string;
+  /** Opened from "Send to client" (D-2671): the same choice, in its words. */
+  toSend?: boolean;
   /** Open New quote at this opportunity. */
   onOpportunity: (opportunityId: string) => void;
   /** Make a new opportunity first (the New opportunity form, whose save opens New quote). */
@@ -40,7 +42,7 @@ export function StartAQuoteDialog({ firmId, accountId, onOpportunity, onNew, onC
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle className="font-display text-xl font-bold">Start a quote</DialogTitle>
+          <DialogTitle className="font-display text-xl font-bold">{toSend ? "Send to client" : "Start a quote"}</DialogTitle>
           <DialogDescription>{open.length > 1 ? "This account has more than one open opportunity. Which is the quote for?" : "For this account's open opportunity."}</DialogDescription>
         </DialogHeader>
         {list.isError ? (

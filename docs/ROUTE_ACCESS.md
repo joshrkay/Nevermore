@@ -65,7 +65,7 @@ information is used, so the table describes it with the page.
 | Route | Who can open it | Guard | What else decides |
 |---|---|---|---|
 | `/` | Anyone. At a firm's address, a signed-in member is sent on to `/home`. | None | The landing page. At a firm's address, its quote link asks `firm_takes_intakes()`, and its contact form posts to the `contact-request` edge function, which checks Turnstile and then calls `request_contact()` as the service role. |
-| `/login` | Signed-out visitors, and guests making an account. A signed-in account is sent on to where it was going: `/home` for an advisor, otherwise `/start`. | None | Supabase Auth only. |
+| `/login` | Signed-out visitors, and guests making an account. A signed-in account is sent on to where it was going: `/home` for an advisor, otherwise `/client`, or `/start` for a new account. | None | Supabase Auth only. |
 | `/auth/callback` | Anyone opening an emailed confirmation link. `AuthRedirectGate` sends any email link's result here. | None | Supabase Auth (`verifyOtp`, `resend`). A link that carries session tokens is always refused. |
 | `/forgot-password` | Anyone who can't remember a password: an advisor or broker, or an employer, since both sign in with an email and a password at `/login`. | None | Supabase Auth (`resetPasswordForEmail`). It answers the same whether or not the address has an account. |
 | `/reset-password` | Anyone opening the link in a password-reset email. `AuthRedirectGate` brings such a link here when it lands elsewhere. At a firm's address it always renders, like the callback pages. | None | Supabase Auth: `verifyOtp` (type `recovery`, on a click), then `updateUser` for the password, which Supabase refuses to an account with an authenticator app until the session has entered its code, then a sign-out of every session. |
@@ -92,6 +92,7 @@ information is used, so the table describes it with the page.
 | Route | Who can open it | Guard | What else decides |
 |---|---|---|---|
 | `/start` | An employer or prospect: any session, a guest included (`RequireAuth` makes one). | `RequireAuth` | `IntakeConsentGate` first: consent is recorded by `record_intake_consent()`, and a trigger refuses an intake without it. At a firm's address, it also asks `firm_takes_intakes()`. Then `chamber_sessions` under owner row security (`auth.uid() = user_id`). The page also checks that the row is the caller's own, since firm members can read it too. |
+| `/client` | An employer or prospect: any session, a guest included. A signed-out visitor is sent to `/login` and back; no guest session is made. | The page's own sign-in | `chamber_sessions`, the caller's own rows only (`user_id`). Also `my_intake_firms()`, `prospect_information_request()`, `prospect_submission_status()`, `peo_authorization_states()` and `my_quotes()`, each of which answers for the caller's own intake alone. Quotes show nothing while `client_quotes_on()` says no. |
 | `/profile` | The person signed in, a guest included. | `RequireAuth` | `profiles`, the caller's own row only. Also `my_intake_firms()`, `employer_end_firm_access()`, and the PEO authorisations of the caller's own intakes. |
 | `/intake-invite` | An employer a broker firm invited, at the firm's address. The preview needs no sign-in; opening the intake needs a signed-in account. | None | The token after `#`. `peek_intake_invite()`, open to anyone, names the firm and who invited them. `accept_intake_invite()` checks a confirmed email, the address and the expiry. It also checks that the invited email is the caller's and that they aren't a member of the firm. It then hands the intake to them and opens `/start`. |
 | `/manuscript` | Anyone. Without `?session=`, it says the packet opens from the Certify & sign tab. | None | With `?session=<intake id>`, it works as `/manuscript/:reference` does. |
@@ -164,7 +165,7 @@ information is used, so the table describes it with the page.
   - **A signed-in person who has asked to join** (signed in from an organisation the firm lists): every route says an owner
     must approve them first.
   - **Any other signed-in person**, such as an employer, who is never a member of the firm whose address they use (D-1907):
-    only the employer pages open. Those are `/start`, `/profile`, `/intake-invite`, `/login`, `/privacy`, `/terms` and `/f`,
+    only the employer pages open. Those are `/start`, `/client`, `/profile`, `/intake-invite`, `/login`, `/privacy`, `/terms` and `/f`,
     plus every route under `/manuscript` and `/b/`. Every other route says "You aren't a member of this firm". The database,
     not this list, decides whose intake and packet they may read.
 

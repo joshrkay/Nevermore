@@ -22,6 +22,9 @@ const opportunities = { createOpportunity: vi.fn(), getNewOpportunityContext: vi
 vi.mock("@/lib/opportunityCreateApi", async () => ({ ...(await vi.importActual<object>("@/lib/opportunityCreateApi")), ...opportunities }));
 vi.mock("@/lib/advisorApi", () => ({ documentUrl: vi.fn(), recordActivity: vi.fn() }));
 
+// The dialog has its own tests; here it says only what it was opened for.
+vi.mock("@/components/newquote/SendToClientDialog", () => ({ SendToClientDialog: ({ opportunityId }: { opportunityId: string }) => <p data-testid="sending">{opportunityId}</p> }));
+
 const { default: AccountPage } = await import("./AccountPage");
 
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({
@@ -196,5 +199,35 @@ describe("Ways into New quote from an account (CRM-Q2.1, D-441, #242)", () => {
     await user.click(within(chooser).getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("button", { name: "Save and start the quote" })).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Start a quote" })).toHaveTextContent("the opportunity first, then New quote opens at its intake");
+  });
+});
+
+describe("Send to client from an account (D-2671)", () => {
+  const rowOf = (id: string, name: string) => ({ id, name, stage: "qualifying", targetStart: null, submissionId: null });
+
+  // Catches: Send to client opening New quote instead of the send, or sending for another opportunity than the account's open one.
+  it("sends for the account's one open opportunity, and leaves the agent on the account", async () => {
+    const user = userEvent.setup();
+    client.listAccountTab.mockImplementation(async (_f: string, _a: string, tab: string) => (tab === "opportunities" ? tabOf([rowOf("o1", "2027 PEO search")]) : tabOf([])));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Send to client" }));
+    expect(await screen.findByTestId("sending")).toHaveTextContent("o1");
+    expect(screen.getByTestId("where")).toHaveTextContent("/accounts/a1");
+  });
+
+  it("makes the opportunity first when the account has none open", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Send to client" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(await within(dialog).findByRole("button", { name: "Save and send to client" }));
+    expect(await screen.findByTestId("sending")).toHaveTextContent("o9");
+    expect(screen.getByTestId("where")).toHaveTextContent("/accounts/a1");
+  });
+
+  it("isn't offered to Nevermore support", async () => {
+    renderPage("/accounts/a1", workspace({ isSupport: true }));
+    await screen.findByRole("heading", { level: 1, name: "Harborview Dental Group" });
+    expect(screen.queryByRole("button", { name: "Send to client" })).toBeNull();
   });
 });

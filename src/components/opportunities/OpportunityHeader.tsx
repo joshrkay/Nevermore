@@ -13,10 +13,12 @@ import type { OpportunityPage } from "@/lib/opportunityPageApi";
  * the stage bar and, under it, what would move it on (D-414), and Mark won or lost (CRM-O1.3b, D-431) for those who may. Email the contact and Send to a PEO are off
  * (D-402), so none is drawn: nothing here is a button that does nothing (D-24). The trail is drawn by the page.
  */
-export function OpportunityHeader({ page, email, onMarkWonOrLost }: {
+export function OpportunityHeader({ page, email, onSendToClient, onMarkWonOrLost }: {
   page: OpportunityPage;
   /** Email the contact, given to those who can act (D-1728). */
   email?: React.ReactNode;
+  /** Send the client their intake (D-2671), given only while there is an unsigned intake of the firm's, or none, to send. */
+  onSendToClient?: () => void;
   /** Given only to those who may close an open opportunity (D-431): whoever may change it, outside a support session. */
   onMarkWonOrLost?: () => void;
 }) {
@@ -33,6 +35,7 @@ export function OpportunityHeader({ page, email, onMarkWonOrLost }: {
         <Pill>{STAGE_LABELS[o.stage]}</Pill>
         <div className="ml-auto flex flex-wrap gap-2">
           {email}
+          {onSendToClient && <Button type="button" variant="outline" onClick={onSendToClient}>Send to client</Button>}
           {onMarkWonOrLost && o.stage !== "won" && o.stage !== "lost" && (
             <Button type="button" variant="outline" onClick={onMarkWonOrLost}>Mark won or lost</Button>
           )}

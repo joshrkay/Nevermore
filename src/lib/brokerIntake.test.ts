@@ -348,3 +348,30 @@ describe("the employer taking the intake", () => {
     await expect(api.acceptIntakeInvite("t", "acme-brokers")).rejects.toThrow("Couldn't open the invitation. Try again.");
   });
 });
+
+describe("a link the agent sends themselves (D-2670)", () => {
+  const made = { invitation_id: "v1", email: "lucia@harborview.example", contact_name: "Lucia Torres", firm_name: "Acme", firm_address: "acme", expires_at: "2027-01-07T10:00:00Z" };
+
+  // Break caught: the database is given the token itself, or the hash of another token than the one in the link, so the link never opens.
+  it("makes the invitation with the hash of the token in the link, and never gives the database the token", async () => {
+    rpc.mockResolvedValue({ data: [made], error: null });
+    const link = await api.makeClientLink({ intakeId: "i1", replace: false, email: "lucia@harborview.example", name: "Lucia Torres" });
+    const [before, token] = link.url.split("#token=");
+    expect(before).toMatch(/^https?:\/\/acme\.[^/]+\/intake-invite$/);
+    const { hashInvitationToken } = await import("../../supabase/functions/_shared/invitationToken.ts");
+    expect(rpc).toHaveBeenCalledWith("invite_intake_client", { p_intake_id: "i1", p_email: "lucia@harborview.example", p_contact_name: "Lucia Torres", p_token_hash: await hashInvitationToken(token) });
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain(token);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("replaces the waiting link when there is one", async () => {
+    rpc.mockResolvedValue({ data: [made], error: null });
+    await api.makeClientLink({ intakeId: "i1", replace: true, email: "" });
+    expect(rpc).toHaveBeenCalledWith("remind_intake_invite", { p_intake_id: "i1", p_token_hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  });
+
+  it("says a refusal in words", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "db words" } });
+    await expect(api.makeClientLink({ intakeId: "i1", replace: false, email: "x" })).rejects.toThrow("Check the email address.");
+  });
+});

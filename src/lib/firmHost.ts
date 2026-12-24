@@ -49,6 +49,9 @@ export function firmUrl(address: string, siteDomain: string = SITE_DOMAIN): stri
 /** The path that starts an intake: the Chamber, behind the intake agreement (src/App.tsx). */
 export const START_INTAKE_PATH = "/start";
 
+/** The client portal: an employer's own home, with their intakes, what is next and their quotes (D-2673). */
+export const CLIENT_HOME_PATH = "/client";
+
 /**
  * The address that starts an intake for a firm, "Get a quote" on its public page (P-2.1, D-1746): the intake's start at the firm's own address. The browser
  * names that address on every request, and the database files the intake in the firm that holds it (20261123110000_firm_link.sql).

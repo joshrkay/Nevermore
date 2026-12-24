@@ -118,11 +118,13 @@ const bannerLink = "text-primary underline underline-offset-2 hover:text-primary
  * The Converted banner (CRM-L2.1): what the lead became, each linked. Where the lead became an opportunity and the person can act, it also offers Start a quote,
  * which opens New quote at that opportunity (#242: a lead's own way into New quote). A one-click convert's toast offers the same, but a toast is gone in seconds.
  */
-export function ConvertedBanner({ on, made, onStartQuote }: {
+export function ConvertedBanner({ on, made, onStartQuote, onSendToClient }: {
   on: string | null;
   made: NonNullable<LeadPage["converted"]>;
   /** Opens New quote at the opportunity the lead became; left out where the person can't act (a support session). */
   onStartQuote?: (opportunityId: string) => void;
+  /** Opens the send of the client's intake for that opportunity (D-2671); left out with `onStartQuote`. */
+  onSendToClient?: (opportunityId: string) => void;
 }) {
   const parts = [
     made.account && <Link key="a" to={`/accounts/${made.account.id}`} className={bannerLink}>{made.account.name}</Link>,
@@ -138,7 +140,10 @@ export function ConvertedBanner({ on, made, onStartQuote }: {
         {" "}This lead can be read, not changed.
       </p>
       {made.opportunity && onStartQuote && (
-        <Button type="button" size="sm" className="mt-3" onClick={() => onStartQuote(made.opportunity!.id)}>Start a quote</Button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button type="button" size="sm" onClick={() => onStartQuote(made.opportunity!.id)}>Start a quote</Button>
+          {onSendToClient && <Button type="button" size="sm" variant="outline" onClick={() => onSendToClient(made.opportunity!.id)}>Send to client</Button>}
+        </div>
       )}
     </div>
   );

@@ -33,6 +33,8 @@ export function LeadActionsProvider({ firmId, leadId, leadName, userId, canAdd, 
     // A lead has no opportunities or renewals to start (CRM-A2.3 and CRM-A2.4b are an account's): never offered.
     newOpportunity: () => undefined,
     startQuote: () => undefined,
+    // Its page offers "Send to client and convert" instead (D-2671).
+    sendToClient: () => undefined,
     startRenewal: () => undefined,
     canMove: false,
     move: () => undefined,

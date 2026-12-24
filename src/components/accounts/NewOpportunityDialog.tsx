@@ -37,11 +37,13 @@ export interface StartingRenewal {
  * The form in a dialog over an account. `onCreated` runs once the opportunity is made (the page opens it, or New quote at it when `startQuote`); `onClose` closes
  * the form. `renewal` opens it as Start the renewal; `startQuote` as an account's Start a quote, whose one save is "Save and start the quote".
  */
-export function NewOpportunityDialog({ firmId, accountId, person = "You", renewal, startQuote = false, onClose, onCreated, onRenewalTaken }: {
+export function NewOpportunityDialog({ firmId, accountId, person = "You", renewal, startQuote = false, toSend = false, onClose, onCreated, onRenewalTaken }: {
   firmId: string;
   accountId: string;
   renewal?: StartingRenewal;
   startQuote?: boolean;
+  /** Opened from Send to client (D-2671): its one save is "Save and send to client". */
+  toSend?: boolean;
   /** The person's own name, for the owner choice if the firm's people are not in the answer. */
   person?: string;
   onClose: () => void;
@@ -58,9 +60,9 @@ export function NewOpportunityDialog({ firmId, accountId, person = "You", renewa
     <Dialog open onOpenChange={(next) => { if (!next) (closer.current ?? onClose)(); }}>
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="font-display text-xl font-bold">{renewal ? "Start the renewal" : startQuote ? "Start a quote" : "New opportunity"}</DialogTitle>
+          <DialogTitle className="font-display text-xl font-bold">{renewal ? "Start the renewal" : startQuote ? "Start a quote" : toSend ? "Send to client" : "New opportunity"}</DialogTitle>
           <DialogDescription>
-            {data ? (startQuote ? `On ${data.account.name}: the opportunity first, then New quote opens at its intake.` : `On ${data.account.name}`)
+            {data ? (startQuote ? `On ${data.account.name}: the opportunity first, then New quote opens at its intake.` : toSend ? `On ${data.account.name}: the opportunity first, then your client's link.` : `On ${data.account.name}`)
               : renewal ? "Start the renewal on this account." : "Start a search on this account."}
           </DialogDescription>
         </DialogHeader>
@@ -80,7 +82,7 @@ export function NewOpportunityDialog({ firmId, accountId, person = "You", renewa
             <Button type="button" variant="outline" onClick={onClose}>Close</Button>
           </div>
         ) : (
-          <NewOpportunityForm firmId={firmId} accountId={accountId} person={person} renewal={renewal} startQuote={startQuote} context={data} onClose={onClose} onCreated={onCreated} onRenewalTaken={onRenewalTaken} closer={closer} />
+          <NewOpportunityForm firmId={firmId} accountId={accountId} person={person} renewal={renewal} startQuote={startQuote} toSend={toSend} context={data} onClose={onClose} onCreated={onCreated} onRenewalTaken={onRenewalTaken} closer={closer} />
         )}
       </DialogContent>
     </Dialog>
@@ -103,8 +105,8 @@ const fieldOf = (message: string): string | undefined => {
   return undefined;
 };
 
-function NewOpportunityForm({ firmId, accountId, person, renewal, startQuote, context, onClose, onCreated, onRenewalTaken, closer }: {
-  firmId: string; accountId: string; person: string; renewal?: StartingRenewal; startQuote: boolean; context: NewOpportunityContext; onClose: () => void;
+function NewOpportunityForm({ firmId, accountId, person, renewal, startQuote, toSend, context, onClose, onCreated, onRenewalTaken, closer }: {
+  firmId: string; accountId: string; person: string; renewal?: StartingRenewal; startQuote: boolean; toSend: boolean; context: NewOpportunityContext; onClose: () => void;
   onCreated: (made: MadeOpportunity, startQuote: boolean) => void; onRenewalTaken?: () => void;
   closer: MutableRefObject<(() => void) | null>;
 }) {
@@ -168,8 +170,8 @@ function NewOpportunityForm({ firmId, accountId, person, renewal, startQuote, co
   return (
     <WorkspaceForm
       api={api}
-      aria-label={renewal ? "Start the renewal" : startQuote ? "Start a quote" : "New opportunity"}
-      actions={startQuote ? <FormActions submitLabel="Save and start the quote" savingLabel="Saving…" /> : (
+      aria-label={renewal ? "Start the renewal" : startQuote ? "Start a quote" : toSend ? "Send to client" : "New opportunity"}
+      actions={startQuote ? <FormActions submitLabel="Save and start the quote" savingLabel="Saving…" /> : toSend ? <FormActions submitLabel="Save and send to client" savingLabel="Saving…" /> : (
         <FormActions
           submitLabel="Save opportunity"
           savingLabel="Saving…"

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { LeadActionsProvider } from "@/components/leads/leadActions";
 import { LeadHeader, LeadHeaderLoading } from "@/components/leads/LeadHeader";
 import { ConvertedBanner, ConvertingMakes, LeadActivity, NotFitBanner } from "@/components/leads/LeadPanels";
 import { LeadStatusBar } from "@/components/leads/LeadStatusBar";
+import { SendToClientDialog } from "@/components/newquote/SendToClientDialog";
 import { openNewQuoteAt } from "@/components/newquote/openNewQuote";
 import { NotFitDialog } from "@/components/leads/NotFitDialog";
 import { useConvertLead } from "@/components/leads/useConvertLead";
@@ -47,6 +48,9 @@ const LeadPage = () => {
   const slow = useSlowLoad(waiting, retry);
   const [markingNotFit, setMarkingNotFit] = useState(false);
   const [reopening, setReopening] = useState(false);
+  // Whether the convert under way was asked for by "Send to client and convert", and the opportunity whose intake is being sent (D-2671).
+  const sendAfter = useRef(false);
+  const [sendingFor, setSendingFor] = useState<string | null>(null);
 
   // The saved fields go on the page at once (the reload that follows confirms them, and brings the status a save may have moved); every list of the lead is
   // asked again.
@@ -70,10 +74,12 @@ const LeadPage = () => {
   // Convert is one click where nothing needs deciding (useConvertLead); the dialog opens only when an account may be the lead's business or its person can't be a contact.
   // New quote opens at the new opportunity, over this page, from "Convert and start a quote" or the toast's "Start a quote".
   const { convert, converting, dialog: convertDialog } = useConvertLead(firmId ?? undefined, (made, startQuote) => {
-    toast.success(`Converted into ${made.account.name}`, !startQuote && made.opportunity ? { action: { label: "Start a quote", onClick: () => openNewQuoteAt(navigate, made.opportunity!.id, location) } } : undefined);
+    const send = sendAfter.current && !startQuote && made.opportunity !== null;
+    toast.success(`Converted into ${made.account.name}`, !startQuote && !send && made.opportunity ? { action: { label: "Start a quote", onClick: () => openNewQuoteAt(navigate, made.opportunity!.id, location) } } : undefined);
     // The lead is Converted now: what the page holds is read again, and every list of it with it.
     void queryClient.invalidateQueries({ queryKey: leadKey(firmId, id) });
     if (startQuote && made.opportunity) openNewQuoteAt(navigate, made.opportunity.id, location);
+    if (send) setSendingFor(made.opportunity!.id);
   });
 
   // Only the answer for this address is drawn: what is held for another lead (or firm) is not shown under it.
@@ -94,6 +100,7 @@ const LeadPage = () => {
   const { lead } = page;
   // Calls, notes and tasks can be acted on only where the database will take them: not during a Nevermore support session (ADR 0024).
   const canAct = firmId !== null && !isSupport;
+  const canConvert = canAct && page.canChange && (lead.status === "new" || lead.status === "working") && !page.inBin;
   const body = (
     <>
       <MergedNote />
@@ -101,10 +108,11 @@ const LeadPage = () => {
         lead={lead}
         canEmail={lead.status !== "converted" && !page.inBin}
         onNotFit={canAct && page.canChange ? () => setMarkingNotFit(true) : null}
-        onConvert={canAct && page.canChange && (lead.status === "new" || lead.status === "working") && !page.inBin ? () => void convert(lead) : null}
+        onConvert={canConvert ? () => { sendAfter.current = false; void convert(lead); } : null}
+        onConvertAndSend={canConvert ? () => { sendAfter.current = true; void convert(lead); } : null}
         converting={converting}
       />
-      {lead.status === "converted" && page.converted && <ConvertedBanner on={page.stages.converted} made={page.converted} onStartQuote={firmId !== null && !isSupport ? (opportunityId) => openNewQuoteAt(navigate, opportunityId, location) : undefined} />}
+      {lead.status === "converted" && page.converted && <ConvertedBanner on={page.stages.converted} made={page.converted} onStartQuote={firmId !== null && !isSupport ? (opportunityId) => openNewQuoteAt(navigate, opportunityId, location) : undefined} onSendToClient={canAct ? setSendingFor : undefined} />}
       {lead.status === "not_fit" && (
         <NotFitBanner since={page.stages.notFit} reason={lead.notFitReason} onReopen={canAct && page.canReopen ? () => void reopen() : null} reopening={reopening} />
       )}
@@ -129,6 +137,7 @@ const LeadPage = () => {
         </div>
       </div>
       {convertDialog}
+      {sendingFor && firmId && <SendToClientDialog firmId={firmId} opportunityId={sendingFor} onClose={() => setSendingFor(null)} />}
       {markingNotFit && firmId && (
         <NotFitDialog
           firmId={firmId}

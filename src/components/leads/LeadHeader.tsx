@@ -16,7 +16,7 @@ const leadPlace = (l: Pick<LeadFields, "city" | "state">): string | null => [l.c
  * call where something can be logged, Convert where the person may convert the lead (CRM-L2.2; its dialog also offers "Convert and start a quote", the lead's way
  * into New quote, #242), Not a fit where the person may change the lead and it is New or Working.
  */
-export function LeadHeader({ lead, canEmail, onNotFit, onConvert, converting = false }: {
+export function LeadHeader({ lead, canEmail, onNotFit, onConvert, onConvertAndSend, converting = false }: {
   lead: LeadFields;
   /** Whether the place to write is on the page (not for a converted lead or one in the bin). */
   canEmail: boolean;
@@ -24,6 +24,8 @@ export function LeadHeader({ lead, canEmail, onNotFit, onConvert, converting = f
   onNotFit: (() => void) | null;
   /** Convert, in one click or by its dialog (useConvertLead), or null where the person may not convert the lead. */
   onConvert: (() => void) | null;
+  /** Convert, then send the client their intake (D-2671), or null where the person may not convert the lead. */
+  onConvertAndSend: (() => void) | null;
   /** A convert is running: Convert can't be pressed again. */
   converting?: boolean;
 }) {
@@ -64,6 +66,7 @@ export function LeadHeader({ lead, canEmail, onNotFit, onConvert, converting = f
           )}
           {onLogCall && <Button type="button" onClick={onLogCall}>Log a call<span className="sr-only"> with {lead.name}</span></Button>}
           {onConvert && <Button type="button" variant="outline" disabled={converting} onClick={onConvert}>Convert<span className="sr-only"> {lead.name}</span></Button>}
+          {onConvertAndSend && <Button type="button" variant="outline" disabled={converting} onClick={onConvertAndSend}>Send to client and convert</Button>}
           {onNotFit && <Button type="button" variant="outline" onClick={onNotFit}>Not a fit</Button>}
         </div>
       )}

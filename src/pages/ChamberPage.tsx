@@ -25,6 +25,7 @@ import InformationRequestNotice from "@/components/chamber/InformationRequestNot
 import { IntakeProgress } from "@/components/chamber/IntakeProgress";
 import { SaveProgressButton, SaveProgressDialog, SaveProgressNudge } from "@/components/chamber/SaveProgress";
 import LiveWorkspace from "@/components/chamber/workspace/LiveWorkspace";
+import { CLIENT_HOME_PATH } from "@/lib/firmHost";
 import LegalLinks from "@/components/LegalLinks";
 import SignOutButton from "@/components/SignOutButton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -388,6 +389,12 @@ const ChamberPage = ({ intakeId: given, embedded = false }: { intakeId?: string;
         </a>
         <span className="text-muted-foreground">/</span>
         <span className="text-sm text-muted-foreground whitespace-nowrap">{brokerEntry ? "Your client's intake" : "Your intake"}</span>
+        {!isAnonymous && !brokerEntry && (
+          // A page load, as the brand's link is, so the answers still to be saved are sent as the page is left.
+          <a href={CLIENT_HOME_PATH} className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground transition-colors whitespace-nowrap">
+            Client portal
+          </a>
+        )}
         {isAnonymous && !messages.some((m) => m.sender === "user") && (
           // A guest on a fresh intake may be someone back from another browser: offer them their own.
           <Dialog>

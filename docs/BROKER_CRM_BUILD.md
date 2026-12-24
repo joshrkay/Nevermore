@@ -2109,3 +2109,15 @@ joshrkay/Nevermore#87. Migration `20261226100000_peo_portal.sql`, the edge funct
 | D-2663 | **Payroll taxes are in every total or in none.** When one compared quote's fee holds them, they are worked out for the others and for the current costs: 7.65% of payroll, and $42 an employee. It is an estimate and says so. The client's PDF goes by every quote on the broker's screen, so its totals are the ones the broker saw |
 | D-2664 | **Medical counts only when the fee and the rates make up all of it.** Otherwise it is named as not counted, with the reason |
 | D-2665 | **The note under totals that differ names the costs that are not in every one** (adds to D-2587) |
+
+## The client portal and Send to client
+
+No migration: the invitation and quote functions it uses were already there. Tests: `src/pages/ClientHomePage.test.tsx`, `src/components/newquote/SendToClientDialog.test.tsx` and `e2e/send-to-client.spec.ts`.
+
+| Decision | What was decided |
+| --- | --- |
+| D-2670 | **An intake invitation can be a link the agent sends themselves**, by text or from their own mailbox, as well as Nevermore's email. It is the same invitation: one use, 14 days, only for someone signed in with the address it names, and the database holds only its hash. The browser makes the token, so a link that was not copied can't be shown again; a new one replaces it |
+| D-2671 | **Send to client is offered where the client is**: on the opportunity, the account and the lead (which it converts first), as well as in New quote. Looking starts nothing: the intake is started when the agent sends or gets the link. It isn't offered for an intake the client signed or started, a closed opportunity or a support session |
+| D-2672 | **Once the client has opened the intake there is nothing to remind them with**, so the agent gets the address of the client portal in place of Remind, which the database refuses then |
+| D-2673 | **The client portal is one page, `/client`**, on the main address and on a firm's. It lists the signed-in person's own intakes and nothing else, and signing in with nowhere else to go leads there. Someone making an account still goes to the intake. It makes no guest session |
+| D-2674 | **Each intake says one next step**, in this order: answer the advisor's question, sign again after a change, finish, sign, choose who gets the packet. Quotes appear there only when `client_quotes_on()` says yes, which waits for counsel's wording |
