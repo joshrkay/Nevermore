@@ -6,6 +6,8 @@ import { QUOTE_TIER_WORDS, quoteKindLabel, type QuoteTier } from "@/data/quoteRe
 import { formatDay, quoteStatusLabel, today } from "@/data/accountPage";
 import { AREA_LABELS, lineOf, MARKET_WORDS, QUOTE_LINE_AREAS, type QuoteLine } from "@/data/lines";
 import { annualTotal, currentCosts, dollars, rateDollars, type AnnualTotal } from "@/lib/annualTotal";
+import { NO_FACTS, pricedClasses, typedBasis, type TypedFacts } from "@/lib/typedBasis";
+import { TypedFactsForm } from "./TypedFactsForm";
 import { type ComparisonArea, ComparisonColumn, ComparisonNote, NewComparisonNote, QuoteComparison as Comparison } from "@/lib/quoteComparisonApi";
 
 // The broker's comparison of an opportunity's quotes (N-3.1, slice 7.7): one column for each PEO (each carrier, on a workers' comp search), one row for each cost
@@ -21,9 +23,12 @@ const feeWords = (fee: number, basis: string | null) => (basis === "percent_of_p
 const lines = <T,>(items: T[] | null | undefined, words: (item: T) => string) =>
   items ? <ul className="space-y-1">{items.map((item, i) => <li key={i}>{words(item)}</li>)}</ul> : NOT_QUOTED;
 
+/** What tells one column from another: a quote the broker already had has no quote request (ADR 0037). */
+const columnKey = (c: ComparisonColumn) => (c.quoteRequestId === null ? `brought-${c.broughtId}` : c.quoteRequestId);
+
 /** What a note is about: a PEO, and within it a cost area, or the comparison as a whole. */
 const aboutWords = (n: ComparisonNote, columns: ComparisonColumn[]) => {
-  const peo = columns.find((c) => c.quoteRequestId === n.quoteRequestId)?.peoName;
+  const peo = n.quoteRequestId === null ? undefined : columns.find((c) => c.quoteRequestId === n.quoteRequestId)?.peoName;
   return [peo ?? (n.area ? null : "The comparison"), n.area ? AREA_LABELS[n.area].toLowerCase() : null].filter(Boolean).join(", ");
 };
 
@@ -119,7 +124,7 @@ function NoteForm({ line, columns, onAddNote }: { line: QuoteLine; columns: Comp
           <label htmlFor="comparison-note-peo" className="block text-xs text-muted-foreground">About</label>
           <select id="comparison-note-peo" className={select} value={peo ?? ""} onChange={(e) => setPeo(e.target.value === "" ? null : Number(e.target.value))}>
             <option value="">The whole comparison</option>
-            {columns.map((c) => <option key={c.quoteRequestId} value={c.quoteRequestId}>{c.peoName}</option>)}
+            {columns.filter((c) => c.quoteRequestId !== null).map((c) => <option key={c.quoteRequestId} value={c.quoteRequestId}>{c.peoName}</option>)}
           </select>
         </div>
         <div>
@@ -143,8 +148,10 @@ function NoteForm({ line, columns, onAddNote }: { line: QuoteLine; columns: Comp
   );
 }
 
-export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoose }: {
+export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoose, employees = null }: {
   comparison: Comparison;
+  /** The employees the opportunity gives, to start the typed numbers with when there is no certified intake. */
+  employees?: number | null;
   onAddNote: (note: NewComparisonNote) => Promise<void>;
   /**
    * Mark the one chosen (CRM-Q4.2, D-2472): opens Mark won with this quote request's quote picked. Offered under each PEO whose quote can be taken (status quoted,
@@ -157,9 +164,16 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
   // A comparison that names no line is a PEO search's (lineOf), so a read that lacks it draws as every comparison did before lines.
   const line = lineOf(comparison.line);
   // The annual total and the current costs come from the intake's certification in force; before it there is nothing to work them out from.
-  const basis = comparison.basis;
+  // A quote the broker already had may have no intake at all, so there the numbers can be typed (D-2586). A certified intake's are never typed over.
+  const typing = comparison.basis === null && comparison.columns.some((c) => c.quoteRequestId === null);
+  const [facts, setFacts] = useState<TypedFacts>({ ...NO_FACTS, employees: employees === null ? "" : String(employees) });
+  const classes = pricedClasses(comparison.columns.map((c) => c.quote));
+  const basis = typing ? typedBasis(facts, classes) : comparison.basis;
   const current = basis ? currentCosts(basis, line) : null;
   const totalOf = (c: ComparisonColumn) => (c.quote && basis ? annualTotal(c.quote, line, basis) : null);
+  // One quote's fee beside another's fee and medical looks far cheaper than it is, so totals that count different costs are said to be no like-for-like.
+  const counts = comparison.columns.map(totalOf).filter((t) => t !== null && t.total !== null).map((t) => t!.counted.map((p) => p.area).join());
+  const unlike = new Set(counts).size > 1;
   return (
     <ListPanel id="quote-comparison" heading="Compare quotes">
       {comparison.columns.length === 0 ? (
@@ -168,6 +182,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
       <>
         {comparison.columns.every((c) => c.quote === null) && <p className="mb-3 text-sm text-muted-foreground">No quotes are back yet.</p>}
         {comparison.columns.filter((c) => c.quote !== null).length === 1 && <p className="mb-3 text-sm text-muted-foreground">Only one quote is back, so there is nothing to compare it with yet.</p>}
+        {typing && <TypedFactsForm facts={facts} classes={classes} medical={comparison.columns.some((c) => c.quote?.medical)} onChange={setFacts} />}
       <div className="overflow-x-auto">
         <table className="w-full text-sm border-collapse">
           <caption className="sr-only">Quotes side by side</caption>
@@ -175,7 +190,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
             <tr>
               <th scope="col" className="py-2 pr-4 text-left text-xs font-normal text-muted-foreground">Cost area</th>
               {current && <th scope="col" className="py-2 pr-4 text-left font-medium">Current costs<span className="block text-xs font-normal text-muted-foreground">From the certified intake</span></th>}
-              {comparison.columns.map((c) => <th key={c.quoteRequestId} scope="col" className="py-2 pr-4 text-left font-medium">{c.peoName}</th>)}
+              {comparison.columns.map((c) => <th key={columnKey(c)} scope="col" className="py-2 pr-4 text-left font-medium">{c.peoName}{c.quoteRequestId === null && <span className="block text-xs font-normal text-muted-foreground">Added by you</span>}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -183,7 +198,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
               <tr key={row.label} className="border-t border-border/60 align-top">
                 <th scope="row" className="py-2 pr-4 text-left font-normal text-muted-foreground">{row.label}</th>
                 {current && <td className="py-2 pr-4">{currentCell(current, row.area)}</td>}
-                {comparison.columns.map((c) => <td key={c.quoteRequestId} className="py-2 pr-4">{row.cell(c)}</td>)}
+                {comparison.columns.map((c) => <td key={columnKey(c)} className="py-2 pr-4">{row.cell(c)}</td>)}
               </tr>
             ))}
             <tr className="border-t-2 border-border align-top">
@@ -192,8 +207,8 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
               {comparison.columns.map((c) => {
                 const result = totalOf(c);
                 return (
-                  <td key={c.quoteRequestId} className="py-2 pr-4">
-                    {result ? <TotalCell result={result} /> : <span className="text-muted-foreground">{c.quote ? "Waiting for the intake to be certified" : "No quote yet"}</span>}
+                  <td key={columnKey(c)} className="py-2 pr-4">
+                    {result ? <TotalCell result={result} /> : <span className="text-muted-foreground">{c.quote ? typing ? "Type the company's numbers above" : "Waiting for the intake to be certified" : "No quote yet"}</span>}
                   </td>
                 );
               })}
@@ -203,16 +218,16 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
               {current && <td className="py-2 pr-4"><Arithmetic result={current} /></td>}
               {comparison.columns.map((c) => {
                 const result = totalOf(c);
-                return <td key={c.quoteRequestId} className="py-2 pr-4">{result ? <Arithmetic result={result} /> : null}</td>;
+                return <td key={columnKey(c)} className="py-2 pr-4">{result ? <Arithmetic result={result} /> : null}</td>;
               })}
             </tr>
-            {onChoose && comparison.columns.some((c) => c.status === "quoted") && (
+            {onChoose && comparison.columns.some((c) => c.status === "quoted" && c.quoteRequestId !== null) && (
               <tr className="border-t border-border/60 align-top">
                 <th scope="row" className="py-2 pr-4 text-left font-normal text-muted-foreground">Chosen</th>
                 {current && <td className="py-2 pr-4" />}
                 {comparison.columns.map((c) => (
-                  <td key={c.quoteRequestId} className="py-2 pr-4">
-                    {c.status === "quoted" && (
+                  <td key={columnKey(c)} className="py-2 pr-4">
+                    {c.status === "quoted" && c.quoteRequestId !== null && (
                       <Button type="button" variant="outline" size="sm" aria-label={`Mark ${c.peoName} as the one chosen`} onClick={() => onChoose(c.quoteRequestId)}>Mark the one chosen</Button>
                     )}
                   </td>
@@ -224,6 +239,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
       </div>
       </>
       )}
+      {unlike && <p role="note" className="mt-3 text-sm font-medium">These totals don't count the same costs, so don't compare them as they stand. Each says what it counts.</p>}
       <section aria-labelledby="comparison-notes" className="mt-5">
         <h3 id="comparison-notes" className="mb-2 text-sm font-medium">Notes</h3>
         <ul className="space-y-2 text-sm">

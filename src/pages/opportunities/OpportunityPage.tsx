@@ -14,6 +14,7 @@ import { OpportunityDetailsPanel } from "@/components/opportunities/OpportunityD
 import { IntakePanel } from "@/components/opportunities/IntakePanel";
 import { QuotesPanel } from "@/components/opportunities/QuotesPanel";
 import { QuoteComparisonPanel } from "@/components/opportunities/QuoteComparisonPanel";
+import { BroughtQuotes } from "@/components/opportunities/BroughtQuotes";
 import { ReadQuoteFiles } from "@/components/opportunities/ReadQuoteFiles";
 import { AccountEmails } from "@/components/conversations/AccountEmails";
 import EmailAContact from "@/components/conversations/EmailAContact";
@@ -23,12 +24,13 @@ import { SendToAnotherPeo } from "@/components/opportunities/SendToAnotherPeo";
 import { StartTheQuote } from "@/components/opportunities/StartTheQuote";
 import { ContinueTheIntake } from "@/components/opportunities/ContinueTheIntake";
 import { OpportunityHeader, OpportunityHeaderLoading } from "@/components/opportunities/OpportunityHeader";
-import { opportunityKey, useOpportunityOutcomeQuery, useOpportunityPageQuery } from "@/components/opportunities/useOpportunityQueries";
+import { opportunityKey, useBroughtQuotesQuery, useOpportunityOutcomeQuery, useOpportunityPageQuery } from "@/components/opportunities/useOpportunityQueries";
 import { useStillNeeds } from "@/components/opportunities/useStillNeeds";
 import { LoadFailed, NotAvailable, PlaceholderLines, PlaceholderPanel, RecordLoading, SlowLoadLine, useSlowLoad } from "@/components/workspace/states";
 import { useNoteOpened } from "@/components/workspace/useNoteOpened";
 import { useWorkspace } from "@/components/workspace/useWorkspace";
 import { lineOf } from "@/data/lines";
+import { broughtColumns } from "@/lib/broughtQuotesApi";
 import { sentToPeos } from "@/data/peoSend";
 import { useAuth } from "@/hooks/useAuth";
 import type { OpportunityFields, OpportunityPage as Page } from "@/lib/opportunityPageApi";
@@ -49,6 +51,7 @@ const OpportunityPage = () => {
   const retry = useCallback(() => void query.refetch(), [query]);
   // How it ended, what the win made and each quote's close reason (CRM-O1.3b). Read beside the page, so a failure of it never hides the page.
   const outcome = useOpportunityOutcomeQuery(firmId, id, query.data != null && query.data.opportunity.id === id);
+  const brought = useBroughtQuotesQuery(firmId, id, query.data != null && query.data.opportunity.id === id);
   const [closing, setClosing] = useState<"won" | "lost" | "" | null>(null);
   // The quote picked by the comparison's Mark the one chosen (D-2472), for Mark won to open with.
   const [chosenQuote, setChosenQuote] = useState<number | undefined>(undefined);
@@ -173,7 +176,9 @@ const OpportunityPage = () => {
                 {!isClosed && lineOf(opportunity.line) === "peo" && needs.detail && <ReadQuoteFiles detail={needs.detail} onRecorded={closed} />}
               </div>
             ) : undefined} closeReasons={Object.fromEntries(Object.entries(outcome.data?.quotes ?? {}).map(([k, v]) => [k, v.closeReason]))} />}
-          {firmId && page.quotes.length > 0 && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined}
+          {firmId && <BroughtQuotes key={`brought-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} line={lineOf(opportunity.line)} brought={brought.data} error={brought.error}
+            onRetry={() => void brought.refetch()} canAdd={canAct && !isClosed} onSaved={() => void queryClient.invalidateQueries({ queryKey: [...opportunityKey(firmId, id), "brought"] })} />}
+          {firmId && (page.quotes.length > 0 || (brought.data?.quotes.length ?? 0) > 0) && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} brought={broughtColumns(brought.data?.quotes ?? [])} employees={opportunity.employees} noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined}
             onChoose={canClose ? (quoteRequestId) => { setChosenQuote(quoteRequestId); setClosing("won"); } : undefined} />}
           <IntakePanel page={page} startQuote={canAct && !isClosed ? <StartTheQuote opportunityId={opportunity.id} /> : undefined}
             continueIntake={canAct && !isClosed && page.intake && !page.intake.certifiedAt && page.intake.startedByFirm ? <ContinueTheIntake opportunityId={opportunity.id} /> : undefined} />

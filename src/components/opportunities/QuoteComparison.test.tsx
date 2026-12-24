@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import type { ComparisonBasis } from "@/lib/annualTotal";
@@ -415,5 +415,42 @@ describe("the current costs column on a workers' comp search", () => {
     expect(cells("Annual premium").map((c) => c.textContent)).toEqual(["$61,000.00 a year", "$18,450.00 a year"]);
     expect(cells("Workers' comp")[0].textContent).toBe("—");
     expect(cells("Annual total").map((c) => c.textContent)).toEqual(["$61,000.00Counts: Annual premium", "$18,450.00Counts: Annual premium"]);
+  });
+});
+
+describe("quotes the broker already had (ADR 0037)", () => {
+  const brought = (broughtId: number, peoName: string, over: Partial<ComparedQuote> = {}) => ({ quoteRequestId: null, broughtId, peoName, status: "quoted", quote: quote({ id: broughtId, ...over }) });
+  const note: ComparisonNote = { id: 1, quoteRequestId: null, area: null, visibility: "internal", body: "Ask both again", author: null, createdAt: "2026-12-24T00:00:00Z" };
+
+  // Catches: one of these taken for a quote request: marked as chosen, noted on, or a note on the whole comparison put under its name.
+  it("marks each as added by the broker, and offers it neither a note of its own nor Mark the one chosen", () => {
+    render(<QuoteComparison comparison={comparison({ columns: [brought(5, "Alder"), { quoteRequestId: 1, peoName: "Insperity", status: "quoted", quote: quote() }], notes: [note] })} onAddNote={vi.fn()} onChoose={vi.fn()} />);
+    expect(screen.getByRole("columnheader", { name: /Alder.*Added by you/ })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("About")).getAllByRole("option").map((o) => o.textContent)).toEqual(["The whole comparison", "Insperity"]);
+    expect(screen.getAllByRole("button", { name: /as the one chosen/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Mark Insperity as the one chosen"]);
+    expect(screen.getByText("Internal · The comparison")).toBeInTheDocument();
+  });
+
+  // Catches: numbers typed over a certified intake's, or asked for where every quote waits for one.
+  it("asks for the company's numbers only when there is no certified intake to take them from", () => {
+    draw(comparison({ columns: [brought(5, "Alder")] }));
+    expect(screen.getByRole("group", { name: "Work out annual totals" })).toBeInTheDocument();
+    cleanup();
+    draw(comparison({ basis: basis(), columns: [brought(5, "Alder")] }));
+    expect(screen.queryByRole("group", { name: "Work out annual totals" })).toBeNull();
+    cleanup();
+    draw();
+    expect(screen.queryByRole("group", { name: "Work out annual totals" })).toBeNull();
+  });
+
+  // Catches: a fee alone standing beside a fee and one-off costs as if it were the cheaper quote.
+  it("says when two totals don't count the same costs, and says nothing when they do", async () => {
+    draw(comparison({ columns: [brought(5, "Alder", { oneOffFees: [{ name: "Setup", amount: 500 }] }), brought(6, "Birch")] }));
+    await userEvent.type(screen.getByLabelText("Employees"), "10");
+    expect(screen.getByRole("note")).toHaveTextContent("These totals don't count the same costs");
+    cleanup();
+    draw(comparison({ columns: [brought(5, "Alder"), brought(6, "Birch")] }));
+    await userEvent.type(screen.getByLabelText("Employees"), "10");
+    expect(screen.queryByRole("note")).toBeNull();
   });
 });

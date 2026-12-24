@@ -294,6 +294,7 @@
 \i supabase/migrations/20261223090000_broker_documents.sql
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
+\i supabase/migrations/20261224120000_brought_quotes.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -862,6 +863,8 @@ BEGIN
     SELECT c.id, fid, 'account', acc1, '{}', '{}' FROM public.bulk_changes c WHERE c.firm_id = fid;
     -- 7.7, N-3.2: a note on the owned account's search's comparison.
     INSERT INTO public.quote_comparison_notes (firm_id, opportunity_id, visibility, body) VALUES (fid, opp1, 'internal', 'Fixture comparison note');
+    -- A quote the firm already had, on the same search.
+    INSERT INTO public.brought_quotes (firm_id, opportunity_id, peo_name, kind) VALUES (fid, opp1, 'Fixture PEO', 'estimate');
     -- W-6: a request from a person at a PEO, which belongs to no firm.
     INSERT INTO public.peo_requests (name, email, peo_name) VALUES ('Fixture PEO contact', 'fixture@peo.example', 'Fixture PEO');
     -- Sendable: a contact of the firm's at a seeded PEO, a request for a market, and a licence on record.
@@ -1096,6 +1099,10 @@ INSERT INTO matrix VALUES
 -- opportunity's account and written through add_comparison_note (supabase/tests/quote_comparison.sql).
 INSERT INTO matrix VALUES
   ('public.quote_comparison_notes',                     '{}', NULL);
+-- Quotes a firm already had (20261224120000): closed to the API, read through brought_quotes_list by whoever may see the opportunity's account and written through
+-- save_brought_quote and remove_brought_quote (supabase/tests/brought_quotes.sql).
+INSERT INTO matrix VALUES
+  ('public.brought_quotes',                             '{}', NULL);
 -- PEO requests (W-6, 20261210090000): what a person at a PEO wrote on the public /peos page. Closed to the API; written by request_peo_listing for the service role and
 -- read by a platform admin through peo_requests_list (supabase/tests/peo_requests.sql). It belongs to no firm.
 INSERT INTO matrix VALUES
@@ -1824,6 +1831,12 @@ INSERT INTO callable VALUES
 INSERT INTO callable VALUES
   ('opportunity_quote_comparison(p_firm_id uuid, p_opportunity_id uuid)', 'own', NULL,
    'a current member of the firm (or a support session at its address) who may see the opportunity''s account, by level, reads one column for each of its quote requests, alphabetical, with the PEO''s current quote (the newest) and the notes on the comparison; PT404, one answer, for an opportunity that is not there, is another firm''s or may not be seen'),
+  ('brought_quotes_list(p_firm_id uuid, p_opportunity_id uuid)', 'own', NULL,
+   'a current member of the firm (or a support session at its address) who may see the opportunity''s account, by level, reads the quotes the firm already had and put on it; PT404 for an opportunity that is not there, is another firm''s or may not be seen'),
+  ('save_brought_quote(p_firm_id uuid, p_opportunity_id uuid, p_peo_name text, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric, p_file_names text[])', 'own', NULL,
+   'a current member of the firm the call acts for puts a quote the firm already had on an open opportunity they may see, replacing that PEO''s; 42501 for anyone who is no member of that firm, PT404 for another firm''s opportunity as for one that is not there'),
+  ('remove_brought_quote(p_firm_id uuid, p_opportunity_id uuid, p_id bigint)', 'own', NULL,
+   'a current member of the firm the call acts for takes one of those quotes off an open opportunity they may see; refused as save_brought_quote is'),
   ('add_comparison_note(p_firm_id uuid, p_opportunity_id uuid, p_quote_request_id bigint, p_area text, p_visibility text, p_body text)', 'own', NULL,
    'a current member of the firm the call acts for adds a note, marked internal or for the client, to the comparison of an opportunity they may see, about one of its PEOs and a cost area or about the comparison as a whole; 42501 for anyone who is no member of that firm, PT404 for an opportunity that is not there, is another firm''s or may not be seen, PT423 for a closing firm or a support session, 55000 for an archived account');
 -- Sendable (BR-1.3, BR-1.4, BR-2.2; 20261127090000): each firm-scoped one asks the firm itself and is probed with two firms below (4e); supabase/tests/sendable.sql holds their rules.
@@ -2695,6 +2708,9 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
    $$SELECT jsonb_typeof(public.opportunity_create_context({firm}, {acct}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
   ('opportunity_outcome', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.opportunity_outcome({firm}, {opp}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
   ('opportunity_quote_comparison', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.opportunity_quote_comparison({firm}, {opp}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
+  ('brought_quotes_list', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.brought_quotes_list({firm}, {opp}) -> 'quotes')$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:array$'),
+  ('save_brought_quote', 'advisor', 'by_id', $$SELECT 'saved' || (public.save_brought_quote({firm}, {opp}, 'Probe PEO', 'estimate') > 0)::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:savedtrue$'),
+  ('remove_brought_quote', 'advisor', 'by_id', $$SELECT 'removed' || public.remove_brought_quote({firm}, {opp}, 0)::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:removed$'),
   ('add_comparison_note', 'advisor', 'by_id',
    $$SELECT public.add_comparison_note({firm}, {opp}, NULL, NULL, 'internal', 'Probe note')::text$$, ARRAY['42501', 'PT404', 'P0002'], '"body": "Probe note"');
 
@@ -4008,6 +4024,11 @@ INSERT INTO registry (src, scope, why, make_row, member_reads, move_to) VALUES
   ('public.quote_comparison_notes', 'firm', 'its own firm_id and an opportunity of that firm; closed to the API, read through the comparison and written through add_comparison_note',
    $m$INSERT INTO public.quote_comparison_notes (firm_id, opportunity_id, visibility, body) SELECT o.firm_id, o.id, 'internal', 'Probe {tag}' FROM public.opportunities o WHERE o.firm_id = {firm} ORDER BY o.created_at, o.id LIMIT 1 RETURNING ctid::text$m$, false,
    'firm_id = {firm}');
+-- Quotes a firm already had (20261224120000).
+INSERT INTO registry (src, scope, why, make_row, member_reads, move_to) VALUES
+  ('public.brought_quotes', 'firm', 'its own firm_id and an opportunity of that firm; closed to the API, read through brought_quotes_list and written through save_brought_quote',
+   $m$INSERT INTO public.brought_quotes (firm_id, opportunity_id, peo_name, kind) SELECT o.firm_id, o.id, 'Probe {tag}', 'estimate' FROM public.opportunities o WHERE o.firm_id = {firm} ORDER BY o.created_at, o.id LIMIT 1 RETURNING ctid::text$m$, false,
+   'firm_id = {firm}');
 -- Templates (20261203090000): a firm's own opening text for its messages.
 INSERT INTO registry (src, scope, why, make_row, member_reads, move_to) VALUES
   ('public.firm_message_templates', 'firm', 'its own firm_id; closed to the API, read through firm_message_templates, written by an owner through set_firm_message_template',
@@ -4846,6 +4867,9 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('opportunity_page', 'firm_scoped', 'a current member of the firm who may see the opportunity''s account (by level) reads its page; the one refusal, PT404, for another firm''s opportunity as for one that is not there (4e)'),
   ('opportunity_activity', 'firm_scoped', 'the same for a page of its calls, notes, tasks, quote requests'' events and record history (4e)'),
   ('opportunity_quote_comparison', 'firm_scoped', 'a current member of the firm who may see the opportunity''s account (by level) reads the comparison of its quotes and the notes on it; the one refusal, PT404, for another firm''s opportunity as for one that is not there (4e)'),
+  ('brought_quotes_list', 'firm_scoped', 'a current member of the firm who may see the opportunity''s account reads the quotes the firm already had and put on it; PT404 for another firm''s opportunity as for one that is not there (4e)'),
+  ('save_brought_quote', 'firm_scoped', 'a current member of the firm the call acts for puts such a quote on an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
+  ('remove_brought_quote', 'firm_scoped', 'a current member of the firm the call acts for takes such a quote off an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
   ('add_comparison_note', 'firm_scoped', 'a current member of the firm the call acts for adds a note to the comparison of an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
   ('update_opportunity', 'firm_scoped', 'a current member of the firm the call acts for saves an opportunity''s own fields from a version, when the level rule gives it them; refused for another firm''s opportunity as for one that is not there (4e)');
 INSERT INTO fn_class (fn, class, why) VALUES

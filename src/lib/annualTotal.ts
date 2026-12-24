@@ -9,6 +9,8 @@ import type { ComparedQuote } from "@/lib/quoteComparisonApi";
 
 /** The certified intake, summed by the database (public.quote_comparison_basis): no name, no date of birth, nobody's pay on its own. */
 export interface ComparisonBasis {
+  /** The broker typed these beside the comparison, for want of a certified intake (src/lib/typedBasis.ts): what is missing is said of the boxes, not of a census. */
+  typed?: true;
   /** When the certification was signed. */
   certifiedAt: string;
   /** The W-2 employees: what a fee per employee is charged on. A 1099 contractor is not one. */
@@ -70,7 +72,7 @@ const count = (counted: CountedPart[], uncounted: UncountedPart[]): AnnualTotal 
 /** What the census's payroll is worth to a figure: its payroll, or why there is none to use. */
 function payrollOrWhy(basis: ComparisonBasis): { payroll: number } | { why: string } {
   if (basis.withoutSalary > 0) return { why: `${plural(basis.withoutSalary, "employee")} in the census ${basis.withoutSalary === 1 ? "has" : "have"} no salary, so the payroll is not complete` };
-  if (!(basis.payroll > 0)) return { why: "the census gives no payroll" };
+  if (!(basis.payroll > 0)) return { why: basis.typed ? "the payroll isn't filled in" : "the census gives no payroll" };
   return { payroll: basis.payroll };
 }
 
@@ -82,7 +84,7 @@ function adminFee(quote: ComparedQuote, basis: ComparisonBasis): CountedPart | U
     if ("why" in p) return { area, why: p.why };
     return { area, amount: cents((quote.adminFee / 100) * p.payroll), working: `${quote.adminFee}% of ${dollars(p.payroll)} payroll = ${dollars(cents((quote.adminFee / 100) * p.payroll))}` };
   }
-  if (basis.employees === 0) return { area, why: "the census has no W-2 employees to charge it on" };
+  if (basis.employees === 0) return { area, why: basis.typed ? "the number of employees isn't filled in" : "the census has no W-2 employees to charge it on" };
   const amount = cents(quote.adminFee * basis.employees * 12);
   return { area, amount, working: `${dollars(quote.adminFee)} × ${plural(basis.employees, "employee")} × 12 months = ${dollars(amount)}` };
 }
@@ -98,6 +100,11 @@ function oneOffFees(quote: ComparedQuote): CountedPart | null {
 function workersCompFromRates(quote: ComparedQuote, basis: ComparisonBasis): CountedPart | UncountedPart | null {
   if (!quote.workersComp) return null;
   const area = "workers_comp" as const;
+  if (basis.typed) {
+    // A typed payroll is by the codes the quotes price: one this quote prices and nobody filled in would leave its cost out unsaid.
+    const empty = quote.workersComp.filter((r) => !basis.byClass.some((c) => same(c.state, r.state) && same(c.classCode, r.classCode)));
+    if (empty.length > 0) return { area, why: `the payroll for ${empty.map((r) => `${r.state} ${r.classCode}`).join(", ")} isn't filled in` };
+  }
   const p = payrollOrWhy(basis);
   if ("why" in p) return { area, why: p.why };
   const blank = basis.byClass.filter((c) => (c.state === "" || c.classCode === "") && c.payroll > 0);
@@ -122,7 +129,7 @@ function planYear(name: string, rates: Record<QuoteTier, number | null>, basis: 
   if (basis.tiers.unknown > 0) return { why: `${plural(basis.tiers.unknown, "employee")} in the census ${basis.tiers.unknown === 1 ? "has" : "have"} no coverage tier` };
   const on = (t: QuoteTier) => basis.tiers[CENSUS_TIER[t]];
   const used = QUOTE_TIERS.filter((t) => on(t) > 0);
-  if (used.length === 0) return { why: "nobody in the census is enrolled" };
+  if (used.length === 0) return { why: basis.typed ? "how many are on each tier isn't filled in" : "nobody in the census is enrolled" };
   const gone = used.filter((t) => rates[t] == null);
   if (gone.length > 0) return { why: `${name} has no rate for ${gone.map((t) => QUOTE_TIER_WORDS[t]).join(" or ")}` };
   const monthly = cents(used.reduce((s, t) => s + on(t) * (rates[t] as number), 0));

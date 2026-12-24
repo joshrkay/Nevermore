@@ -2009,3 +2009,20 @@ Q-1.3 and L-2.4 of `docs/QUOTING_PLATFORM_STORIES.md`; `docs/adr/0035`. Migratio
 | D-2539 | **It says it is a check against published rules, and that only the PEO decides**. No price or cost is shown (QP-D12 is open) |
 | D-2540 | **Nothing typed is stored** until Start a quote. A support session can check, but reads no contracts and is offered no quote |
 | D-2541 | **Start a quote carries employees, states and the industry with its NAICS code** onto a new account, and so into its intake as broker entries. One state is also offered as the account's own, to change. An account the firm already has keeps its own. Class codes live on the census and the mod has no place on an account, so the intake asks for both; the page says so |
+
+## Quotes a broker already has
+
+`docs/adr/0037`. Migration `20261224120000_brought_quotes.sql`; tests `supabase/tests/brought_quotes.sql` and `e2e/brought-quotes.spec.ts`. `read-quote-document` is redeployed with it.
+
+| Decision | What was decided |
+| --- | --- |
+| D-2580 | **A quote the broker already has is kept on the opportunity** (`brought_quotes`), with no intake, authorization or quote request. One for each PEO, whatever the letter case; saving again replaces it, and the form says so first. Up to 20 on an opportunity |
+| D-2581 | **Whoever sees the account reads and changes them** (D-422). Not on an archived account, once the opportunity is won or lost, in a closing firm's read-only days or in a support session |
+| D-2582 | **Files of several PEOs are chosen together**, up to 10 at a time of 10 MB each, and sorted by the PEO each names. A legal name is taken for the one listed PEO it matches. The broker can correct it, and must give it when the file doesn't |
+| D-2583 | **A file is read in memory and not kept.** Each is one of the day's document readings. A file that is no quote, or can't be read, is left out and said |
+| D-2584 | **Nothing is saved until the broker has checked it** in the Record the quote form, with each figure's file and page beside it. The form asks for no document |
+| D-2585 | **They are columns of the comparison, marked "Added by you"**. They take no note of their own and can't be marked as the one chosen, because both name a quote request |
+| D-2586 | **With no certified intake, the company's numbers are typed**: employees, the payroll of each class code a quote prices (or one payroll when none does), and how many are on each medical tier. They are not saved. An area whose numbers are missing is named and not counted |
+| D-2587 | **Totals that count different costs say so** under the comparison, for every comparison: a fee alone beside a fee and medical is not the cheaper quote |
+| D-2588 | **On a workers' comp search a carrier's quote is typed in.** The reader reads a PEO's quote only |
+| D-2589 | **Closing a firm deletes them** (`firm_closing_plan`) |

@@ -1306,3 +1306,9 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 2. `firmContracts.test.ts`, `preCheck.test.ts`, `peoCatalog.test.ts` (typed class codes), `marketApi.test.ts`, `FirmMarkets.test.tsx`, `SendToSeveralPeos.test.tsx`, `SendToPeo.test.tsx`, `PreCheckPage.test.tsx`, `NewQuoteDialog.test.tsx`, `WorkspaceShell.test.tsx`. Written after the code, not before it.
 3. `e2e/pre-check.spec.ts`: a contract marked, a business checked, and the answers read back from the account and the intake Start a quote made.
 4. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (406 files, 7,983 tests), `supabase/tests/run.sh` (all 156 files), `npx playwright test` (41 passed, which builds the app), and the notification pipeline driven with every migration loaded.
+
+## Quotes a broker already has (ADR 0037): brought_quotes.sql, 20261224120000_brought_quotes.sql, BroughtQuotes.tsx
+
+1. `supabase/tests/brought_quotes.sql`, 4 groups: kept with no intake and read back as given; who may; what a quote of each line holds, refused in words; closed to changes. `close_a_firm.sql` and `data_isolation.sql` place the table and probe the three functions with two firms.
+2. `handler.test.ts` (a file sent with the request), `broughtQuotes.test.ts`, `typedBasis.test.ts`, `broughtQuotesApi.test.ts`, `BroughtQuotes.test.tsx`, `QuoteComparison.test.tsx`, `OpportunityPage.test.tsx`. Written after the code, not before.
+3. `e2e/brought-quotes.spec.ts`: files of two PEOs sorted, saved and compared with a third typed in, one removed, and another firm refused. The reader's answers are stood in for: the stack has no model.

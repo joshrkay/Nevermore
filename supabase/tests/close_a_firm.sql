@@ -243,6 +243,7 @@
 \i supabase/migrations/20261223090000_broker_documents.sql
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
+\i supabase/migrations/20261224120000_brought_quotes.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -417,6 +418,8 @@ BEGIN
   -- 7.7, N-3.2: a note on each firm's opportunity's comparison, which closing deletes before the opportunities they are on.
   INSERT INTO public.quote_comparison_notes (firm_id, opportunity_id, visibility, body)
   SELECT o.firm_id, o.id, 'internal', 'A note on ' || o.name FROM public.opportunities o WHERE o.firm_id IN (fa, fb);
+  -- Quotes each firm already had (20261224120000), which closing deletes before the opportunities they are on.
+  INSERT INTO public.brought_quotes (firm_id, opportunity_id, peo_name, kind) SELECT o.firm_id, o.id, 'TriNet', 'estimate' FROM public.opportunities o WHERE o.firm_id IN (fa, fb);
   -- Sendable (20261127090000): each firm's contact at a market, its request for one, and its licence on record, which closing deletes.
   INSERT INTO public.peos (name) SELECT 'Closing Fixture PEO' WHERE NOT EXISTS (SELECT 1 FROM public.peos);
   INSERT INTO public.firm_market_contacts (firm_id, peo_id, name, email) SELECT f, (SELECT min(id) FROM public.peos), 'A contact', 'contact@market.example' FROM unnest(ARRAY[fa, fb]) f;
@@ -1226,7 +1229,7 @@ BEGIN
   PERFORM pg_temp.is(c.address, 'alpha-brokers', 'and which address the firm held');
   PERFORM pg_temp.is(c.deleted_counts, jsonb_build_object(
     'firm_invitations', 1, 'intake_invitations', 0, 'firm_organisations', 1, 'join_requests', 0, 'table_preferences', 1, 'saved_views', 2, 'record_history', 8, 'recent_records', 0, 'referral_partners', 1,
-    'activities', 2, 'conversation_file_downloads', 0, 'conversation_message_files', 0, 'conversation_message_attachments', 1, 'conversation_messages', 2, 'conversations', 1, 'labels', 1, 'account_labels', 1, 'lead_labels', 0, 'leads', 0, 'merged_records', 1, 'renewals', 1, 'placements', 1, 'commission_payments', 1, 'bulk_changes', 1, 'bulk_change_records', 1, 'quote_comparison_notes', 1, 'firm_market_contacts', 1, 'firm_market_contracts', 1, 'market_requests', 1, 'firm_licences', 1, 'firm_licence_records', 1, 'firm_message_templates', 1, 'import_rows', 1, 'imports', 1, 'opportunities', 1, 'contacts', 2, 'accounts', 1, 'firm_teams', 1, 'memberships_ended', 7, 'member_suspensions_ended', 1, 'broker_mailboxes', 2, 'alerts_cancelled', 8), 'a count per table of what was deleted');
+    'activities', 2, 'conversation_file_downloads', 0, 'conversation_message_files', 0, 'conversation_message_attachments', 1, 'conversation_messages', 2, 'conversations', 1, 'labels', 1, 'account_labels', 1, 'lead_labels', 0, 'leads', 0, 'merged_records', 1, 'renewals', 1, 'placements', 1, 'commission_payments', 1, 'bulk_changes', 1, 'bulk_change_records', 1, 'quote_comparison_notes', 1, 'brought_quotes', 1, 'firm_market_contacts', 1, 'firm_market_contracts', 1, 'market_requests', 1, 'firm_licences', 1, 'firm_licence_records', 1, 'firm_message_templates', 1, 'import_rows', 1, 'imports', 1, 'opportunities', 1, 'contacts', 2, 'accounts', 1, 'firm_teams', 1, 'memberships_ended', 7, 'member_suspensions_ended', 1, 'broker_mailboxes', 2, 'alerts_cancelled', 8), 'a count per table of what was deleted');
   PERFORM pg_temp.is(8::bigint, (SELECT count(*) FROM public.outbox_events e WHERE e.last_error = 'cancelled: the firm closed' AND e.dedupe_key <> 'late-alert'
     AND COALESCE(e.firm_id, (SELECT cs.firm_id FROM public.chamber_sessions cs WHERE cs.id = e.session_id)) = fa), 'and the count is the alerts that were waiting: the one alert, three of the owners'' emails, the leaving notice, two mail notices, and the email about the firm''s request for a PEO (BR-3.6)');
   PERFORM pg_temp.is((SELECT bool_and(jsonb_typeof(v) = 'number') FROM jsonb_each(c.deleted_counts) AS e(k, v)), true, 'and only numbers: no names, no content');
@@ -1239,6 +1242,7 @@ BEGIN
   PERFORM pg_temp.is((SELECT count(*) FROM public.activities WHERE firm_id = fb), 1::bigint, 'the other firm''s are kept');
   PERFORM pg_temp.is((SELECT count(*) FROM public.quote_comparison_notes WHERE firm_id = fa), 0::bigint, 'the firm''s notes on its comparisons are deleted');
   PERFORM pg_temp.is((SELECT count(*) FROM public.quote_comparison_notes WHERE firm_id = fb), 1::bigint, 'the other firm''s are kept');
+  PERFORM pg_temp.is((SELECT count(*) || ':' || count(*) FILTER (WHERE firm_id = fb) FROM public.brought_quotes WHERE firm_id IN (fa, fb)), '1:1', 'the quotes the firm already had are deleted and the other firm''s kept');
   PERFORM pg_temp.is((SELECT (SELECT count(*) FROM public.firm_market_contacts WHERE firm_id = fa) + (SELECT count(*) FROM public.market_requests WHERE firm_id = fa)
                            + (SELECT count(*) FROM public.firm_licences WHERE firm_id = fa) + (SELECT count(*) FROM public.firm_licence_records WHERE firm_id = fa)), 0::bigint,
     'the firm''s contacts at markets, its requests for one and its licences on record are deleted');
@@ -1477,7 +1481,7 @@ DECLARE
     -- Slice 5.3 (a broker-started intake, P-2.2, P-2.4): a member's writes, each asking assert_firm_writable
     'start_broker_intake', 'invite_intake_client', 'remind_intake_invite', 'bulk_quotes_change',
     -- Sendable (BR-1.3, BR-1.4, BR-2.2): a member's contacts at markets and requests for one, an owner's licences on record, each asking assert_firm_writable
-    'add_firm_market_contact', 'remove_firm_market_contact', 'set_firm_market_contract', 'request_market', 'set_firm_npn', 'add_firm_licence', 'remove_firm_licence',
+    'add_firm_market_contact', 'remove_firm_market_contact', 'set_firm_market_contract', 'save_brought_quote', 'remove_brought_quote', 'request_market', 'set_firm_npn', 'add_firm_licence', 'remove_firm_licence',
     -- Import (CRM-X4.1): an owner's or a lead's, each asking assert_firm_writable. The review asks it too: it makes rows and undoes them.
     'import_preview', 'start_import', 'import_rows', 'undo_import',
     -- Roles, teams and visibility (CRM-X1.1): an owner's, each asking assert_firm_writable first

@@ -314,6 +314,10 @@ _Avoid_: proposal, offer, pricing
 The broker's side-by-side of one opportunity's quotes: one column for each PEO the opportunity was sent to, alphabetical, one row for each cost area (administrative fee, one-off fees, workers' comp, unemployment tax, medical), the same rows for every PEO. On a workers' comp search the columns are the carriers and the rows are a workers' comp quote's (annual premium, workers' comp, experience modification, minimum premium, one-off fees): the rows are those of the opportunity's **Line**. A column shows the PEO's current **Quote** (its newest row, D-720), labelled **Estimate** or **Firm offer**, and marks it expired once its expiry has passed; a PEO that has not quoted shows its status. What a quote leaves out reads "Not quoted", never zero or blank; a waived fee is a real $0.00. Seen by whoever may see the opportunity's account.
 _Avoid_: quote comparison table, bid sheet, side-by-side
 
+**Brought quote** (code: `brought_quotes`, `BroughtQuotes`; ADR 0037, D-2580 to D-2589):
+A quote the broker already had, put on an opportunity to compare. It was never sent for through Nevermore, so it has no **Quote request**, no intake behind it and no thread. On screen: "Quotes you already have", and "Added by you" in the **Comparison**.
+_Avoid_: imported quote, external quote, manual quote
+
 **Comparison note** (code: `quote_comparison_notes`, `add_comparison_note`; slice 7.7, N-3.2, D-774 to D-776):
 A broker's note on a **Comparison**, kept with the opportunity: about the whole comparison, one PEO's column, or one cost area of it, marked **internal** or **for the client**. Written through one function, by anyone who may see the account, never on an archived account or in a closing firm's read-only days; never edited or deleted. Showing a note marked for the client to the prospect is N-3.3, not built.
 _Avoid_: quote note (a **Quote request note** is the record of a call or an email with a PEO), comment

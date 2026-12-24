@@ -34,6 +34,8 @@ interface Setup {
   replies?: Record<string, Array<Response | Error>>;
   user?: { id: string } | null;
   budget?: Record<string, boolean>;
+  /** What brought_quotes_list answers for a file sent with the request; "refused" is an opportunity that isn't the caller's. */
+  opportunity?: { can_change: boolean } | "refused";
   quote?: Record<string, unknown> | null;
   file?: Record<string, unknown> | null;
   /** Storage paths that answer no file. */
@@ -62,6 +64,7 @@ const setup = (opts: Setup = {}) => {
     auth: { getUser: async () => ({ data: { user: opts.user === undefined ? { id: USER } : opts.user } }) },
     rpc: async (fn) => {
       steps.push(`${key}:${fn}`);
+      if (fn === "brought_quotes_list") return opts.opportunity === "refused" ? { data: null, error: { code: "PT404", message: "no" } } : { data: opts.opportunity ?? { can_change: true }, error: null };
       return { data: fn in (opts.budget ?? {}) ? opts.budget![fn] : true, error: null };
     },
     from: (table) => ({
@@ -569,5 +572,76 @@ describe("read-quote-document: what each of several files is", () => {
     const sent = JSON.parse(String(t.fetchFn.mock.calls[0][1]?.body));
     expect(Object.keys(sent.tools[0].input_schema.properties)).toContain("about");
     expect(sent.system).toContain("is_quote");
+  });
+});
+
+describe("read-quote-document: a file sent with the request (ADR 0037)", () => {
+  const FIRM = "11111111-1111-4111-8111-111111111111";
+  const OPPORTUNITY = "22222222-2222-4222-8222-222222222222";
+  // The multipart body a browser sends, built by hand so it is the same bytes in any test environment.
+  const BOUNDARY = "----test-boundary-7MA4YWxkTrZu0gW";
+  type Upload = { name: string; bytes: Uint8Array };
+  const file = (text: string, name: string): Upload => ({ name, bytes: new TextEncoder().encode(text) });
+  const send = (upload: Upload | null = file("%PDF-1.7 quote", "trinet.pdf"), over: Record<string, string> = {}) => {
+    const enc = (x: string) => new TextEncoder().encode(x);
+    const parts = Object.entries({ firm_id: FIRM, opportunity_id: OPPORTUNITY, ...over }).map(([k, v]) => enc(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
+    if (upload) parts.push(enc(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="${upload.name}"\r\nContent-Type: application/octet-stream\r\n\r\n`), upload.bytes, enc("\r\n"));
+    parts.push(enc(`--${BOUNDARY}--\r\n`));
+    const body = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { body.set(p, at); at += p.length; }
+    return new Request("https://functions.test/read-quote-document", {
+      method: "POST", headers: { Authorization: "Bearer jwt", "x-forwarded-for": "203.0.113.9", "Content-Type": `multipart/form-data; boundary=${BOUNDARY}` }, body,
+    });
+  };
+  const about = (is_quote: boolean, peo_name: string | null) => ({ about: { value: { is_quote, peo_name }, source: 1 } });
+  const fee = { admin_fee: { value: { amount: 40, basis: "per_employee_per_month" }, source: 1 } };
+
+  // Catches: the file stored or looked for in storage, or the PEO the document names lost (the browser sorts the files by it).
+  it("reads it in memory and answers its figures and the PEO it names, touching no storage", async () => {
+    const t = setup({ responses: [anthropicReply({ ...fee, ...about(true, "TriNet HR III, Inc.") })] });
+    const { status, body } = await read(await handleReadQuoteDocument(send(), t.deps));
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ status: "proposed", proposal: { draft: { adminFee: 40 }, sources: { adminFee: "Page 1" } }, about: { is_quote: true, peo_name: "TriNet HR III, Inc." } });
+    expect(new TextDecoder().decode(t.readDocument.mock.calls[0][0])).toBe("%PDF-1.7 quote");
+    expect(t.steps.some((s) => s.startsWith("download:"))).toBe(false);
+    expect(t.logs.join()).not.toContain("trinet");
+  });
+
+  // Catches: figures of a census or a letter offered as a quote's.
+  it("proposes nothing from a file the model says is no quote", async () => {
+    const t = setup({ responses: [anthropicReply({ ...fee, ...about(false, null) })] });
+    const { body } = await read(await handleReadQuoteDocument(send(), t.deps));
+    expect(body).toMatchObject({ status: "not_a_quote", proposal: { draft: {}, sources: {} } });
+  });
+
+  // Catches: a stranger, or anyone on a closed opportunity, spending the day's readings; a renamed program reaching the reader.
+  it("reads nothing for an opportunity that isn't the caller's or takes no more quotes, a file that isn't what its name says, one too large, or a request with a part missing", async () => {
+    const big = { name: "big.pdf", bytes: new Uint8Array(10 * 1024 * 1024 + 1) };
+    const cases: [Setup, Request, number][] = [
+      [{ opportunity: "refused" }, send(), 404],
+      [{ opportunity: { can_change: false } }, send(), 409],
+      [{ user: null }, send(), 401],
+      [{}, send(file("MZ program", "quote.pdf")), 415],
+      [{}, send(file("%PDF", "quote.pages")), 415],
+      [{}, send(big), 413],
+      [{}, send(null), 400],
+      [{}, send(undefined, { opportunity_id: "7" }), 400],
+    ];
+    for (const [opts, request, status] of cases) {
+      const t = setup(opts);
+      expect((await handleReadQuoteDocument(request, t.deps)).status).toBe(status);
+      expect(t.readDocument).not.toHaveBeenCalled();
+      expect(t.fetchFn).not.toHaveBeenCalled();
+    }
+  });
+
+  it("says when the day's readings are spent, and that reading is unavailable when no model is set up", async () => {
+    const spent = setup({ budget: { consume_ai_quota: false } });
+    const a = await handleReadQuoteDocument(send(), spent.deps);
+    expect(a.status).toBeGreaterThanOrEqual(429);
+    expect(spent.fetchFn).not.toHaveBeenCalled();
+    const none = setup({ env: { ANTHROPIC_API_KEY: undefined } });
+    expect((await read(await handleReadQuoteDocument(send(), none.deps))).body).toMatchObject({ status: "unavailable" });
   });
 });
