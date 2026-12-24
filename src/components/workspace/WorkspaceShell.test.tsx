@@ -100,9 +100,9 @@ describe("the workspace menu", () => {
   });
 
   // Catches: New quote missing from the menu (CRM-Q2.1: it is in the menu on every page), not first as the story's menu order has it, or Home (not built, CRM-H1) shown.
-  it("holds New quote first, then Home, Quotes, Inbox, Leads, Accounts and Reports, then Settings", async () => {
+  it("holds New quote first, then Home, Quotes, Pre-check, Inbox, Leads, Accounts and Reports, then Settings", async () => {
     await renderAt("/advisor");
-    expect(within(menu()).getAllByRole("link").map((l) => l.textContent).filter((t) => ["New quote", "Home", "Quotes", "Inbox", "Leads", "Accounts", "Reports", "Settings"].includes(t ?? ""))).toEqual(["New quote", "Home", "Quotes", "Inbox", "Leads", "Accounts", "Reports", "Settings"]);
+    expect(within(menu()).getAllByRole("link").map((l) => l.textContent).filter((t) => ["New quote", "Home", "Quotes", "Pre-check", "Inbox", "Leads", "Accounts", "Reports", "Settings"].includes(t ?? ""))).toEqual(["New quote", "Home", "Quotes", "Pre-check", "Inbox", "Leads", "Accounts", "Reports", "Settings"]);
     // Home (CRM-H1) opens its own page.
     expect(within(menu()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/home");
   });
@@ -148,6 +148,8 @@ describe("the workspace menu", () => {
     // The queue's new-mail filter is the queue's own (D-8): Quotes is marked, not the inbox, which has its own page (CRM-E1.4).
     ["/advisor?filter=has_new_peo_mail:is:true", "Quotes"],
     ["/advisor?view=won&filter=needs_action:is:true", "Quotes"],
+    // The pre-check (L-2.4) has its own page and marks itself, not Quotes.
+    ["/pre-check", "Pre-check"],
     ["/leads", "Leads"],
     ["/accounts", "Accounts"],
     ["/accounts?view=clients", "Accounts"],

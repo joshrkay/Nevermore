@@ -3,6 +3,7 @@
 // decides who may read or change each; a refusal it put into words is shown in those words.
 import { supabase } from "@/integrations/supabase/client";
 import { lineOf, type QuoteLine } from "@/data/lines";
+import type { FirmMarketContract } from "@/data/firmContracts";
 import { AdvisorApiError } from "@/lib/advisorApi";
 
 /** The codes whose message is a sentence written for the person: a rule broken, not theirs to do, not there, read-only, already done. */
@@ -40,6 +41,38 @@ export async function addFirmMarketContact(firmId: string, peoId: number, contac
 export async function removeFirmMarketContact(firmId: string, contactId: number): Promise<void> {
   const { error } = await supabase.rpc("remove_firm_market_contact", { p_firm_id: firmId, p_contact_id: contactId });
   if (error) throw refusal(error, "That contact wasn't removed. Try again.");
+}
+
+// ---------- Which markets the firm has a contract with (Q-1.3; 20261224100000_firm_market_contracts.sql) ----------
+
+export interface FirmMarketContracts {
+  contracts: FirmMarketContract[];
+  /** Whether the reader may change them: an owner of the firm. */
+  canChange: boolean;
+}
+
+interface ContractsRow {
+  can_change?: boolean;
+  contracts?: { peo_id: number; peo_name: string; contracted: boolean; partner_code: string | null; referral_tool: string | null }[];
+}
+
+/** What the firm has said, by market. A market it said nothing about isn't in it. */
+export async function loadFirmMarketContracts(firmId: string): Promise<FirmMarketContracts> {
+  const { data, error } = await supabase.rpc("firm_market_contracts_list", { p_firm_id: firmId });
+  if (error) throw refusal(error, "Couldn't load your firm's contracts. Try again.");
+  const row = (data ?? {}) as unknown as ContractsRow;
+  return {
+    canChange: row.can_change === true,
+    contracts: (row.contracts ?? []).map((c) => ({ peoId: c.peo_id, peoName: c.peo_name, contracted: c.contracted, partnerCode: c.partner_code, referralTool: c.referral_tool })),
+  };
+}
+
+/** An owner says it: `contracted` null takes back what was said, and a code goes only with a contract. */
+export async function setFirmMarketContract(firmId: string, peoId: number, say: { contracted: boolean | null; partnerCode: string; referralTool: string }): Promise<void> {
+  const { error } = await supabase.rpc("set_firm_market_contract", {
+    p_firm_id: firmId, p_peo_id: peoId, p_contracted: say.contracted, p_partner_code: say.contracted ? orNone(say.partnerCode) : null, p_referral_tool: orNone(say.referralTool),
+  });
+  if (error) throw refusal(error, "That wasn't saved. Try again.");
 }
 
 // ---------- Asking for a market that isn't listed ----------

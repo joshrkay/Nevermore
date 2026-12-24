@@ -1,4 +1,4 @@
-import { BarChart3, Building2, FileText, Home as HomeIcon, Mail, Plus, Settings, UserPlus, type LucideIcon } from "lucide-react";
+import { BarChart3, Building2, ClipboardCheck, FileText, Home as HomeIcon, Mail, Plus, Settings, UserPlus, type LucideIcon } from "lucide-react";
 import { HOME_PATH } from "@/data/home";
 
 // The workspace menu as data (story CRM-S1.1a, D-38). Each epic that builds a section adds its item here: a section not built yet is not listed until the story that builds it, so the menu has no dead buttons (Home arrived with CRM-H1). Leads arrived with CRM-L1.1a.
@@ -13,7 +13,7 @@ export const MENU_COUNT_CAP = 99;
 export const badgeText = (n: number): string | null => (n <= 0 ? null : n > MENU_COUNT_CAP ? `${MENU_COUNT_CAP}+` : String(n));
 
 export interface MenuItem {
-  key: "home" | "quotes" | "inbox" | "leads" | "accounts" | "reports" | "settings";
+  key: "home" | "quotes" | "precheck" | "inbox" | "leads" | "accounts" | "reports" | "settings";
   label: string;
   /** Where it opens, path and query, until its own epic ships. */
   to: string;
@@ -59,6 +59,9 @@ export const INBOX_PATH = "/inbox";
 /** The address of New quote (CRM-Q2.1, D-1709). Step 1 is at this address; once there is an opportunity the address names it (`/new-quote/<id>`). */
 export const NEW_QUOTE_PATH = "/new-quote";
 
+/** The pre-check (L-2.4, D-2536): a few answers against each PEO's published rules, before there is an account. */
+export const PRE_CHECK_PATH = "/pre-check";
+
 /** New quote leads the menu on every page (CRM-Q2.1). It is an action more than a section, so it is drawn apart from the sections and never marked current. */
 export const NEW_QUOTE_ITEM = { label: "New quote", to: NEW_QUOTE_PATH, icon: Plus } as const;
 
@@ -74,6 +77,8 @@ export const MENU_ITEMS: MenuItem[] = [
     countWords: (n) => `${n} open`,
     isCurrent: (pathname) => pathname === QUOTES_PATH || pathname.startsWith(`${QUOTES_PATH}/`) || isQueue(pathname) || pathname.startsWith("/advisor/submissions/"),
   },
+  // The pre-check (L-2.4). Nothing is kept there, so it has no number.
+  { key: "precheck", label: "Pre-check", to: PRE_CHECK_PATH, icon: ClipboardCheck, countKey: null, countWords: null, isCurrent: (pathname) => pathname === PRE_CHECK_PATH },
   // The inbox (CRM-E1.4): every message on the threads the person may see. Its number is the threads with new mail, PEO threads and conversations (D-695).
   { key: "inbox", label: "Inbox", to: INBOX_PATH, icon: Mail, countKey: "inbox", countWords: (n) => `${n} with new mail`, isCurrent: (pathname) => pathname === INBOX_PATH },
   // The leads table and, with slice 8.5, a lead's page (CRM-L1.1a). Its number is the open leads (New or Working) the person may see.

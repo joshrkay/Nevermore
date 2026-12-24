@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import type { PreCheckCarry } from "@/data/preCheck";
 import { AccountStep } from "./AccountStep";
 import { OpportunitySaved } from "./OpportunitySaved";
 
@@ -11,10 +12,12 @@ export interface NewQuoteClosed {
   opportunityId?: string;
 }
 
-export function NewQuoteDialog({ firmId, opportunityId, onClose, onContinue }: {
+export function NewQuoteDialog({ firmId, opportunityId, preCheck, onClose, onContinue }: {
   firmId: string;
   person: string;
   opportunityId?: string;
+  /** The pre-check's answers when Start a quote was chosen there (L-2.4): step 1 puts them on a new account. */
+  preCheck?: PreCheckCarry | null;
   onClose: (closed?: NewQuoteClosed) => void;
   /** Step 1 is saved and the agent chose Start the quote: the dialog goes on to step 2 on this opportunity (the host moves the address to it). */
   onContinue: (opportunityId: string) => void;
@@ -29,7 +32,7 @@ export function NewQuoteDialog({ firmId, opportunityId, onClose, onContinue }: {
         {opportunityId ? (
           <OpportunitySaved firmId={firmId} opportunityId={opportunityId} onClose={() => onClose({ opportunityId })} onWide={setWide} />
         ) : (
-          <AccountStep firmId={firmId} onSaved={(done) => onClose(done)} onContinue={onContinue} />
+          <AccountStep firmId={firmId} preCheck={preCheck ?? null} onSaved={(done) => onClose(done)} onContinue={onContinue} />
         )}
       </DialogContent>
     </Dialog>

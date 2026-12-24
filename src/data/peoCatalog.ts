@@ -62,12 +62,15 @@ const list = (items: readonly string[]) => items.join(", ");
  * employer stated with only what is sourced about the PEO: a rule that isn't sourced, or an answer not given yet,
  * is "can't tell yet", never a guess. Industry exclusions are checked only through the class codes an admin mapped
  * them to, never against the intake's free-text industry. `today` (YYYY-MM-DD) tells whether a rule's check is stale.
+ *
+ * `typed` is for the pre-check (L-2.4), which has no intake: its class codes stand in for a census's, and the sentences speak of the employer, not a census.
  */
-export function peoFit(data: ChamberData, peo: PeoRecord, today: string): PeoFitCheck[] {
+export function peoFit(data: ChamberData, peo: PeoRecord, today: string, typed?: { classCodes: readonly string[] }): PeoFitCheck[] {
   const profile = peo.profile ?? null;
   const name = peo.name;
   // The census's workers' comp class codes, each once: how PEOs screen hazard.
-  const codes = [...new Set(data.census.map((e) => e.class_code?.trim()).filter((c): c is string => !!c))];
+  const codes = [...new Set(typed ? typed.classCodes : data.census.map((e) => e.class_code?.trim()).filter((c): c is string => !!c))];
+  const noCodes = typed ? "this employer's class codes aren't given yet" : "this employer's census has no class codes yet";
 
   return FIT_RULES.map((rule): PeoFitCheck => {
     const label = capitalised(PART_LABELS[rule]);
@@ -103,29 +106,29 @@ export function peoFit(data: ChamberData, peo: PeoRecord, today: string): PeoFit
         const hit = industries.find((i) => (mapping[i] ?? []).some((c) => codes.includes(c)));
         if (hit) {
           const found = mapping[hit].filter((c) => codes.includes(c));
-          return check("does_not_meet", `${name} won't take ${hit} (${codesPhrase(mapping[hit])}); this employer's census has ${list(found)}.`);
+          return check("does_not_meet", `${name} won't take ${hit} (${codesPhrase(mapping[hit])}); ${typed ? "this employer" : "this employer's census"} has ${list(found)}.`);
         }
         const unmapped = industries.filter((i) => !(mapping[i]?.length));
         if (unmapped.length > 0) {
           const one = unmapped.length === 1;
           return check("unknown", `${name} won't take ${list(unmapped)}; no class codes are mapped to ${one ? "it" : "them"} yet, so ${one ? "it" : "they"} can't be checked.`);
         }
-        if (codes.length === 0) return check("unknown", `${name} won't take ${list(industries)}; this employer's census has no class codes yet.`);
+        if (codes.length === 0) return check("unknown", `${name} won't take ${list(industries)}; ${noCodes}.`);
         return check("meets", `None of this employer's class codes (${list(codes)}) is in an industry ${name} won't take.`);
       }
       case "excluded_class_codes": {
         const excluded = value as string[];
         if (excluded.length === 0) return check("meets", `${name} excludes no class codes.`);
-        if (codes.length === 0) return check("unknown", `${name} excludes ${codesPhrase(excluded)}; this employer's census has no class codes yet.`);
+        if (codes.length === 0) return check("unknown", `${name} excludes ${codesPhrase(excluded)}; ${noCodes}.`);
         const found = codes.filter((c) => excluded.includes(c));
         return found.length > 0
-          ? check("does_not_meet", `${name} excludes ${codesPhrase(found)}, which ${found.length === 1 ? "is" : "are"} on this employer's census.`)
-          : check("meets", `${name} excludes ${codesPhrase(excluded)}; none is on this employer's census (${list(codes)}).`);
+          ? check("does_not_meet", `${name} excludes ${codesPhrase(found)}, ${typed ? "which this employer has" : `which ${found.length === 1 ? "is" : "are"} on this employer's census`}.`)
+          : check("meets", `${name} excludes ${codesPhrase(excluded)}; none is ${typed ? "one of this employer's" : "on this employer's census"} (${list(codes)}).`);
       }
       case "min_enrolment_percent":
         // Minimum participation: the intake doesn't yet hold how many employees are eligible for the health plan or
         // how many will enrol, and nothing else (coverage tiers, waivers, headcount) stands in for them.
-        return check("unknown", `${name} needs ${value}% of employees eligible for the health plan to enrol; the intake doesn't hold how many are eligible or how many will enrol yet.`);
+        return check("unknown", `${name} needs ${value}% of employees eligible for the health plan to enrol; ${typed ? "this check doesn't ask" : "the intake doesn't hold"} how many are eligible or how many will enrol${typed ? "" : " yet"}.`);
       case "max_experience_mod": {
         // The employer's current mod only (wc_experience_mod): a loss history year's mod is history, never stands in for it.
         const max = value as number;

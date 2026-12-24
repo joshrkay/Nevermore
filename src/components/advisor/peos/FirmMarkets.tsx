@@ -5,10 +5,12 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { LINE_LABELS, lineOf, MARKET_WORDS, QUOTE_LINES, type QuoteLine } from "@/data/lines";
 import {
-  addFirmMarketContact, answerMarketRequest, loadAdminMarketRequests, loadFirmMarketContacts, loadFirmMarketRequests, removeFirmMarketContact, requestMarket,
+  addFirmMarketContact, answerMarketRequest, loadAdminMarketRequests, loadFirmMarketContacts, loadFirmMarketContracts, loadFirmMarketRequests, removeFirmMarketContact,
+  requestMarket, setFirmMarketContract,
   type FirmMarketContact, type MarketRequest,
 } from "@/lib/marketApi";
 import { LoadFailed } from "@/components/workspace/states";
+import { contractLine, type FirmMarketContract } from "@/data/firmContracts";
 import { failureWords, SaveFailed } from "@/components/workspace/form";
 import { buttonClass, inputClass, primaryClass } from "./shared";
 
@@ -119,6 +121,94 @@ export const FirmMarketContacts = ({ firmId, peoId, peoName, canChange }: { firm
           <button type="submit" disabled={busy} className={primaryClass}>Add contact</button>
         </form>
       )}
+    </section>
+  );
+};
+
+type Say = "yes" | "no" | "unsaid";
+const SAY_WORDS: Record<Say, string> = { yes: "Contracted", no: "Not contracted", unsaid: "Not said" };
+
+/** The form an owner says it in, started from what is saved. */
+const ContractForm = ({ firmId, peoId, peoName, saved, onSaved }: { firmId: string; peoId: number; peoName: string; saved: FirmMarketContract | undefined; onSaved: () => void }) => {
+  const id = useId();
+  const [say, setSay] = useState<Say>(saved ? (saved.contracted ? "yes" : "no") : "unsaid");
+  const [partnerCode, setPartnerCode] = useState(saved?.partnerCode ?? "");
+  const [referralTool, setReferralTool] = useState(saved?.referralTool ?? "");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setProblem(null);
+    try {
+      await setFirmMarketContract(firmId, peoId, { contracted: say === "unsaid" ? null : say === "yes", partnerCode, referralTool });
+      toast.success(`Saved for ${peoName}: ${SAY_WORDS[say].toLowerCase()}.`);
+      onSaved();
+    } catch (err) {
+      setProblem(failureWords(err, "That wasn't saved. Check your connection and try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => void save(e)} className="space-y-3" aria-label={`Your firm's contract with ${peoName}`}>
+      <fieldset className="flex flex-wrap gap-x-6">
+        <legend className="text-sm font-medium">{`Does your firm have a contract with ${peoName}?`}</legend>
+        {(Object.keys(SAY_WORDS) as Say[]).map((s) => (
+          <label key={s} className="flex items-center gap-2 min-h-11 text-sm">
+            <input type="radio" name={`${id}-say`} checked={say === s} onChange={() => setSay(s)} /> {SAY_WORDS[s]}
+          </label>
+        ))}
+      </fieldset>
+      {say !== "unsaid" && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {say === "yes" && (
+            <div className="space-y-1">
+              <label htmlFor={`${id}-code`} className="text-sm font-medium">{`The code ${peoName} gave your firm`}</label>
+              <input id={`${id}-code`} maxLength={60} value={partnerCode} onChange={(e) => setPartnerCode(e.target.value)} className={inputClass} autoComplete="off" />
+            </div>
+          )}
+          <div className="space-y-1">
+            <label htmlFor={`${id}-tool`} className="text-sm font-medium">Its own referral tool, if it asks you to use one</label>
+            <input id={`${id}-tool`} maxLength={200} value={referralTool} onChange={(e) => setReferralTool(e.target.value)} className={inputClass} autoComplete="off" />
+          </div>
+        </div>
+      )}
+      <SaveFailed message={problem} className="font-normal" />
+      <button type="submit" disabled={busy} className={primaryClass}>Save</button>
+    </form>
+  );
+};
+
+/**
+ * Whether the firm has its own contract with this PEO or carrier (Q-1.3, D-2530): the firm's word, unchecked. An owner says it and every member reads it. Those
+ * contracted are listed first when the firm sends and in the pre-check.
+ */
+export const FirmMarketContractSection = ({ firmId, peoId, peoName }: { firmId: string; peoId: number; peoName: string }) => {
+  const id = useId();
+  const read = useCallback(async () => [await loadFirmMarketContracts(firmId)], [firmId]);
+  const [load, again] = useRows(read);
+  const list = load.kind === "ready" ? load.rows[0] : null;
+  const saved = list?.contracts.find((c) => c.peoId === peoId);
+  return (
+    <section aria-labelledby={`${id}-heading`} className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-4 min-w-0">
+      <div>
+        <h2 id={`${id}-heading`} className="font-display text-xl font-bold">Your firm's contract with {peoName}</h2>
+        <p className="text-sm text-muted-foreground">Only your firm sees this. The ones you have a contract with come first when you send and in the pre-check.</p>
+      </div>
+      {load.kind === "loading" && <Loading what="your firm's contracts" />}
+      {load.kind === "error" && <LoadFailed error={load.error} what="your firm's contracts" onRetry={again} />}
+      {list && (list.canChange ? (
+        <ContractForm key={JSON.stringify(saved ?? null)} firmId={firmId} peoId={peoId} peoName={peoName} saved={saved} onSaved={again} />
+      ) : (
+        <div className="text-sm space-y-1">
+          <p>{contractLine(saved) ?? "Not said"}</p>
+          {saved?.referralTool && <p>{`Its referral tool: ${saved.referralTool}`}</p>}
+          <p className="text-muted-foreground">An owner of your firm can change this.</p>
+        </div>
+      ))}
     </section>
   );
 };

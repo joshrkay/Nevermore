@@ -240,6 +240,14 @@ _Avoid_: rep, PEO rep, underwriter (an underwriter is one kind of PEO contact)
 A person one firm deals with at a listed PEO or carrier: their name, an email address, and a role and phone when given. It is the firm's own: every member of the firm reads it, any member adds or removes one, and no other firm sees it. A firm keeps at most ten at one PEO or carrier. When that firm sends there, its own contacts are offered first and the **PEO contacts** of the profile in use after them; an address the firm keeps is offered once, as the firm names it. Kept on the PEOs page, under the PEO or carrier.
 _Avoid_: my contact (it is the firm's), PEO contact (that is the profile's, the same for every firm), contact on its own (a **Contact** is a person at an account)
 
+**Firm's contract** (code: `firm_market_contracts`, `set_firm_market_contract`, `FirmMarketContractSection`; Q-1.3, D-2530 to D-2535):
+What a firm says about its own contract with a listed PEO or carrier: contracted, not contracted, or not said. With it go the code the PEO gave the firm and the PEO's own referral tool, when it has one. An owner says it and every member reads it; nobody checks it. Contracted PEOs come first when the firm sends and in the **Pre-check**, and a send to one marked not contracted is warned about, never stopped.
+_Avoid_: appointment, appointed, partner, agreement status
+
+**Pre-check** (code: `preCheck.ts`, `PreCheckPage`; L-2.4, D-2536 to D-2541):
+A few answers about a business run through the same **Eligibility checks** as an intake, before there is an account or an intake. It checks published rules only, ranks nothing, shows no price, and stores nothing until Start a quote. It is not a PEO's answer.
+_Avoid_: quick quote, estimate, appetite check, qualification
+
 **Request for a PEO or carrier** (code: `market_requests`, `request_market`, `admin_answer_market_request`, `AskForMarket`; BR-1.4, D-2104 to D-2106):
 A firm's ask for a PEO or carrier that isn't listed: its name, what it quotes, and, when given, who the firm deals with there and a note. Any member asks, on the PEOs page; the firm reads its own requests and no other firm's. A platform admin answers each once: listed, naming the PEO or carrier on the list it now is, or not, with the reason the firm reads. One open request for a name and line by a firm at a time.
 _Avoid_: market request (on a screen), suggestion, ticket

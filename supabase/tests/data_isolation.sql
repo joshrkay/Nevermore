@@ -293,6 +293,7 @@
 \i supabase/migrations/20261212100000_account_industry_code.sql
 \i supabase/migrations/20261223090000_broker_documents.sql
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
+\i supabase/migrations/20261224100000_firm_market_contracts.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -865,6 +866,7 @@ BEGIN
     INSERT INTO public.peo_requests (name, email, peo_name) VALUES ('Fixture PEO contact', 'fixture@peo.example', 'Fixture PEO');
     -- Sendable: a contact of the firm's at a seeded PEO, a request for a market, and a licence on record.
     INSERT INTO public.firm_market_contacts (firm_id, peo_id, name, email) SELECT fid, p.id, 'Fixture contact', 'fixture@market.example' FROM public.peos p ORDER BY p.id LIMIT 1;
+    INSERT INTO public.firm_market_contracts (firm_id, peo_id, contracted) SELECT fid, p.id, true FROM public.peos p ORDER BY p.id LIMIT 1;
     INSERT INTO public.market_requests (firm_id, name, line) VALUES (fid, 'Fixture Unlisted PEO', 'peo');
     INSERT INTO public.firm_licences (firm_id, state, line) VALUES (fid, 'TX', 'property_casualty');
     -- Templates (BR-3.5): the firm's own opening text for a follow-up.
@@ -1109,6 +1111,9 @@ INSERT INTO matrix VALUES
 -- Templates (BR-3.5, 20261203090000): closed to the API; read through firm_message_templates, written by an owner through set_firm_message_template.
 INSERT INTO matrix VALUES
   ('public.firm_message_templates',                     '{}', NULL);
+-- Contracts (Q-1.3, 20261224100000): closed to the API; read through firm_market_contracts_list, written by an owner through set_firm_market_contract.
+INSERT INTO matrix VALUES
+  ('public.firm_market_contracts',                      '{}', NULL);
 -- A person's own settings for the daily summary (BR-3.3, 20261129090000): closed to the API, read and changed through functions about the caller only
 -- (supabase/tests/daily_summary.sql). The first firm's advisor has a row.
 INSERT INTO public.member_settings (user_id, time_zone) VALUES (pg_temp.id('advisor'), 'America/Chicago');
@@ -1834,6 +1839,8 @@ INSERT INTO callable VALUES
   ('admin_market_requests()', 'admin', 'SELECT public.admin_market_requests()', 'every firm''s requests for a market, for platform admins only: they keep the list of markets'),
   ('admin_answer_market_request(p_request_id bigint, p_listed boolean, p_answer text, p_peo_id bigint)', 'admin', 'SELECT public.admin_answer_market_request(0, false, ''probe'', NULL)',
    'a platform admin answers a firm''s request for a market, once'),
+  ('set_firm_market_contract(p_firm_id uuid, p_peo_id bigint, p_contracted boolean, p_partner_code text, p_referral_tool text)', 'own', NULL, 'a current owner of the firm the call acts for says whether it has a contract with a market; 42501 for every other caller'),
+  ('firm_market_contracts_list(p_firm_id uuid)', 'own', NULL, 'a current member of the firm the call acts for reads which markets that firm has a contract with; 42501 for anyone else'),
   ('set_firm_npn(p_firm_id uuid, p_npn text)', 'own', NULL, 'a current owner of the firm the call acts for sets its National Producer Number; 42501 for every other caller'),
   ('add_firm_licence(p_firm_id uuid, p_state text, p_line text, p_licence_number text, p_expires_on date)', 'own', NULL,
    'a current owner of the firm the call acts for records a licence of that firm''s; 42501 for every other caller'),
@@ -2835,8 +2842,12 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
    ARRAY['42501', 'PT404', 'P0002'], '"name": "Probe"'),
   ('firm_market_requests', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_market_requests({firm}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:array$'),
   ('request_market', 'advisor', 'by_id', $$SELECT public.request_market({firm}, 'Probe ' || gen_random_uuid(), 'peo', NULL, NULL, NULL)::text$$, ARRAY['42501', 'PT404', 'P0002'], '"status": "open"'),
+  ('firm_market_contracts_list', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_market_contracts_list({firm}) -> 'contracts')$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:array$'),
   ('firm_licence_record', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_licence_record({firm}) -> 'licences')$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:array$');
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
+  ('set_firm_market_contract', 'admin', 'by_id',
+   $$SELECT 'set' || public.set_firm_market_contract({firm}, (SELECT (c ->> 'peo_id')::bigint FROM jsonb_array_elements(public.firm_market_contracts_list({firm}) -> 'contracts') c LIMIT 1), true, 'P-1', NULL)::text$$,
+   ARRAY['42501', 'PT404', 'P0002'], '^ok:set$', ARRAY['admin', 'owner_b']),
   ('set_firm_npn', 'admin', 'by_id', $$SELECT 'set' || public.set_firm_npn({firm}, '7654321')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$', ARRAY['admin', 'owner_b']),
   ('add_firm_licence', 'admin', 'by_id',
    $$SELECT public.add_firm_licence({firm}, 'Q' || chr(65 + jsonb_array_length(public.firm_licence_record({firm}) -> 'licences')), 'life_health', NULL, NULL)::text$$,
@@ -4007,6 +4018,9 @@ INSERT INTO registry (src, scope, why, make_row, member_reads, move_to) VALUES
   ('public.firm_market_contacts', 'firm', 'its own firm_id; closed to the API, read through firm_market_contacts_list and the composer''s read, written through add_firm_market_contact',
    $m$INSERT INTO public.firm_market_contacts (firm_id, peo_id, name, email) SELECT {firm}, p.id, 'Probe {tag}', lower('probe-{tag}@example.test') FROM public.peos p ORDER BY p.id LIMIT 1 RETURNING ctid::text$m$, false,
    'firm_id = {firm}'),
+  ('public.firm_market_contracts', 'firm', 'its own firm_id, one row for a market; closed to the API, read through firm_market_contracts_list, written by an owner through set_firm_market_contract',
+   $m$INSERT INTO public.firm_market_contracts (firm_id, peo_id, contracted) SELECT {firm}, p.id, false FROM public.peos p ORDER BY p.id DESC LIMIT 1 ON CONFLICT (firm_id, peo_id) DO UPDATE SET contracted = false RETURNING ctid::text$m$, false,
+   'firm_id = {firm}'),
   ('public.market_requests', 'firm', 'its own firm_id; closed to the API, read through firm_market_requests by the firm and admin_market_requests by a platform admin, written through request_market',
    $m$INSERT INTO public.market_requests (firm_id, name, line) VALUES ({firm}, 'Probe {tag}', 'peo') RETURNING ctid::text$m$, false,
    'firm_id = {firm}'),
@@ -5070,6 +5084,8 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('firm_market_requests', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s requests and their answers; refused for anyone else'),
   ('admin_market_requests', 'platform_wide', 'every firm''s requests for a market, with the firm''s name: platform admins keep the list of markets, so only they read what is asked of it'),
   ('admin_answer_market_request', 'platform_wide', 'a platform admin answers a firm''s request for a market, once'),
+  ('set_firm_market_contract', 'firm_scoped', 'a current owner of the firm the call acts for says whether it has a contract with a market; refused for every other caller'),
+  ('firm_market_contracts_list', 'firm_scoped', 'a current member of the firm the call acts for reads which markets that firm has a contract with; refused for anyone else'),
   ('set_firm_npn', 'firm_scoped', 'a current owner of the firm the call acts for sets its National Producer Number; refused for every other caller'),
   ('add_firm_licence', 'firm_scoped', 'a current owner of the firm the call acts for records a licence of that firm''s; refused for every other caller'),
   ('remove_firm_licence', 'firm_scoped', 'a current owner of the firm the call acts for removes one of that firm''s licences; PT404 for another firm''s as for one that is not there'),

@@ -17,6 +17,10 @@ vi.mock("@/lib/peoSendApi", () => ({
 const loadRegisteredElsewhere = vi.fn();
 vi.mock("@/lib/peoRegistrationsApi", () => ({ loadRegisteredElsewhere: (...a: unknown[]) => loadRegisteredElsewhere(...a) }));
 
+const loadFirmMarketContracts = vi.fn();
+vi.mock("@/lib/marketApi", () => ({ loadFirmMarketContracts: (...a: unknown[]) => loadFirmMarketContracts(...a) }));
+
+const { WorkspaceContext } = await import("@/components/workspace/workspaceContext");
 const { default: SendToPeo } = await import("./SendToPeo");
 
 const CONNECTED = { mailbox: { connected: true, address: "sam@acme.example" }, contacts: [{ name: "Dana Lee", role: "Underwriter", email: "dana@insperity.example" }], reply_address: null };
@@ -34,6 +38,27 @@ describe("SendToPeo", () => {
     sendToPeo.mockReset();
     loadRegisteredElsewhere.mockReset();
     loadRegisteredElsewhere.mockResolvedValue([]);
+  });
+
+  // Break caught (Q-1.3): a send to a PEO the firm has no contract with, or one that wants its own referral tool used first, with nothing said before it.
+  it("says before the send that the firm has no contract with this PEO, and the referral tool to use first", async () => {
+    loadPeoSendContext.mockResolvedValue(CONNECTED);
+    fetchMyMailbox.mockResolvedValue({ connected: true, provider: "google", address: "sam@acme.example" });
+    loadFirmMarketContracts.mockResolvedValue({ canChange: false, contracts: [
+      { peoId: 7, peoName: "Insperity", contracted: false, partnerCode: null, referralTool: "Referral desk" },
+      { peoId: 8, peoName: "TriNet", contracted: false, partnerCode: null, referralTool: "TriNet portal" },
+    ] });
+    render(
+      <WorkspaceContext.Provider value={{ firm: { id: "f1", name: "Acme", address: "acme" }, role: "Agent", isOwner: false, isSupport: false, supportEndsAt: null, supportSessionId: null, isPlatformAdmin: false, person: "Sam" }}>
+        <SendToPeo {...props} />
+      </WorkspaceContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Send to Insperity" }));
+    const form = await screen.findByRole("form", { name: "Send to Insperity" });
+    expect(await within(form).findByText("Your firm says it has no contract with Insperity, so the firm may not be paid for it. You can still send.")).toBeInTheDocument();
+    expect(within(form).getByText("Register the referral with Insperity first: Referral desk.")).toBeInTheDocument();
+    expect(form).not.toHaveTextContent("TriNet");
+    expect(within(form).getByRole("button", { name: "Send" })).toBeEnabled();
   });
 
   // Break caught (Q-2.2, D-604): an advisor sends an employer another firm already registered with this PEO without being told, is told who, is told

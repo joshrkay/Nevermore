@@ -8,7 +8,7 @@ import { localToday } from "@/data/peoProfiles";
 import { fetchHasPlatformRole, fetchIsAdmin, loadPeoCatalogDirectory, loadPeoDirectory, type PeoDirectoryEntry } from "@/lib/advisorApi";
 import AddPeoForm from "@/components/advisor/peos/AddPeoForm";
 import { LoadFailed } from "@/components/workspace/states";
-import { AdminMarketRequests, AskForMarket, FirmMarketContacts } from "@/components/advisor/peos/FirmMarkets";
+import { AdminMarketRequests, AskForMarket, FirmMarketContacts, FirmMarketContractSection } from "@/components/advisor/peos/FirmMarkets";
 import { WorkspaceContext } from "@/components/workspace/workspaceContext";
 
 type Load = { kind: "loading" } | { kind: "error"; error: Error } | { kind: "ready"; peos: PeoDirectoryEntry[]; isAdmin: boolean; catalogue: boolean };
@@ -105,6 +105,7 @@ const AdvisorPeosPage = () => {
             </div>
             <div className="space-y-6 min-w-0">
               {selected && <PeoPanel key={selected.id} peo={selected} isAdmin={load.isAdmin} showContacts={!load.catalogue} today={today} onChanged={reload} />}
+              {selected && firm && selected.listed && <FirmMarketContractSection key={`contract-${selected.id}`} firmId={firm.id} peoId={selected.id} peoName={selected.name} />}
               {selected && firm && selected.listed && <FirmMarketContacts key={`contacts-${selected.id}`} firmId={firm.id} peoId={selected.id} peoName={selected.name} canChange />}
               {firm && <AskForMarket firmId={firm.id} canChange />}
             </div>

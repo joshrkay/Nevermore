@@ -43,6 +43,7 @@ const LeadsPage = lazy(() => import("./pages/leads/LeadsPage"));
 const InboxPage = lazy(() => import("./pages/inbox/InboxPage"));
 const HomePage = lazy(() => import("./pages/home/HomePage"));
 const ImportPage = lazy(() => import("./pages/import/ImportPage"));
+const PreCheckPage = lazy(() => import("./pages/precheck/PreCheckPage"));
 const ReportsPage = lazy(() => import("./pages/reports/ReportsPage"));
 const QuotesPage = lazy(() => import("./pages/quotes/QuotesPage"));
 const AccountPage = lazy(() => import("./pages/accounts/AccountPage"));
@@ -121,6 +122,7 @@ const AppRoutes = () => (
                   <Route path="/import" element={<ImportPage />} />
                   {/* Reports (BR-6.1, CRM-R1.1): the pipeline, quotes by market, won and lost, renewals and commission. */}
                   <Route path="/reports" element={<ReportsPage />} />
+                  <Route path="/pre-check" element={<PreCheckPage />} />
                   <Route path="/advisor" element={<AdvisorDashboardPage />} />
                   <Route path="/advisor/submissions/:id" element={<AdvisorSubmissionPage />} />
                   <Route path="/inbox" element={<InboxPage />} />
