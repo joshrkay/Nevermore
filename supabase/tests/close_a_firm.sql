@@ -252,6 +252,7 @@
 \i supabase/migrations/20261226100000_peo_portal.sql
 \i supabase/migrations/20261226110000_closing_plan_brought_quotes.sql
 \i supabase/migrations/20261227090000_quote_fee_includes.sql
+\i supabase/migrations/20261227100000_client_payroll_taxes.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);

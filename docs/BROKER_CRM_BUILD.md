@@ -2099,7 +2099,7 @@ joshrkay/Nevermore#87. Migration `20261226100000_peo_portal.sql`, the edge funct
 
 ## A fee that holds other costs
 
-`docs/adr/0038`. Migration `20261227090000_quote_fee_includes.sql`; tests `supabase/tests/brought_quotes.sql` (3b), `supabase/tests/client_quotes.sql` (3) and `src/lib/annualTotal.test.ts`. `read-quote-document` is redeployed with it, after the migration.
+`docs/adr/0038`. Migrations `20261227090000_quote_fee_includes.sql` and `20261227100000_client_payroll_taxes.sql`; tests `supabase/tests/brought_quotes.sql` (3b), `supabase/tests/client_quotes.sql` (3) and `src/lib/annualTotal.test.ts`. `read-quote-document` is redeployed with it, after the migration.
 
 | Decision | What was decided |
 | --- | --- |

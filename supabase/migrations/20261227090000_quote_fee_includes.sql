@@ -323,13 +323,6 @@ BEGIN
       -- Summed from the employer's own certified answers, as the broker's screen has it.
       'basis', (SELECT public.quote_comparison_basis(c.chamber_data, c.recorded_at) FROM public.chamber_certifications c
                 WHERE c.session_id = s.id AND c.superseded_at IS NULL ORDER BY c.recorded_at DESC, c.id DESC LIMIT 1),
-      -- Whether the broker's comparison counts the payroll taxes: one of its quotes, shared or not, holds them in its fee (showsPayrollTaxes, src/lib/annualTotal.ts). Only
-      -- yes or no is said, never whose, so the employer's totals are the ones their broker sees.
-      'payroll_taxes', EXISTS (SELECT 1 FROM public.quote_requests q
-                               CROSS JOIN LATERAL (SELECT x.fee_includes FROM public.quotes x WHERE x.quote_request_id = q.id ORDER BY x.id DESC LIMIT 1) cq
-                               WHERE q.session_id = s.id AND 'payroll_taxes' = ANY (cq.fee_includes))
-                    OR EXISTS (SELECT 1 FROM public.opportunities o JOIN public.brought_quotes b ON b.opportunity_id = o.id
-                               WHERE o.intake_id = s.id AND 'payroll_taxes' = ANY (b.fee_includes)),
       -- A PEO withdrawn since the broker shared is left out: the employer said it may not have them.
       'columns', COALESCE((
         SELECT jsonb_agg(jsonb_build_object('quote_request_id', q.id, 'peo_name', q.peo_name, 'status', q.status, 'quote', jsonb_build_object(
