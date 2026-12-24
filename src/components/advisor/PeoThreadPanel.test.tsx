@@ -367,6 +367,31 @@ describe("PeoThreadPanel", () => {
     expect(screen.queryByText(/Change log/)).not.toBeInTheDocument();
   });
 
+  // R-1.1. Catches: a broker who can't tell the PEO opened the link, or takes an address typed on the page for one that was checked.
+  it("shows the link being opened, and that an answer given on it has an unchecked address", () => {
+    panel({
+      events: [event({ id: 2, field: "bundle_open", old_value: null, new_value: "Version 3", changed_by: null, changed_by_email: null, changed_at: "2026-11-12T09:00:00Z" })],
+      messages: [message({ id: 1, via_link: true, subject: "Answer from the bundle link", body_text: "What is the renewal date?" })],
+    });
+    fireEvent.click(screen.getByRole("button", { name: /TriNet/ }));
+    const thread = screen.getByRole("list", { name: "TriNet thread, newest first" });
+    expect(thread).toHaveTextContent("The bundle link was opened. Version 3.");
+    expect(thread).toHaveTextContent("From the bundle link, address not checked");
+    expect(thread).toHaveTextContent("What is the renewal date?");
+    expect(screen.queryByText(/Change log/)).not.toBeInTheDocument();
+  });
+
+  // #87. Catches: a view or a download in the PEO portal missing from the thread, or shown without saying who it was.
+  it("shows who opened and downloaded in the PEO portal", () => {
+    const dana = { old_value: null, changed_by: "u-dana", changed_by_email: "dana@peo.test", changed_at: "2026-11-12T09:00:00Z" };
+    panel({ events: [event({ id: 3, field: "portal_open", new_value: "Version 3", ...dana }), event({ id: 4, field: "portal_download", new_value: "The packet (packet.pdf)", ...dana })] });
+    fireEvent.click(screen.getByRole("button", { name: /TriNet/ }));
+    const thread = screen.getByRole("list", { name: "TriNet thread, newest first" });
+    expect(thread).toHaveTextContent("dana@peo.test opened it in the PEO portal. Version 3.");
+    expect(thread).toHaveTextContent("dana@peo.test downloaded The packet (packet.pdf) in the PEO portal.");
+    expect(screen.queryByText(/Change log/)).not.toBeInTheDocument();
+  });
+
   // N-1.3. Break caught: an agent who asked the employer about a PEO's question and finds no sign of it on the PEO's thread, so asks twice or forgets to answer the PEO.
   describe("the employer asked about an open question", () => {
     const asked = { id: 5, session_id: "s1", message: "How many of your employees work part time?", fields: ["census"], extra_questions: [], requested_by: "a1", requested_by_email: "adv@example.com", requested_at: "2026-11-12T16:00:00Z" };

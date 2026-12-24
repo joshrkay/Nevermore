@@ -36,7 +36,7 @@ export function QuoteSendActions({ request, messages, needs, companyName, return
     .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at))[0];
   if (!detail?.submission || !certified || certified.cantTell || !peo) return null;
   const fileId = detail.fileId ?? "No File ID";
-  const issueLink = peoLinkIssuer({
+  const issueLink = peoLinkIssuer(detail.id, {
     audience: "advisor", peo, catalog: needs.catalog, intake: certified.intake, documents: certified.documents,
     submission: detail.submission, fileId, version: certified.version, changedSince: certified.changedSince, today: localToday(),
   });

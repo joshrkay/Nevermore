@@ -1,7 +1,11 @@
 import type { CensusEmployee, ChamberData } from "@/data/chamberTypes";
 import { censusAge, censusGaps, censusPay, classificationLabel, isAssumed } from "@/data/census";
 import { motion } from "framer-motion";
-import type { FieldAction, ProvenanceMap } from "@/data/provenance";
+import { withCensusRow } from "@/data/censusEdit";
+import { employerHolds, type FieldAction, type ProvenanceMap } from "@/data/provenance";
+import { useState } from "react";
+import { useBrokerEntry } from "./BrokerEntryContext";
+import CensusRowEditor from "./CensusRowEditor";
 import ProvenanceField from "./ProvenanceField";
 
 interface CensusWorkspaceTabProps {
@@ -21,6 +25,11 @@ const worksiteCell = (emp: CensusEmployee): string => {
 
 const CensusWorkspaceTab = ({ data, isDemo, provenance = {}, onAction }: CensusWorkspaceTabProps) => {
   const { census } = data;
+  const broker = useBrokerEntry();
+  const [editing, setEditing] = useState<CensusEmployee | null>(null);
+  // One row corrected by hand (K-2.4): not while the client holds the census and a broker is looking, and not while two censuses disagree.
+  const conflicting = provenance.census?.status === "conflicting";
+  const canEdit = !isDemo && onAction !== undefined && !conflicting && !(broker && employerHolds({ data, provenance }, "census"));
   const withGaps = census.filter((e) => censusGaps(e).length > 0).length;
 
   return (
@@ -71,6 +80,7 @@ const CensusWorkspaceTab = ({ data, isDemo, provenance = {}, onAction }: CensusW
                   <th className="text-left px-3 py-2 text-muted-foreground font-medium">Tier</th>
                   <th className="text-left px-3 py-2 text-muted-foreground font-medium">COBRA</th>
                   <th className="text-left px-3 py-2 text-muted-foreground font-medium">WC code</th>
+                  {canEdit && <th className="px-3 py-2"><span className="sr-only">Correct</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -122,12 +132,31 @@ const CensusWorkspaceTab = ({ data, isDemo, provenance = {}, onAction }: CensusW
                       <td className="px-3 py-2 font-mono">{emp.coverage_tier ?? "—"}</td>
                       <td className="px-3 py-2">{emp.cobra === undefined ? "—" : emp.cobra ? "Yes" : "No"}</td>
                       <td className="px-3 py-2 font-mono">{emp.class_code ?? "—"}</td>
+                      {canEdit && (
+                        <td className="px-3 py-2">
+                          <button type="button" onClick={() => setEditing(emp)} aria-label={`Correct ${emp.first_name} ${emp.last_name}`.trim()} className="text-muted-foreground hover:text-foreground hover:underline">
+                            Correct
+                          </button>
+                        </td>
+                      )}
                     </motion.tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          {editing && canEdit && (
+            <CensusRowEditor
+              key={editing.id}
+              row={editing}
+              note={broker ? "Your client sees what you corrected before they certify." : provenance.census?.status === "confirmed" ? "The rest of the census stays as it is." : "Saving also confirms the census as a whole."}
+              onClose={() => setEditing(null)}
+              onSave={(row) => {
+                onAction!({ type: "edit", field: "census", value: withCensusRow(census, row) });
+                setEditing(null);
+              }}
+            />
+          )}
         </>
       )}
     </div>

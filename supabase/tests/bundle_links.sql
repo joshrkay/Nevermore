@@ -214,6 +214,37 @@
 \i supabase/migrations/20261125100000_reply_suggestions.sql
 \i supabase/migrations/20261125110000_quote_comparison.sql
 \i supabase/migrations/20261125120000_question_requests.sql
+\i supabase/migrations/20261125130000_broker_save_whole_form.sql
+\i supabase/migrations/20261125140000_opportunity_intake_started_by_firm.sql
+\i supabase/migrations/20261125150000_firm_started_intakes_do_not_expire.sql
+\i supabase/migrations/20261126090000_lines.sql
+\i supabase/migrations/20261127090000_sendable.sql
+\i supabase/migrations/20261128090000_home.sql
+\i supabase/migrations/20261129090000_daily_summary.sql
+\i supabase/migrations/20261130090000_import.sql
+\i supabase/migrations/20261201090000_roles_teams_visibility.sql
+\i supabase/migrations/20261202090000_lead_duplicates.sql
+\i supabase/migrations/20261203090000_templates_and_reply.sql
+\i supabase/migrations/20261204090000_reports.sql
+\i supabase/migrations/20261205090000_search_leads.sql
+\i supabase/migrations/20261206090000_lead_labels_column.sql
+\i supabase/migrations/20261207090000_merge_leads.sql
+\i supabase/migrations/20261208090000_email_settings.sql
+\i supabase/migrations/20261209090000_new_quote_entries.sql
+\i supabase/migrations/20261210090000_peo_requests.sql
+\i supabase/migrations/20261210100000_firm_signup_source.sql
+\i supabase/migrations/20261210110000_peo_request_alert.sql
+\i supabase/migrations/20261210120000_comparison_basis.sql
+\i supabase/migrations/20261211090000_convert_matches_without_a_state.sql
+\i supabase/migrations/20261212090000_peo_appetite_rules.sql
+\i supabase/migrations/20261212100000_account_industry_code.sql
+\i supabase/migrations/20261223090000_broker_documents.sql
+\i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
+\i supabase/migrations/20261224090000_client_comparison.sql
+\i supabase/migrations/20261224100000_firm_market_contracts.sql
+\i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
+\i supabase/migrations/20261225090000_packet_firm.sql
+\i supabase/migrations/20261225100000_bundle_link_answers.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -791,6 +822,80 @@ BEGIN
                                                        ('bundle-links', pg_temp.qr('zed_justworks') || '/' || folder || '/1-packet.pdf');
   PERFORM pg_temp.is((SELECT string_agg(name, ',') FROM public.intake_stored_files(pg_temp.id('reyes'), pg_temp.id('p_reyes')) WHERE bucket = 'bundle-links' AND name LIKE '%/' || folder || '/%'),
                      pg_temp.qr('reyes_insperity') || '/' || folder || '/1-packet.pdf', 'the intake''s own link files, and not another''s');
+END $$;
+
+-- ---------- 25. An open is on the timeline, once a visit, and says which search it is for ----------
+-- Catches: a broker who can't tell whether the PEO ever opened the link (R-1.1), or a timeline filled by one person reloading the page.
+DO $$
+DECLARE live text; q bigint := pg_temp.qr('reyes_insperity'); r jsonb;
+BEGIN
+  PERFORM pg_temp.as_user('acme_agent', 'acme-brokers');
+  r := public.issue_bundle_link(q, 1, gen_random_uuid(), pg_temp.files());
+  PERFORM pg_temp.as_owner();
+  live := pg_temp.h(r ->> 'token');
+  INSERT INTO tok VALUES ('answer', r ->> 'token');
+  -- The audit log can't be changed, so the opens of the tests above are cleared with its trigger off.
+  SET LOCAL session_replication_role = replica;
+  DELETE FROM public.quote_request_events WHERE quote_request_id = q AND field = 'bundle_open';
+  SET LOCAL session_replication_role = origin;
+  PERFORM pg_temp.as_service();
+  PERFORM pg_temp.is(public.bundle_link_open(live, pg_temp.h('203.0.113.40')) ->> 'line', 'peo', 'the search''s line');
+  PERFORM public.bundle_link_open(live, pg_temp.h('203.0.113.40'));
+  PERFORM pg_temp.as_owner();
+  PERFORM pg_temp.is((SELECT count(*) || ':' || min(new_value) || ':' || count(changed_by) FROM public.quote_request_events WHERE quote_request_id = q AND field = 'bundle_open'), '1:Version 1:0', 'one visit, by nobody we know');
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.quote_request_events SET changed_at = now() - interval '11 minutes' WHERE quote_request_id = q AND field = 'bundle_open';
+  SET LOCAL session_replication_role = origin;
+  PERFORM pg_temp.as_service();
+  PERFORM public.bundle_link_open(live, pg_temp.h('203.0.113.40'));
+  PERFORM pg_temp.as_owner();
+  PERFORM pg_temp.is((SELECT count(*)::int FROM public.quote_request_events WHERE quote_request_id = q AND field = 'bundle_open'), 2, 'a later visit is another');
+END $$;
+
+-- ---------- 26. A PEO's answer is a received message on its own quote request, once ----------
+-- Catches: an answer lost, recorded twice when it is sent again, put on another quote request, or trusted as if the address on it had been checked.
+DO $$
+DECLARE live text := pg_temp.h((SELECT token FROM tok WHERE name = 'answer')); q bigint := pg_temp.qr('reyes_insperity'); one uuid := gen_random_uuid(); a jsonb; again jsonb; m public.quote_request_messages; other jsonb; i int;
+BEGIN
+  PERFORM pg_temp.as_user('acme_agent', 'acme-brokers');
+  other := public.issue_bundle_link(pg_temp.qr('reyes_justworks'), 1, gen_random_uuid(), pg_temp.files());
+  PERFORM pg_temp.as_service();
+  PERFORM pg_temp.is(public.bundle_link_can_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid()), 'open', 'a live link takes an answer');
+  a := public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), one, ' Rep@Insperity.example ', 'Rae Rep', 'What is the renewal date?', '{"kind": "estimate", "adminFee": 95}'::jsonb);
+  again := public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), one, 'rep@insperity.example', 'Rae Rep', 'What is the renewal date?', NULL);
+  PERFORM pg_temp.is(a ->> 'state' || (a ->> 'duplicate') || (again ->> 'duplicate'), 'recordedfalsetrue', 'recorded once');
+  PERFORM pg_temp.is(again -> 'message_id', a -> 'message_id', 'the same message');
+  PERFORM pg_temp.is(public.bundle_link_answer(pg_temp.h(other ->> 'token'), pg_temp.h('203.0.113.41'), one, 'x@y.example', NULL, 'x', NULL), '{"state": "gone"}'::jsonb, 'another link can''t name this answer');
+  PERFORM pg_temp.as_owner();
+  SELECT * INTO m FROM public.quote_request_messages WHERE id = (a ->> 'message_id')::bigint;
+  PERFORM pg_temp.is(m.quote_request_id, q, 'its own quote request');
+  PERFORM pg_temp.is(m.direction || m.via_link || m.new_sender || m.from_address, 'receivedtruetruerep@insperity.example', 'received, by the link, a sender not seen before');
+  PERFORM pg_temp.is(m.quote_draft ->> 'adminFee', '95', 'the figures are kept as a draft');
+  PERFORM pg_temp.is((SELECT count(*)::int FROM public.outbox_events WHERE kind = 'peo_mail_arrived' AND dedupe_key LIKE 'peo_mail:' || m.id || ':%'), 1, 'the firm is told, as for an email');
+  PERFORM pg_temp.is((SELECT count(*)::int FROM public.quotes WHERE quote_request_id = q), 0, 'and it is no quote until the broker records one');
+
+  -- 20 answers in a day, then no more; a day later the link answers again.
+  PERFORM pg_temp.as_service();
+  FOR i IN 1..19 LOOP
+    PERFORM pg_temp.is(public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid(), 'rep@insperity.example', NULL, 'more', NULL) ->> 'state', 'recorded', 'answer ' || i + 1);
+  END LOOP;
+  PERFORM pg_temp.is(public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid(), 'rep@insperity.example', NULL, 'more', NULL) ->> 'state', 'too_many', 'the 21st');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid()), 'too_many', 'and said before a file is scanned');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(live, pg_temp.h('203.0.113.41'), one), 'open', 'but one already recorded can be sent again, to finish its files');
+  PERFORM pg_temp.is(public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), one, 'rep@insperity.example', NULL, 'x', NULL) ->> 'duplicate', 'true', 'and is still the one answer');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(pg_temp.h(other ->> 'token'), pg_temp.h('203.0.113.41'), gen_random_uuid()), 'open', 'another PEO''s link is its own');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(pg_temp.h('no-such'), pg_temp.h('203.0.113.42'), gen_random_uuid()), 'gone', 'an unknown link');
+  PERFORM pg_temp.as_owner();
+  PERFORM pg_temp.is((SELECT count(*)::int FROM public.bundle_link_misses WHERE address_hash = pg_temp.h('203.0.113.42')), 1, 'which counts as a guess');
+  PERFORM pg_temp.authorize('reyes', 'Insperity', false);
+  PERFORM pg_temp.as_service();
+  PERFORM pg_temp.is(public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid(), 'rep@insperity.example', NULL, 'x', NULL), '{"state": "gone"}'::jsonb, 'a PEO the employer withdrew');
+  PERFORM pg_temp.as_owner();
+  FOREACH a IN ARRAY ARRAY['"anon"', '"authenticated"']::jsonb[] LOOP
+    PERFORM pg_temp.is(has_function_privilege(a #>> '{}', 'public.bundle_link_answer(text, text, uuid, text, text, text, jsonb)', 'EXECUTE')
+      OR has_function_privilege(a #>> '{}', 'public.bundle_link_can_answer(text, text, uuid)', 'EXECUTE')
+      OR has_function_privilege(a #>> '{}', 'public.bundle_link_for_answer(text, text)', 'EXECUTE'), false, 'only the edge function asks: ' || (a #>> '{}'));
+  END LOOP;
 END $$;
 
 SELECT 'bundle_links: all passed';

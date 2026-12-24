@@ -96,7 +96,7 @@ const basisShape = z.object({
 });
 
 /** The basis as the screen holds it, or null when the database gave none or gave one this build cannot read: a comparison without a total is still a comparison. */
-function readBasis(raw: unknown): ComparisonBasis | null {
+export function readBasis(raw: unknown): ComparisonBasis | null {
   const parsed = basisShape.safeParse(raw);
   if (!parsed.success) return null;
   const b = parsed.data;

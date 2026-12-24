@@ -106,10 +106,28 @@ only through `advisor_add_referral_partner()` and `advisor_update_referral_partn
   never carries the intake's id.
 - Guessing: 20 tokens that open nothing in an hour from one address (its SHA-256, never the address) and that address is
   refused for the hour; a live link's own use never counts (`bundle_links.sql`).
+- **What a PEO answers** (R-1.1, D-2606 on). The page also takes a message, up to five files (20 MB together) and a quote's figures, only while
+  `PEO_MAIL_RECEIVING` is on. The link is checked before a file is read or scanned, with the same limit on guesses, and a quote request takes 20
+  answers a day. Files meet the same type, size and malware rules as an emailed attachment. The address typed is not verified, and the thread says
+  so. What is sent is read by people as text, and figures are a draft until the broker records them (`answer.test.ts`, `bundle_links.sql`).
 - The page is unindexed (`seo.ts` private route, `vercel.json` X-Robots-Tag), sends no Referer and is kept in no cache
   (`vercel.json` and every answer of the function: `Referrer-Policy: no-referrer`, `Cache-Control: no-store`).
 - **Known limit:** the host's request log (Vercel's, for the page) sees the path `/b/<token>`, token included, as it sees
   every address requested. The token is not in the function's own log or in the database. See SR-36.
+
+### The PEO portal (joshrkay/Nevermore#87, switched off)
+
+- A new kind of signed-in person who reads Restricted data: a PEO underwriter, with an account tied to one PEO by the firm that invited them. It is
+  not a role: `user_roles` and firm membership are untouched, so every policy and function written for members refuses them. `data_isolation.sql` runs
+  them as a caller of the matrix (their own profile and what every signed-in person reads, nothing else) and as an outsider to both firms.
+- One function decides what they read (`peo_portal_open_links`). The list, opening and each file ask it anew, so ending access needs no session to end.
+  `peo_portal.sql` tries every quote request by its id after each way access ends.
+- The invitation is taken up only by an account whose confirmed address is the invited one, and is then tied to the account, not the address.
+- Files leave through the `peo-portal` function: the account is read from the caller's token, never from the request, and the browser gets no link,
+  bucket or path.
+- **Known limits.** Sign-in is an emailed code with no second factor, so whoever reads that mailbox reads the submissions. What was downloaded stays
+  with the PEO: ending access takes back nothing. Inviting makes an account for an address its owner didn't ask for; it holds no data and opens only
+  with a code sent there.
 
 ### The checks can't quietly fall behind
 

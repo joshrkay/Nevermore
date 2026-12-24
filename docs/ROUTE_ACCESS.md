@@ -74,6 +74,7 @@ information is used, so the table describes it with the page.
 | `/advisor/second-factor` | A password sign-in that a firm or platform role makes owe a second factor. Anyone else is sent on, or to `/login`. | None | `advisor_needs_second_factor()`, then Supabase Auth's second factor. The database enforces the rule itself, through `second_factor_rule_met()` inside `firm_role()` and `has_role()`. |
 | `/brokers` | Anyone. | None | What a broker or advisor does here, a sample packet, and one way in: `/firms/new`. Nothing is asked or kept. A partner's `?ref=` is kept in the browser like any other source code. |
 | `/peos` | Anyone. | None | What a PEO receives, and a request form. The form posts to the `peo-request` edge function, which checks a Cloudflare Turnstile token and then asks the database as the service role (`request_peo_listing`); nothing is read from the database. It makes no account and no firm's lead. |
+| `/standard` | Anyone. | None | The intake schema, the census template and a sample submission, as static files under `public/standard/`. Nothing is read from the database. |
 | `/privacy` | Anyone. | None | A static page. |
 | `/terms` | Anyone. | None | A static page. |
 | `*` | Anyone: an address the app doesn't route. | None | The not-found page. |
@@ -102,8 +103,9 @@ information is used, so the table describes it with the page.
 
 | Route | Who can open it | Guard | What else decides |
 |---|---|---|---|
-| `/b/:token` | A PEO opening a firm's send. No sign-in. | None | The `bundle-link` edge function (no JWT) hashes the token. It then calls `bundle_link_open()` and `bundle_link_file()` as the service role. The link must be live, and misses are capped at 20 an hour per address. |
+| `/b/:token` | A PEO opening a firm's send. No sign-in. | None | The `bundle-link` edge function (no JWT) hashes the token. It then calls `bundle_link_open()` and `bundle_link_file()` as the service role, and `bundle_link_can_answer()` and `bundle_link_answer()` for a PEO's answer (only while `PEO_MAIL_RECEIVING` is on, 20 a day for each quote request). The link must be live, and misses are capped at 20 an hour per address. |
 | `/f` | A contact downloading a file a broker sent. No sign-in. | None | The token after `#`, sent only when Download is pressed. The `message-file` edge function calls `conversation_file_open()`, with the same live-link rule and miss cap. |
+| `/portal` | A PEO underwriter a firm invited (#87). Anyone can open the page; it asks for the invited address and a code sent to it. | The page's own sign-in | `peo_portal_home()`, `peo_portal_join()` and `peo_portal_open()` answer for the signed-in account alone, by the one rule in `peo_portal_open_links()`; files come through the `peo-portal` edge function. Empty while `peo_portal_on()` says no. |
 
 ### The firm's workspace
 

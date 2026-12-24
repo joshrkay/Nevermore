@@ -9,7 +9,7 @@ import type { BundleOutcome, BundlePlan } from "@/data/submissionBundle";
 import { madeBundleFiles, safeFileName, type BundleDeps } from "@/lib/submissionBundle";
 import type { Json } from "@/integrations/supabase/types";
 
-export interface IssueBundleLinkDeps extends Pick<BundleDeps, "readTemplate"> {
+export interface IssueBundleLinkDeps extends Pick<BundleDeps, "readTemplate" | "firm"> {
   /** Stores one file in the bundle-links bucket at that path. */
   upload: (path: string, blob: Blob) => Promise<void>;
   /** The database's issue_bundle_link. */

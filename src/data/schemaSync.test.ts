@@ -22,7 +22,7 @@ import { FIELD_KINDS, FIELD_LABELS } from "@/data/provenance";
 import { DRAFT_RETENTION_DAYS } from "@/data/intakeLifecycle";
 import { RETENTION } from "@/data/dataPolicy";
 import { INTAKE_CONSENT_VERSION } from "@/data/intakeConsent";
-import { CARRIER_SEND_NOTICE, PEO_AUTHORIZATION_VERSION, PEO_SEND_NOTICE } from "@/data/legalWording";
+import { CARRIER_SEND_NOTICE, PEO_AUTHORIZATION_VERSION, PEO_PORTAL_TERMS_VERSION, PEO_SEND_NOTICE, QUOTE_CHOICE_VERSION } from "@/data/legalWording";
 import { QUOTE_EXPERIENCE_MOD_MAX, QUOTE_LINE_AREAS, QUOTE_LINES, QUOTE_PREMIUM_MAX } from "@/data/lines";
 import { AI_ERROR_CODES } from "../../supabase/functions/_shared/ai/errors";
 import { PEO_NAME_MAX } from "@/data/peoCatalog";
@@ -707,6 +707,16 @@ describe("server and client intake rules agree", () => {
   // M-1.1: the employer authorizes a PEO under the wording in src/data/legalWording.ts; the database refuses any other version (EA005).
   it("asks for authorization under the PEO authorization version the database requires", () => {
     expect(quoted(blocks("peo_authorization_version").join("\n"))).toEqual([PEO_AUTHORIZATION_VERSION]);
+  });
+
+  // #85: the employer chooses a quote under the wording in src/data/legalWording.ts; the database refuses any other version (EA005).
+  it("asks for a choice under the version the database requires", () => {
+    expect(quoted(blocks("quote_choice_version").join("\n"))).toEqual([QUOTE_CHOICE_VERSION]);
+  });
+
+  // #87: an underwriter agrees to the portal's terms in src/data/legalWording.ts; the database refuses any other version (EA005).
+  it("asks for the portal's terms under the version the database requires", () => {
+    expect(quoted(blocks("peo_portal_terms_version").join("\n"))).toEqual([PEO_PORTAL_TERMS_VERSION]);
   });
 
   // M-2.1, D-12: every message to a PEO carries the line in src/data/legalWording.ts; the database's copy (public.peo_send_notice) must be it, word for

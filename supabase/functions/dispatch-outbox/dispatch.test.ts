@@ -956,7 +956,7 @@ describe("log routing", () => {
 
 describe("sendableKinds", () => {
   it("lists the kinds whose configuration is complete", () => {
-    expect(sendableKinds(config)).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "peo_request", "member_left", "firm_closing", "export_alert", "prospect_confirmation", "information_request", "draft_expiry_reminder", "firm_decision", "market_answer", "daily_summary", "mailbox_reminder"]);
+    expect(sendableKinds(config)).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "peo_request", "member_left", "firm_closing", "export_alert", "prospect_confirmation", "information_request", "draft_expiry_reminder", "client_packet_sent", "client_quotes_ready", "firm_decision", "market_answer", "daily_summary", "mailbox_reminder"]);
     expect(sendableKinds(readDispatchConfig((n) => ({ ...env, SUPPORT_EMAIL: "" })[n]))).toEqual(["advisor_notification", "peo_mail_arrived", "lead_from_link", "firm_waiting", "market_request", "peo_request", "member_left", "firm_closing", "export_alert"]);
     // The emails that link to the intake need the app's address; the confirmation and the firm's own notices (no link) don't.
     expect(sendableKinds(readDispatchConfig((n) => ({ ...env, APP_BASE_URL: "" })[n]))).toEqual(["member_left", "firm_closing", "export_alert", "prospect_confirmation"]);
@@ -1001,6 +1001,22 @@ describe("dispatching the emails that link to the intake", () => {
     expect(message.text).not.toContain("not_a_field");
     expect(message.text + message.html).not.toContain("Zelda");
     expect(deps.complete).toHaveBeenCalledWith("evt-request", "msg_1");
+  });
+
+  // #85. Catches: an email about quotes that carries a price or a PEO's name, or leads to the intake instead of the quotes.
+  it.each([
+    ["client_packet_sent", { line: "peo" }, "Your packet for Acme Co is on its way", "to the first PEO you authorized"],
+    ["client_packet_sent", { line: "workers_comp" }, "Your packet for Acme Co is on its way", "to the first carrier you authorized"],
+    ["client_quotes_ready", {}, "Quotes for Acme Co are ready to read", "shared quotes for Acme Co with you"],
+    ["client_quotes_ready", { expires_on: "2026-12-30" }, "A quote for Acme Co expires on 30 December 2026", "expires on 30 December 2026"],
+  ])("tells the employer alone about their quotes: %s %o", async (kind, more, subject, said) => {
+    const { deps, sent } = harness();
+    await dispatchEvents([reminderRow({ kind, payload: { company_name: "Acme Co", recipient_name: "Jo Doe", recipient_email: "jo@acme.example", peo_name: "TriNet", admin_fee: 4242, ...more } })], deps);
+    expect(sent[0].message.to).toEqual(["jo@acme.example"]);
+    expect(sent[0].message.subject).toBe(subject);
+    expect(sent[0].message.text).toContain(said);
+    expect(sent[0].message.text).toContain(`https://app.example.com/manuscript?session=${SESSION}`);
+    expect(sent[0].message.text + sent[0].message.html).not.toMatch(/TriNet|4242/);
   });
 
   it("sends the reminder to the prospect alone, with the day the draft closes and the link", async () => {
@@ -1196,6 +1212,8 @@ describe("telling a blocked kind's events why they are waiting", () => {
       ["prospect_confirmation", "EMAIL_FROM is not set to a valid sender address"],
       ["information_request", "EMAIL_FROM is not set to a valid sender address"],
       ["draft_expiry_reminder", "EMAIL_FROM is not set to a valid sender address"],
+      ["client_packet_sent", "EMAIL_FROM is not set to a valid sender address"],
+      ["client_quotes_ready", "EMAIL_FROM is not set to a valid sender address"],
       ["firm_decision", "EMAIL_FROM is not set to a valid sender address"],
       ["market_answer", "EMAIL_FROM is not set to a valid sender address"],
       ["daily_summary", "EMAIL_FROM is not set to a valid sender address"],
@@ -1217,6 +1235,8 @@ describe("telling a blocked kind's events why they are waiting", () => {
       { kind: "prospect_confirmation", problem: "SUPPORT_EMAIL is not set to a valid address" },
       { kind: "information_request", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
       { kind: "draft_expiry_reminder", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
+      { kind: "client_packet_sent", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
+      { kind: "client_quotes_ready", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
       { kind: "firm_decision", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
       { kind: "market_answer", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
       { kind: "daily_summary", problem: "SUPPORT_EMAIL is not set to a valid address; APP_BASE_URL is not set to an https URL" },
@@ -1238,6 +1258,8 @@ describe("telling a blocked kind's events why they are waiting", () => {
       { kind: "prospect_confirmation", problem: "RESEND_API_KEY is not set" },
       { kind: "information_request", problem: "RESEND_API_KEY is not set" },
       { kind: "draft_expiry_reminder", problem: "RESEND_API_KEY is not set" },
+      { kind: "client_packet_sent", problem: "RESEND_API_KEY is not set" },
+      { kind: "client_quotes_ready", problem: "RESEND_API_KEY is not set" },
       { kind: "firm_decision", problem: "RESEND_API_KEY is not set" },
       { kind: "market_answer", problem: "RESEND_API_KEY is not set" },
       { kind: "daily_summary", problem: "RESEND_API_KEY is not set" },
@@ -1259,7 +1281,7 @@ describe("telling a blocked kind's events why they are waiting", () => {
       if (kind === "advisor_notification") throw { code: "PGRST202", message: "function not found, row jo@acme.example" };
     });
     await noteBlockedKinds(blockedKinds(config, "RESEND_API_KEY is not set"), note, (l) => logs.push(l));
-    expect(note).toHaveBeenCalledTimes(16);
+    expect(note).toHaveBeenCalledTimes(18);
     expect(note).toHaveBeenCalledWith("prospect_confirmation", "RESEND_API_KEY is not set");
     expect(note).toHaveBeenCalledWith("information_request", "RESEND_API_KEY is not set");
     expect(logs).toEqual(["OUTBOX_NOTE_ERROR: kind=advisor_notification PGRST202"]);

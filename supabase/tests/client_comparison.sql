@@ -241,6 +241,7 @@
 \i supabase/migrations/20261224090000_client_comparison.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
 \i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
+\i supabase/migrations/20261225090000_packet_firm.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -335,7 +336,7 @@ CREATE FUNCTION pg_temp.sets(who text, addr text, firm uuid, logo text) RETURNS 
 CREATE FUNCTION pg_temp.png(tail text) RETURNS text LANGUAGE sql AS $$ SELECT 'data:image/png;base64,iVBORw0KGgo' || tail $$;
 
 DO $$
-DECLARE eaa uuid := public.default_firm_id(); home text;
+DECLARE eaa uuid := public.default_firm_id(); home text; theirs uuid := gen_random_uuid(); ours uuid := gen_random_uuid();
 BEGIN
   PERFORM pg_temp.new_user('gus'); PERFORM pg_temp.new_user('eve');
   SELECT address INTO home FROM public.firms WHERE id = eaa;
@@ -362,6 +363,16 @@ BEGIN
   PERFORM pg_temp.is(pg_temp.sets('ada', 'acme-brokers', pg_temp.id('acme'), pg_temp.png('AA"onload=')), '22023: A logo is a PNG picture', 'more than base64');
   PERFORM pg_temp.is(pg_temp.sets('ada', 'acme-brokers', pg_temp.id('acme'), pg_temp.png(repeat('A', 400000))), '22023: That logo is too large. Use a simpler or smaller picture.', 'too large');
   PERFORM pg_temp.is((SELECT logo FROM public.firm_logos), pg_temp.png('CCCC'), 'and nothing refused changed it');
+
+  -- 5. The packet (P-3.1): the intake's employer and its firm read the firm's name and logo, and nobody else does; Nevermore's own firm gives nothing, so its packet stays as it was.
+  PERFORM pg_temp.new_user('emp'); PERFORM pg_temp.new_user('own'); PERFORM pg_temp.new_user('nosy');
+  INSERT INTO public.chamber_sessions (id, user_id, firm_id) VALUES (theirs, pg_temp.id('emp'), pg_temp.id('acme')), (ours, pg_temp.id('own'), eaa);
+  PERFORM pg_temp.is(pg_temp.got('emp', NULL, format('SELECT public.packet_firm(%L)::text', theirs))::jsonb, jsonb_build_object('name', 'Acme Brokers', 'logo', pg_temp.png('CCCC')), 'the employer');
+  PERFORM pg_temp.is(pg_temp.got('gus', 'acme-brokers', format('SELECT public.packet_firm(%L)::text', theirs))::jsonb ->> 'name', 'Acme Brokers', 'a member of the firm');
+  PERFORM pg_temp.is(left(pg_temp.got('zed', 'zenith-benefits', format('SELECT public.packet_firm(%L)::text', theirs)), 6), '42501:', 'another firm');
+  PERFORM pg_temp.is(left(pg_temp.got('nosy', NULL, format('SELECT public.packet_firm(%L)::text', theirs)), 6), '42501:', 'another employer');
+  PERFORM pg_temp.is(left(pg_temp.got('nosy', NULL, format('SELECT public.packet_firm(%L)::text', gen_random_uuid())), 6), '42501:', 'an intake that isn''t there');
+  PERFORM pg_temp.is(pg_temp.got('own', NULL, format('SELECT public.packet_firm(%L)::text', ours)), NULL::text, 'an intake with Nevermore''s own firm');
 
   PERFORM pg_temp.is(pg_temp.sets('ada', 'acme-brokers', pg_temp.id('acme'), NULL), '', 'the owner takes it away');
   PERFORM pg_temp.is((SELECT count(*) FROM public.firm_logos), 0::bigint, 'and it is gone');

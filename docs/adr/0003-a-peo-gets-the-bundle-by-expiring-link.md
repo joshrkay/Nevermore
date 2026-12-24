@@ -18,7 +18,7 @@ Settled story by story on 2026-11-11:
 
 - **Who it goes to.** One or more people at that PEO, picked from its contacts or typed.
 - **Which version.** The latest certified version only. While an answer has changed and isn't certified again, sending waits.
-- **What the link opens.** A page, with no sign-in, showing the employer, the File ID and version, each file with its own download, and the open items. Each file's download is logged on its own.
+- **What the link opens.** A page, with no sign-in, showing the employer, the File ID and version, each file with its own download, and the open items. Each file's download is logged on its own. Since 2026-12-24 it also takes the PEO's answer: a question, files or a quote's figures, kept as a received message, while PEO mail is received (ADR 0004; D-2606 to D-2611).
 - **The fixed block.** Under the advisor's cover note, a block the advisor can't edit carries the link, the File ID and version, the open items, the advisor's name, firm and phone, and any line counsel requires.
 - **An update.** The message names the changed fields by label and the census changes by count. No value is in the email.
 - **A follow-up.** It carries a live link to the version already sent, issuing a new 30-day one if the earlier one expired.

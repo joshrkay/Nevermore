@@ -12,6 +12,9 @@ import { createChatMessage, openingMessage, type ChatMessage } from "../../../sr
 import { censusSummary, isReadyToCertify, READY_MESSAGE, shouldAnnounceReady, statusesOf } from "../../../src/data/followUp";
 import { applyExtraction, applyFieldAction, transcriptExtraction, type IntakeState } from "../../../src/data/provenance";
 import { buildManuscript, rowSourceLine } from "../../../src/data/manuscript";
+import type { PeoRecord } from "../../../src/data/peoCatalog";
+import type { RequirementProfile } from "../../../src/data/peoProfiles";
+import { neededFirst } from "../../../src/data/relevance";
 import { voiceContextUpdate } from "../../../src/data/voiceAgent";
 import { chatContext } from "../_shared/chatContext";
 import { INTAKE_FIELDS } from "../_shared/intakeSchema";
@@ -86,10 +89,10 @@ function functionWith(args: Record<string, unknown>) {
 
 const nextNamed = (prompt: string): string[] => {
   const line = /Not yet settled, most important first: (.*)/.exec(prompt)![1];
-  return line === "none" ? [] : line.split(", ").map((f) => f.split(" ")[0]);
+  return line === "none" ? [] : line.split(", ").map((f) => f.split(" ")[0]).filter((k) => RANK.has(k)); // a label can hold a comma
 };
 
-async function run(turns: Turn[], start: IntakeState = { data: { ...EMPTY_CHAMBER_DATA }, provenance: {} }) {
+async function run(turns: Turn[], start: IntakeState = { data: { ...EMPTY_CHAMBER_DATA }, provenance: {} }, catalog: readonly PeoRecord[] = []) {
   let state = start;
   const transcript: ChatMessage[] = [openingMessage()];
   let readyBefore = isReadyToCertify(state.data, state.provenance);
@@ -109,6 +112,7 @@ async function run(turns: Turn[], start: IntakeState = { data: { ...EMPTY_CHAMBE
       census: { rows: census.rows, work_states: census.workStates },
       session_id: INTAKE,
       requested: turn.requested,
+      needed: neededFirst(state.data, catalog, null, "2026-12-24"),
     };
     const fn = functionWith({ ...turn.model, evidence: { ...Object.fromEntries(Object.keys(turn.model).map(k => [k, turn.prospect])), ...turn.model.evidence as object } });
     const response = await handleRequest(
@@ -119,10 +123,10 @@ async function run(turns: Turn[], start: IntakeState = { data: { ...EMPTY_CHAMBE
     const out = await response.json();
     const prompt = fn.prompt();
 
-    // What the prompt names is never settled, and is in rank order.
+    // What the prompt names is never settled, and is in rank order (but for what the PEOs in play need, asked first).
     const named = nextNamed(prompt);
     for (const key of named) expect(settledBefore, `${at}: the prompt names settled ${key}`).not.toContain(key);
-    const ordinary = named.filter((k) => !turn.requested?.includes(k));
+    const ordinary = named.filter((k) => !turn.requested?.includes(k) && !body.needed.some((n) => k === n || k === `${n}_explain`));
     expect(ordinary.map((k) => RANK.get(k)), `${at}: rank order`).toEqual([...ordinary.map((k) => RANK.get(k))].sort((a, b) => a! - b!));
     expect(named, at).not.toContain("census");
 
@@ -147,7 +151,7 @@ async function run(turns: Turn[], start: IntakeState = { data: { ...EMPTY_CHAMBE
     for (const [key, status] of Object.entries(want.statuses ?? {})) expect(state.provenance[key as keyof ChamberData]?.status, `${at}: ${key}`).toBe(status);
     if (want.refused) expect(fn.event()?.refused_paths ?? [], at).toEqual(want.refused);
     if (want.voiceNext) {
-      const next = /Ask about next, most important first: (.*)/.exec(voiceContextUpdate(state.data, state.provenance))![1].split("; ");
+      const next = /Ask about next, most important first: (.*)/.exec(voiceContextUpdate(state.data, state.provenance, [], neededFirst(state.data, catalog, null, "2026-12-24")))![1].split("; ");
       expect(next.slice(0, want.voiceNext.length), `${at}: voice next`).toEqual(want.voiceNext);
     }
   }
@@ -160,7 +164,52 @@ const said = (field: string, value: unknown, status = "confirmed", evidence?: st
   ...(evidence ? { evidence: { [field]: evidence } } : {}),
 });
 
+// Two made-up PEOs. One takes no roofers and quotes on benefits; the other quotes on workers' comp and takes no group under 40.
+const market = (name: string, neededToQuote: RequirementProfile["neededToQuote"], rules: Partial<RequirementProfile["rules"]>, sourced: "min_headcount" | "excluded_naics"): PeoRecord => ({
+  name, listed: true, lastVerified: "2026-12-01",
+  profile: {
+    version: 1, neededToQuote, neededBeforeSigning: [], censusLayout: null, documents: [], extraQuestions: [], publishedAt: null,
+    rules: { minHeadcount: null, statesServed: null, excludedIndustries: null, excludedClassCodes: null, minEnrolmentPercent: null, maxExperienceMod: null, excludedNaics: null, ...rules },
+    sources: { [sourced]: { kind: "document", name: "Broker guide", checkedOn: "2026-12-01" } },
+  },
+});
+const OFFICE_PEO = market("Example Office PEO", ["current_carrier", "renewal_date"], { excludedNaics: ["238160"] }, "excluded_naics");
+const TRADES_PEO = market("Example Trades PEO", ["wc_experience_mod", "wcq_05", "wc_carrier"], { minHeadcount: 40 }, "min_headcount");
+
 describe("golden transcripts", () => {
+  // Catches: a 20-person office asked about work at heights because some PEO it can't go to needs it (K-5.2).
+  it("asks a low-hazard employer first for what the PEOs that would take it need", async () => {
+    await run([
+      {
+        prospect: "We're Quill & Ink, 20 people in an office in New York, paid weekly.",
+        model: { company_name: "Quill & Ink", states: ["NY"], pay_frequency: "weekly", employee_count: 20, field_status: { company_name: "confirmed", states: "confirmed", pay_frequency: "confirmed", employee_count: "confirmed" }, reply: "Thanks." },
+        expect: { next: ["company_name", "states", "pay_frequency"] },
+      },
+      {
+        prospect: "What's next?",
+        model: { reply: "Who is your medical carrier?" },
+        expect: { next: ["current_carrier", "renewal_date", "industry"], notNamed: ["wcq_05"], voiceNext: ["Current carrier", "Renewal date"] },
+      },
+    ], undefined, [OFFICE_PEO, TRADES_PEO]);
+  });
+
+  it("asks a high-hazard employer first for what its PEOs need, and for a yes's explanation right after it", async () => {
+    await run([
+      {
+        prospect: "We're Peak Roofing, 60 roofers in Texas, paid weekly.",
+        model: { company_name: "Peak Roofing", states: ["TX"], pay_frequency: "weekly", employee_count: 60, field_status: { company_name: "confirmed", states: "confirmed", pay_frequency: "confirmed", employee_count: "confirmed" }, reply: "Thanks." },
+        act: (s) => ({ ...s, data: { ...s.data, naics_code: "238160" } }),
+        expect: { next: ["company_name", "states", "pay_frequency", "wc_carrier", "wc_experience_mod", "wcq_05"] },
+      },
+      {
+        prospect: "Travelers, 0.9, and yes to that.",
+        model: { wc_carrier: "Travelers", wc_experience_mod: 0.9, wcq_05: true, field_status: { wc_carrier: "confirmed", wc_experience_mod: "confirmed", wcq_05: "confirmed" }, reply: "Thanks." },
+        expect: { next: ["wc_carrier", "wc_experience_mod", "wcq_05"], notNamed: ["wcq_05_explain"] },
+      },
+      { prospect: "What's next?", model: { reply: "Tell me more about that." }, expect: { next: ["wcq_05_explain", "industry"] } },
+    ], undefined, [OFFICE_PEO, TRADES_PEO]);
+  });
+
   it("asks for the required answers in rank order, then says once that the intake is ready", async () => {
     const { transcript } = await run([
       {

@@ -1,0 +1,13 @@
+first_name,last_name,relationship,dob,gender,hire_date,work_state,home_state,zip_code,worksite,remote,travels,job_title,annual_salary,compensation_type,employment_type,classification,coverage_tier,cobra,class_code
+Sarah,Chen,,1988-03-15,,,CA,,94107,,,,Senior Designer,105000,salary,full_time,w2,FAM,,8810
+Michael,Chen,spouse,1985-06-12,,,,,,,,,,,,,,,,
+Emma,Chen,child,2018-03-22,,,,,,,,,,,,,,,,
+Marcus,Rivera,,1985-07-22,,,CA,,94110,,,,Art Director,125000,salary,full_time,w2,EE+SP,,8810
+Ana,Rivera,spouse,1987-09-04,,,,,,,,,,,,,,,,
+Aisha,Patel,,1990-11-08,,,CA,,94612,,,,UX Researcher,98000,salary,full_time,w2,EE,,8810
+James,O'Brien,,1992-01-30,,,TX,,78701,,,,Copywriter,78000,salary,full_time,w2,EE,,8810
+Lisa,Tanaka,,1987-09-12,,,CA,,94103,,,,Project Manager,110000,salary,full_time,w2,FAM,,8810
+Kenji,Tanaka,child,2015-05-18,,,,,,,,,,,,,,,,
+Yuki,Tanaka,child,2019-11-02,,,,,,,,,,,,,,,,
+Hiro,Tanaka,spouse,1986-02-14,,,,,,,,,,,,,,,,
+Tom,Bradley,,1994-02-14,,,TX,,78702,,,,Freelance Illustrator,72000,salary,full_time,1099,,,

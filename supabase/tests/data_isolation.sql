@@ -16,6 +16,7 @@
 --   suspended_agent   holds the advisor role; an owner of the first firm suspended them (CRM-P1.5): the same as a former member for every rule
 --   advisor_pw        the advisor signed in with a password and no second factor; advisor_pw_mfa, with one (D-19)
 --   advisor_as_guest  the advisor's account presenting a guest token (must count as a guest)
+--   peo_underwriter   signed in with an emailed code; the first firm let them into the PEO portal for one PEO (#87). Holds no role, firm or intake
 --   service           the service role (what the scheduled jobs and edge functions use)
 --
 -- 1. The matrix: how many rows of each table and bucket each caller can see, exactly.
@@ -297,6 +298,10 @@
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
 \i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
 \i supabase/migrations/20261224120000_brought_quotes.sql
+\i supabase/migrations/20261225090000_packet_firm.sql
+\i supabase/migrations/20261225100000_bundle_link_answers.sql
+\i supabase/migrations/20261226090000_client_quotes.sql
+\i supabase/migrations/20261226100000_peo_portal.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -426,7 +431,7 @@ END $$;
 -- firm's own members read its intakes, so they are outsiders only to the second firm's.
 CREATE FUNCTION pg_temp.outsiders(owner text, firm text) RETURNS SETOF text LANGUAGE sql AS $$
   SELECT c
-  FROM unnest(ARRAY['signed_out', 'guest_a', 'guest_b', 'prospect_a', 'prospect_b', 'advisor_as_guest', 'platform_admin', 'former_agent', 'suspended_agent']
+  FROM unnest(ARRAY['signed_out', 'guest_a', 'guest_b', 'prospect_a', 'prospect_b', 'advisor_as_guest', 'platform_admin', 'former_agent', 'suspended_agent', 'peo_underwriter']
               || CASE WHEN firm = 'a' THEN ARRAY['agent_b', 'owner_b'] ELSE ARRAY['advisor', 'admin', 'agent_2', 'lead_1'] END) c
   WHERE c <> owner
 $$;
@@ -453,6 +458,7 @@ DECLARE
   pad uuid := pg_temp.new_user('platform_admin@example.test', false);
   fag uuid := pg_temp.new_user('former_agent@example.test', false);
   sag uuid := pg_temp.new_user('suspended_agent@example.test', false);
+  puw uuid := pg_temp.new_user('peo_underwriter@example.test', false);
   team_a uuid := gen_random_uuid();
   team_b uuid := gen_random_uuid();
   ready constant text := '{"company_name":"%s","states":["CA"],"pay_frequency":"Bi-weekly","employee_count":3}';
@@ -463,7 +469,7 @@ DECLARE
   r text;
 BEGIN
   INSERT INTO fx VALUES ('guest_a', ga), ('guest_b', gb), ('prospect_a', pa), ('prospect_b', pb), ('advisor', adv), ('admin', adm),
-    ('agent_2', ag2), ('lead_1', ld1), ('agent_b', agb), ('owner_b', owb), ('platform_admin', pad), ('former_agent', fag), ('suspended_agent', sag),
+    ('agent_2', ag2), ('lead_1', ld1), ('agent_b', agb), ('owner_b', owb), ('platform_admin', pad), ('former_agent', fag), ('suspended_agent', sag), ('peo_underwriter', puw),
     ('firm_a', firm_a), ('firm_b', firm_b);
   INSERT INTO public.user_roles (user_id, role) VALUES (adv, 'advisor'), (adm, 'admin'), (agb, 'advisor'), (pad, 'admin'), (fag, 'advisor'), (sag, 'advisor');
   INSERT INTO public.firms (id, name, address, visibility, approved_at) VALUES (firm_b, 'Second Brokers', 'second-brokers', 'by_level', now());
@@ -624,6 +630,8 @@ BEGIN
   RESET ROLE;
   INSERT INTO public.quotes (quote_request_id, session_id, kind, admin_fee, admin_fee_basis)
   SELECT id, session_id, 'firm_offer', 40, 'per_employee_per_month' FROM public.quote_requests WHERE session_id = pa_cert;
+  INSERT INTO public.client_quote_shares (firm_id, session_id, quote_ids) SELECT s.firm_id, s.id, ARRAY[(SELECT max(q.id) FROM public.quotes q WHERE q.session_id = s.id)] FROM public.chamber_sessions s WHERE s.id = pa_cert;
+  INSERT INTO public.client_quote_choices (session_id, wording_version, wording_text, chosen_by) SELECT s.id, 'v', 'fixture', s.user_id FROM public.chamber_sessions s WHERE s.id = pa_cert;
   PERFORM pg_temp.become('advisor');
   -- A referral partner (20261106100000), so its table has a row to protect.
   PERFORM public.advisor_add_referral_partner('acme-cfo', 'Acme CFO Partners', 'accounting');
@@ -655,6 +663,8 @@ BEGIN
   RESET ROLE;
   INSERT INTO public.quotes (quote_request_id, session_id, kind, admin_fee, admin_fee_basis)
   SELECT id, session_id, 'estimate', 3.5, 'percent_of_payroll' FROM public.quote_requests WHERE session_id = pb_cert;
+  INSERT INTO public.client_quote_shares (firm_id, session_id, quote_ids) SELECT s.firm_id, s.id, ARRAY[(SELECT max(q.id) FROM public.quotes q WHERE q.session_id = s.id)] FROM public.chamber_sessions s WHERE s.id = pb_cert;
+  INSERT INTO public.client_quote_choices (session_id, wording_version, wording_text, chosen_by) SELECT s.id, 'v', 'fixture', s.user_id FROM public.chamber_sessions s WHERE s.id = pb_cert;
   PERFORM pg_temp.become('agent_b');
   SELECT max(id) INTO latest FROM public.advisor_review_events WHERE session_id = pb_cert;
   INSERT INTO storage.objects (bucket_id, name) VALUES ('manuscripts', pb_cert || '/v1-matrix.pdf');
@@ -871,6 +881,10 @@ BEGIN
     INSERT INTO public.peo_requests (name, email, peo_name) VALUES ('Fixture PEO contact', 'fixture@peo.example', 'Fixture PEO');
     -- Sendable: a contact of the firm's at a seeded PEO, a request for a market, and a licence on record.
     INSERT INTO public.firm_market_contacts (firm_id, peo_id, name, email) SELECT fid, p.id, 'Fixture contact', 'fixture@market.example' FROM public.peos p ORDER BY p.id LIMIT 1;
+    -- The PEO portal (#87): each firm let one person in; the first firm's is the caller peo_underwriter.
+    INSERT INTO public.peo_underwriters (firm_id, peo_id, email, user_id, joined_at, terms_version, terms_text)
+    SELECT fid, p.id, CASE f WHEN 'a' THEN 'peo_underwriter@example.test' ELSE 'fixture-underwriter@peo.example' END, CASE f WHEN 'a' THEN pg_temp.id('peo_underwriter') END, now(), 'v', 'fixture'
+    FROM public.peos p ORDER BY p.id LIMIT 1;
     INSERT INTO public.firm_market_contracts (firm_id, peo_id, contracted) SELECT fid, p.id, true FROM public.peos p ORDER BY p.id LIMIT 1;
     INSERT INTO public.market_requests (firm_id, name, line) VALUES (fid, 'Fixture Unlisted PEO', 'peo');
     INSERT INTO public.firm_licences (firm_id, state, line) VALUES (fid, 'TX', 'property_casualty');
@@ -952,7 +966,7 @@ INSERT INTO matrix VALUES
   ('storage.buckets',                                   '{}', NULL),
   -- Everyone sees their own profile (the advisor's account behind a guest token is still that account); a firm's
   -- members also see the profiles of its current members and of the owners of its intakes, no one else's.
-  ('public.profiles',                                   '{"guest_a":1,"guest_b":1,"prospect_a":1,"prospect_b":1,"advisor_as_guest":1,"platform_admin":1,"former_agent":1,"suspended_agent":1}', '{"A":7,"B":3}'),
+  ('public.profiles',                                   '{"guest_a":1,"guest_b":1,"prospect_a":1,"prospect_b":1,"advisor_as_guest":1,"platform_admin":1,"peo_underwriter":1,"former_agent":1,"suspended_agent":1}', '{"A":7,"B":3}'),
   ('public.user_roles',                                 '{"advisor":1,"admin":1,"advisor_as_guest":1,"agent_b":1,"platform_admin":1,"former_agent":1,"suspended_agent":1}', NULL),
   ('public.intake_consents',                            '{"guest_a":1,"guest_b":1,"prospect_a":1,"prospect_b":1}', '{"A":3,"B":1}'),
   ('public.submission_workflow',                        '{}', '{"A":7,"B":3}'),
@@ -1005,7 +1019,7 @@ INSERT INTO matrix VALUES
   -- PEO template workbooks (20261115140000): advisors read the records; anyone signed in reads a clean one's file
   -- (a PEO's blank form, filled in the reader's browser), nobody signed out.
   ('public.peo_census_templates',                       '{"advisor":"all","admin":"all","agent_b":"all","platform_admin":"all","former_agent":"all","suspended_agent":"all"}', NULL),
-  ('storage.objects WHERE bucket_id = ''peo-templates''', '{"guest_a":"all","guest_b":"all","prospect_a":"all","prospect_b":"all","advisor":"all","admin":"all","advisor_as_guest":"all","agent_2":"all","lead_1":"all","agent_b":"all","owner_b":"all","platform_admin":"all","former_agent":"all","suspended_agent":"all"}', NULL),
+  ('storage.objects WHERE bucket_id = ''peo-templates''', '{"guest_a":"all","guest_b":"all","prospect_a":"all","prospect_b":"all","advisor":"all","admin":"all","advisor_as_guest":"all","agent_2":"all","lead_1":"all","agent_b":"all","owner_b":"all","platform_admin":"all","peo_underwriter":"all","former_agent":"all","suspended_agent":"all"}', NULL),
   -- Firms, their teams and dated memberships (20261116090000): a current member reads their own firm and its teams, and
   -- their own membership; nobody else, prospects, guests and platform admins included.
   ('public.firms',                                      '{"advisor":1,"admin":1,"agent_2":1,"lead_1":1,"agent_b":1,"owner_b":1}', NULL),
@@ -1122,6 +1136,13 @@ INSERT INTO matrix VALUES
 -- Templates (BR-3.5, 20261203090000): closed to the API; read through firm_message_templates, written by an owner through set_firm_message_template.
 INSERT INTO matrix VALUES
   ('public.firm_message_templates',                     '{}', NULL);
+-- The employer's side of the quotes (#85, 20261226090000): closed to the API; the employer reads through my_quotes and chooses through choose_quote, a member shares through share_quotes_with_client.
+INSERT INTO matrix VALUES
+  ('public.client_quote_shares',                        '{"service":0}', NULL),
+  ('public.client_quote_choices',                       '{"service":0}', NULL);
+-- The PEO portal (#87, 20261226100000): closed to the API; a member reads through peo_underwriters_list, an underwriter through peo_portal_home and peo_portal_open.
+INSERT INTO matrix VALUES
+  ('public.peo_underwriters',                           '{"service":0}', NULL);
 -- Contracts (Q-1.3, 20261224100000): closed to the API; read through firm_market_contracts_list, written by an owner through set_firm_market_contract.
 INSERT INTO matrix VALUES
   ('public.firm_market_contracts',                      '{}', NULL);
@@ -1188,7 +1209,7 @@ INSERT INTO matrix VALUES
 
 CREATE FUNCTION pg_temp.matrix_callers() RETURNS text[] LANGUAGE sql AS $$
   SELECT ARRAY['signed_out', 'guest_a', 'guest_b', 'prospect_a', 'prospect_b', 'advisor', 'admin', 'advisor_as_guest',
-               'agent_2', 'lead_1', 'agent_b', 'owner_b', 'platform_admin', 'former_agent', 'suspended_agent', 'advisor_pw', 'advisor_pw_mfa', 'service']
+               'agent_2', 'lead_1', 'agent_b', 'owner_b', 'platform_admin', 'former_agent', 'suspended_agent', 'peo_underwriter', 'advisor_pw', 'advisor_pw_mfa', 'service']
 $$;
 
 DO $$
@@ -1529,10 +1550,22 @@ INSERT INTO callable VALUES
   ('record_intake_consent(p_version text, p_text text)', 'own', NULL, 'records the caller''s own agreement'),
   ('prospect_submission_status(p_session_id uuid)', 'own', NULL, 'the caller''s own certified intake''s shared status; null for anyone else''s'),
   ('prospect_information_request(p_session_id uuid)', 'own', NULL, 'the advisor''s open request on the caller''s own intake; null for anyone else''s'),
+  ('my_quotes(p_session_id uuid)', 'own', NULL, 'where the caller''s own intake''s quotes stand and what their broker shared; null for anyone else''s (#85)'),
+  ('choose_quote(p_session_id uuid, p_quote_id bigint, p_version text, p_text text)', 'own', NULL, 'the employer says which shared quote they want on their own intake; 42501 for everyone else (supabase/tests/client_quotes.sql)'),
+  ('invite_peo_underwriter(p_firm_id uuid, p_peo_id bigint, p_email text, p_name text)', 'own', NULL, 'a member lets a person at a PEO into the portal for their firm; 42501 for anyone else, 55000 while the portal is off (#87)'),
+  ('remove_peo_underwriter(p_firm_id uuid, p_id bigint)', 'own', NULL, 'a member takes their firm''s underwriter out of the portal; PT404 for another firm''s'),
+  ('peo_underwriters_list(p_firm_id uuid, p_peo_id bigint)', 'own', NULL, 'a member reads who their firm let in for a PEO; 42501 for anyone else'),
+  ('peo_portal_home()', 'own', NULL, 'an underwriter''s own invitations and the submissions open to them; empty for everyone else (supabase/tests/peo_portal.sql)'),
+  ('peo_portal_join(p_version text, p_text text)', 'own', NULL, 'a yes to the portal''s terms for the invitations to the caller''s own confirmed address; PT404 with none'),
+  ('peo_portal_open(p_quote_request_id bigint)', 'own', NULL, 'an underwriter opens a submission sent to their PEO, on its history; PT404 for everyone else (supabase/tests/peo_portal.sql)'),
+  ('client_quotes_state(p_firm_id uuid, p_opportunity_id uuid)', 'own', NULL, 'a member who sees the opportunity reads what its employer is shown and chose; PT404 for anyone else (#85)'),
+  ('share_quotes_with_client(p_firm_id uuid, p_opportunity_id uuid, p_quote_ids bigint[])', 'own', NULL, 'a member who sees the opportunity shares its quotes with its employer; PT404 for anyone else (#85)'),
   ('set_peo_authorization(p_session_id uuid, p_peo text, p_authorized boolean, p_version text, p_text text)', 'own', NULL, 'the employer authorizes or withdraws a PEO on their own intake; 42501 for everyone else (supabase/tests/peo_authorizations.sql)'),
   ('peo_authorization_states(p_session_id uuid)', 'own', NULL, 'each PEO''s state on the caller''s own intake, or one of their firm''s; PT404 for anyone else''s (4e)'),
   ('employer_end_firm_access(p_session_id uuid)', 'own', NULL, 'the employer ends a firm''s access to their own intake; 42501 for everyone else, the intake''s firm included (supabase/tests/employer_ends_access.sql)'),
   ('my_intake_firms()', 'own', NULL, 'the firm that sees each of the caller''s own intakes, by name; nothing of anyone else''s (supabase/tests/employer_ends_access.sql)'),
+  ('quote_choice_version()', 'anyone', NULL, 'a constant: the version of the wording an employer chooses a quote under (#85)'),
+  ('peo_portal_terms_version()', 'anyone', NULL, 'a constant: the version of the PEO portal''s terms in force; names nobody (#87)'),
   ('peo_authorization_version()', 'anyone', NULL, 'a constant: the version of the PEO authorization wording in force'),
   ('record_manuscript_download(p_session_id uuid)', 'own', NULL, 'records a download of the caller''s own certified intake''s Manuscript; nothing for anyone else''s'),
   ('prospect_final_manuscript(p_session_id uuid)', 'own', NULL, 'the caller''s own certified intake''s final Manuscript (latest version, current certification); nothing for anyone else''s'),
@@ -1894,6 +1927,7 @@ INSERT INTO callable VALUES
   ('set_firm_message_template(p_firm_id uuid, p_kind text, p_body text)', 'own', NULL, 'a current owner of the firm sets or clears its opening text for one kind of message; 42501 for every other caller');
 -- The client's comparison (BR-4.2, BR-4.3, 20261224090000): each asks the firm itself; probed with two firms below (4e).
 INSERT INTO callable VALUES
+  ('packet_firm(p_session_id uuid)', 'own', NULL, 'the name and logo of the firm an intake is with, for its employer or a current member of that firm; 42501 for anyone else (P-3.1)'),
   ('firm_client_comparison(p_firm_id uuid)', 'own', NULL, 'a current member of the firm the call acts for reads whether that firm may make a client''s copy, and its logo; 42501 for anyone else'),
   ('set_firm_logo(p_firm_id uuid, p_logo text)', 'own', NULL, 'a current owner of the firm sets or removes its logo; 42501 for every other caller');
 -- Email settings (CRM-X2.1, 20261208090000): a person's own signature, and an owner's view of the firm's mailboxes with a reminder for the rest.
@@ -2722,6 +2756,8 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
   ('brought_quotes_list', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.brought_quotes_list({firm}, {opp}) -> 'quotes')$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:array$'),
   ('save_brought_quote', 'advisor', 'by_id', $$SELECT 'saved' || (public.save_brought_quote({firm}, {opp}, 'Probe PEO', 'estimate') > 0)::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:savedtrue$'),
   ('remove_brought_quote', 'advisor', 'by_id', $$SELECT 'removed' || public.remove_brought_quote({firm}, {opp}, 0)::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:removed$'),
+  ('client_quotes_state', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.client_quotes_state({firm}, {opp}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
+  ('share_quotes_with_client', 'advisor', 'by_id', $$SELECT 'set' || public.share_quotes_with_client({firm}, {opp}, '{}')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$'),
   ('add_comparison_note', 'advisor', 'by_id',
    $$SELECT public.add_comparison_note({firm}, {opp}, NULL, NULL, 'internal', 'Probe note')::text$$, ARRAY['42501', 'PT404', 'P0002'], '"body": "Probe note"');
 
@@ -2861,8 +2897,13 @@ WHERE v.name IN ('Agent view', 'Owner view', 'Shared view');
 INSERT INTO fprobe_ids
 SELECT CASE c.firm_id WHEN pg_temp.id('firm_a') THEN 'a' ELSE 'b' END, 'fmc', c.id::text FROM public.firm_market_contacts c WHERE c.name = 'Fixture contact';
 INSERT INTO fprobe_ids
+SELECT CASE u.firm_id WHEN pg_temp.id('firm_a') THEN 'a' ELSE 'b' END, 'puw', u.id::text FROM public.peo_underwriters u;
+INSERT INTO fprobe_ids
 SELECT CASE l.firm_id WHEN pg_temp.id('firm_a') THEN 'a' ELSE 'b' END, 'lic', l.id::text FROM public.firm_licences l WHERE l.state = 'TX';
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
+  ('peo_underwriters_list', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.peo_underwriters_list({firm}, 1))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
+  -- Off as shipped, so a member gets as far as being told so and nobody else gets that far; on, supabase/tests/peo_portal.sql has it.
+  ('invite_peo_underwriter', 'advisor', 'by_id', $$SELECT public.invite_peo_underwriter({firm}, 1, 'probe@example.test', NULL)::text$$, ARRAY['42501', 'PT404', 'P0002'], '^55000'),
   ('firm_market_contacts_list', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_market_contacts_list({firm}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:array$'),
   ('add_firm_market_contact', 'advisor', 'by_id',
    $$SELECT public.add_firm_market_contact({firm}, (SELECT (c ->> 'peo_id')::bigint FROM jsonb_array_elements(public.firm_market_contacts_list({firm})) c LIMIT 1), 'Probe', NULL, 'probe-' || gen_random_uuid() || '@example.test', NULL)::text$$,
@@ -2881,6 +2922,7 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
    ARRAY['42501', 'PT404', 'P0002'], '"line": "life_health"', ARRAY['admin', 'owner_b']);
 -- The removals come last: each takes the fixture row the probes above read.
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
+  ('remove_peo_underwriter', 'advisor', 'by_id', $$SELECT 'removed' || public.remove_peo_underwriter({firm}, {puw})::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:removed$'),
   ('remove_firm_market_contact', 'advisor', 'by_id', $$SELECT 'removed' || public.remove_firm_market_contact({firm}, {fmc})::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:removed$');
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
   ('remove_firm_licence', 'admin', 'by_id', $$SELECT 'removed' || public.remove_firm_licence({firm}, {lic})::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:removed$', ARRAY['admin', 'owner_b']);
@@ -2902,6 +2944,7 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
 
 -- ---- The client's comparison (BR-4.2, BR-4.3, 20261224090000): any member reads the firm's logo, an owner sets it (to the same picture each time).
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
+  ('packet_firm', 'advisor', 'by_id', $$SELECT COALESCE(jsonb_typeof(public.packet_firm({sid})), 'none')$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:(object|none)$'),
   ('firm_client_comparison', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_client_comparison({firm}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$');
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
   ('set_firm_logo', 'admin', 'by_id', $$SELECT 'set' || public.set_firm_logo({firm}, 'data:image/png;base64,iVBORw0KGgoAAAA')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$', ARRAY['admin', 'owner_b']);
@@ -4148,6 +4191,17 @@ INSERT INTO registry (src, scope, why, make_row, member_reads, move_to, foreign_
    $m$SELECT pg_temp.contact_mail_file({firm}, '{tag}', true)$m$, false,
    'name = {firm} || ''/moved-{tag}.pdf''',
    $m$INSERT INTO storage.objects (bucket_id, name) VALUES ('contact-mail', {firm} || '/x-{tag}.pdf')$m$);
+-- The employer's side of the quotes (#85): what a firm shared is the firm's; what the employer chose is their intake's.
+INSERT INTO registry (src, scope, why, make_row, member_reads, move_to, foreign_insert) VALUES
+  ('public.client_quote_shares', 'firm', 'its own firm_id; closed to the API, written through share_quotes_with_client',
+   $m$INSERT INTO public.client_quote_shares (firm_id, session_id, quote_ids) VALUES ({firm}, {intake}, '{1}') RETURNING ctid::text$m$, false,
+   'firm_id = {firm}', NULL),
+  ('public.client_quote_choices', 'firm', 'by intake; closed to the API, appended through choose_quote',
+   $m$INSERT INTO public.client_quote_choices (session_id, wording_version, wording_text, chosen_by) VALUES ({intake}, 'v', 'probe {tag}', {u}) RETURNING ctid::text$m$, false,
+   'session_id = {intake}', NULL),
+  ('public.peo_underwriters', 'firm', 'its own firm_id; closed to the API, written through invite_peo_underwriter, remove_peo_underwriter and peo_portal_join (#87)',
+   $m$INSERT INTO public.peo_underwriters (firm_id, peo_id, email) SELECT {firm}, min(p.id), lower('probe-{tag}@example.test') FROM public.peos p RETURNING ctid::text$m$, false,
+   'firm_id = {firm}', NULL);
 INSERT INTO registry (src, scope, why, make_row) VALUES
   ('public.quote_request_messages WHERE quote_request_id IS NULL', 'firm', 'held mail: by the firm its address belonged to',
    $m$INSERT INTO public.quote_request_messages (provider_message_id, firm_id, held_reason, direction, from_address) VALUES ('held-{tag}', {firm}, 'revoked_address', 'received', 'probe@example.test') RETURNING ctid::text$m$),
@@ -4774,6 +4828,10 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('bundle_link_folder_read_only', 'own', 'storage policy helper: whether that quote request''s firm is closing'),
   ('bundle_link_open', 'service_only', 'the bundle-link edge function opens a link by its token''s hash: no API role but the service role can call it (supabase/tests/bundle_links.sql)'),
   ('bundle_link_file', 'service_only', 'the bundle-link edge function finds a live link''s file and logs the download: the service role only'),
+  ('bundle_link_can_answer', 'service_only', 'the bundle-link edge function asks whether a live link takes an answer: the service role only (R-1.1)'),
+  ('bundle_link_answer', 'service_only', 'the bundle-link edge function records a PEO''s answer on its own quote request''s thread: the service role only (R-1.1)'),
+  ('bundle_link_for_answer', 'service_only', 'the live link behind a token''s hash, for the two functions above; no API role can call it'),
+  ('bundle_link_answers_today', 'service_only', 'the day''s count of answers, for the two functions above; no API role can call it'),
   ('bundle_link_revoke', 'service_only', 'what M-1.1, M-2.3 and M-2.4 call inside their own guarded write: no API role can call it'),
   ('bundle_link_address_refused', 'service_only', 'the guessing limit, asked by the two functions above; no API role can call it'),
   ('bundle_link_miss', 'service_only', 'counts a guess that missed, for the two functions above; no API role can call it'),
@@ -4832,6 +4890,8 @@ INSERT INTO fn_class (fn, class, why) VALUES
 INSERT INTO fn_class (fn, class, why) VALUES
   ('peo_authorized', 'service_only', 'whether the employer authorized a PEO, for any intake by id, so no API role can call it: the functions that send ask it after their own checks (M-1.1)'),
   ('assert_peo_authorized', 'service_only', 'refuses a send to a PEO the employer never authorized or withdrew; for any intake by id, so no API role can call it: advisor_record_quote_send asks it after its firm check (M-1.1)'),
+  ('quote_choice_version', 'public', 'a constant: the version of the wording an employer chooses a quote under (#85)'),
+  ('peo_portal_terms_version', 'public', 'a constant: the version of the PEO portal''s terms in force; names nobody (#87)'),
   ('peo_authorization_version', 'public', 'a constant: the version of the PEO authorization wording in force'),
   ('set_peo_authorization', 'own', 'the employer authorizes or withdraws a PEO on their own intake; refused for everyone else, the intake''s firm included (supabase/tests/peo_authorizations.sql)'),
   ('peo_authorization_states', 'firm_scoped', 'each PEO''s state on one intake: its employer, or a current member of its firm; the same refusal as a submission that does not exist for everyone else (4e)'),
@@ -4892,6 +4952,24 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('brought_quotes_list', 'firm_scoped', 'a current member of the firm who may see the opportunity''s account reads the quotes the firm already had and put on it; PT404 for another firm''s opportunity as for one that is not there (4e)'),
   ('save_brought_quote', 'firm_scoped', 'a current member of the firm the call acts for puts such a quote on an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
   ('remove_brought_quote', 'firm_scoped', 'a current member of the firm the call acts for takes such a quote off an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
+  ('my_quotes', 'own', 'where the caller''s own intake''s quotes stand; null for everyone else, the intake''s firm included (supabase/tests/client_quotes.sql)'),
+  ('choose_quote', 'own', 'the employer says which quote they want; refused for everyone else, the intake''s firm included (supabase/tests/client_quotes.sql)'),
+  ('client_quotes_state', 'firm_scoped', 'a current member of the firm the call acts for reads what the employer of an opportunity they may see is shown; refused for another firm''s as for one that is not there (4e)'),
+  ('share_quotes_with_client', 'firm_scoped', 'a current member of the firm the call acts for shares an opportunity''s quotes with its employer; refused for another firm''s as for one that is not there (4e)'),
+  ('invite_peo_underwriter', 'firm_scoped', 'a current member of the firm the call acts for lets a person at a PEO into the portal; refused for anyone else (4e)'),
+  ('remove_peo_underwriter', 'firm_scoped', 'a current member of the firm the call acts for takes one of its underwriters out; PT404 for another firm''s as for one that is not there (4e)'),
+  ('peo_underwriters_list', 'firm_scoped', 'a current member of the firm the call acts for reads who it let in for a PEO; refused for anyone else (4e)'),
+  ('peo_portal_home', 'own', 'an underwriter''s own invitations and what is open to them; empty for everyone else (supabase/tests/peo_portal.sql)'),
+  ('peo_portal_join', 'own', 'a yes to the terms for invitations to the caller''s own confirmed address (supabase/tests/peo_portal.sql)'),
+  ('peo_portal_open', 'own', 'a submission sent to the underwriter''s PEO by a firm that let them in, while it is open; the one refusal, PT404, for everyone else (supabase/tests/peo_portal.sql)'),
+  ('peo_portal_open_links', 'service_only', 'the one rule of what an account may read in the portal, for the functions beside it; no API role can call it'),
+  ('peo_portal_email', 'service_only', 'the caller''s own confirmed address, for the functions beside it; no API role can call it'),
+  ('peo_portal_file', 'service_only', 'the peo-portal edge function finds a file for the account it read from the sign-in and logs the download: the service role only'),
+  ('bundle_link_file_at', 'service_only', 'where file n of a link is, for the two functions that hand files out; no API role can call it'),
+  ('client_quote_share_now', 'service_only', 'the share in force on an intake, for the functions beside it; no API role can call it'),
+  ('client_quotes_opportunity', 'service_only', 'the check that the caller sees an opportunity, for the functions beside it; no API role can call it'),
+  ('queue_client_quote_email', 'service_only', 'queues an email to an intake''s own employer, for the functions beside it; no API role can call it'),
+  ('queue_client_quote_expiries', 'service_only', 'the daily job: warns an employer before a shared quote expires; only the service role can call it'),
   ('add_comparison_note', 'firm_scoped', 'a current member of the firm the call acts for adds a note to the comparison of an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
   ('update_opportunity', 'firm_scoped', 'a current member of the firm the call acts for saves an opportunity''s own fields from a version, when the level rule gives it them; refused for another firm''s opportunity as for one that is not there (4e)');
 INSERT INTO fn_class (fn, class, why) VALUES
@@ -5161,6 +5239,7 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('firm_reports', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s reports, each record counted by the level rule and commission for an owner only; refused for anyone else');
 -- Templates and replies (20261203090000).
 INSERT INTO fn_class (fn, class, why) VALUES
+  ('packet_firm', 'firm_scoped', 'the employer whose intake it is, or a current member of the firm it is with, reads that firm''s name and logo; refused for anyone else (P-3.1)'),
   ('firm_client_comparison', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s logo and whether it may make a client''s copy; refused for anyone else'),
   ('set_firm_logo', 'firm_scoped', 'a current owner of the firm named sets that firm''s logo; refused for anyone else'),
   ('firm_message_templates', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s templates; refused for anyone else'),
@@ -5231,7 +5310,7 @@ INSERT INTO fn_class (fn, class, why)
 SELECT unnest(ARRAY[
   'certify_extra_answers', 'documents_limit_unstored', 'documents_refuse_deleting_intake', 'drop_mailbox_without_role',
   'record_membership_change', 'record_send_activity', 'keep_suspension', 'drop_mailbox_when_membership_ends',
-  'refuse_note_on_closing_firm', 'end_alert_of_closed_firm', 'enqueue_submission_notifications', 'queue_firm_signup_emails', 'queue_firm_decision_email', 'queue_peo_request_email', 'handle_new_user', 'keep_deletion_firm', 'keep_firm_owner', 'log_quote_request_change',
+  'refuse_note_on_closing_firm', 'end_alert_of_closed_firm', 'enqueue_submission_notifications', 'queue_firm_signup_emails', 'queue_firm_decision_email', 'queue_peo_request_email', 'queue_client_packet_sent', 'handle_new_user', 'keep_deletion_firm', 'keep_firm_owner', 'log_quote_request_change',
   'log_quote_request_note_change', 'note_held_mail', 'peo_profile_template_check', 'queue_peo_mail_alert', 'record_certification',
   'record_certified_extra_answers', 'record_document_event', 'refuse_peo_firm_address', 'reset_reviews_on_answer_change',
   'snapshot_certified_evidence', 'stamp_message_firm', 'sync_submission_workflow', 'track_certification_milestone', 'track_email_verified',

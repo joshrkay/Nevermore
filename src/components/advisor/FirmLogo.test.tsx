@@ -13,11 +13,12 @@ const draw = () => render(<QueryClientProvider client={new QueryClient({ default
 beforeEach(() => { Object.values(h).forEach((f) => f.mockReset()); h.save.mockResolvedValue(undefined); });
 
 describe("the firm's logo", () => {
-  it("is not offered to a firm that may not make a client's copy", async () => {
+  // Catches: an outside firm told its logo goes on a comparison it may not make yet, or never asked for the logo its packets carry (P-3.1).
+  it("tells a firm that may not make a client's copy that the logo goes on its packets", async () => {
     h.read.mockResolvedValue({ allowed: false, logo: null });
     draw();
-    await waitFor(() => expect(h.read).toHaveBeenCalled());
-    expect(screen.queryByRole("heading", { name: "Logo" })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Printed on the cover of your packets\./)).toBeInTheDocument();
+    expect(screen.queryByText(/comparison/)).not.toBeInTheDocument();
   });
 
   it("saves the picture chosen, shows it, and takes it away", async () => {

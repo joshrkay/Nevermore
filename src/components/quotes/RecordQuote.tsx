@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RecordQuoteForm } from "@/components/quotes/RecordQuoteForm";
+import { formatDay } from "@/data/quoteRequests";
 import { failureWords } from "@/components/workspace/form";
 import type { QuoteLine } from "@/data/lines";
 import { MAX_QUOTE_FILES_READ, readQuoteDocument, readQuoteDocuments, type QuoteDocumentReading, type QuoteDocumentsReading, type QuoteOffer, type QuoteRecord, type QuoteRequestRow } from "@/lib/advisorApi";
@@ -68,11 +69,14 @@ const toRevise = (q: QuoteRecord): Partial<QuoteOffer> => ({
   minimumPremium: q.minimum_premium,
 });
 
+/** Every figure the PEO filled in says it is theirs, as a figure read from a document says its page. */
+const sourcesOfGiven = (given: Partial<QuoteOffer>, peo: string) => Object.fromEntries(Object.keys(given).map((k) => [k, `${peo}'s answer`]));
+
 /**
  * Record the quote (CRM-Q3.3): the button, and the form that records what a PEO quoted. Where the current quote names a document (`documentOf` is that quote's id), "Read the
  * document" (N-2.3, D-790) reads it on a click and opens the form for a revised quote, filled with what was read; nothing is recorded until the form is saved.
  */
-export function RecordQuote({ request, line = "peo", mailFiles, documentOf, current, onRecorded }: {
+export function RecordQuote({ request, line = "peo", mailFiles, documentOf, current, given, onRecorded }: {
   request: QuoteRequestRow;
   /** What the opportunity is a search for: a PEO search unless said. The form asks for what a quote of this line holds (ADR 0029). */
   line?: QuoteLine;
@@ -80,19 +84,22 @@ export function RecordQuote({ request, line = "peo", mailFiles, documentOf, curr
   documentOf?: number;
   /** The current quote, once there is one: "Revise the current quote" opens the form with its figures, so a PEO that changes one figure costs one change. */
   current?: QuoteRecord | null;
+  /** The figures the PEO filled in on its bundle link (R-1.2): the form starts from them, each marked Suggested, and nothing is the quote until it is saved. */
+  given?: Partial<QuoteOffer> & { receivedOn: string };
   onRecorded: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [useGiven, setUseGiven] = useState(false);
   const [reading, setReading] = useState<QuoteDocumentReading | QuoteDocumentsReading | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [words, setWords] = useState<string | null>(null);
   const [revising, setRevising] = useState(false);
-  const close = () => { setOpen(false); setReading(null); setRevising(false); };
+  const close = () => { setOpen(false); setReading(null); setRevising(false); setUseGiven(false); };
   if (open) {
     const several = reading && "files" in reading ? reading : null;
     return (
-      <RecordQuoteForm request={request} line={line} mailFiles={mailFiles} initial={revising && current ? toRevise(current) : reading?.draft} sources={reading?.sources} carriedOver={revising}
+      <RecordQuoteForm request={request} line={line} mailFiles={mailFiles} initial={revising && current ? toRevise(current) : useGiven ? given : reading?.draft} sources={useGiven && given ? sourcesOfGiven(given, request.peo_name) : reading?.sources} carriedOver={revising}
         conflicts={several?.conflicts} notRead={several?.files.filter((f) => f.status !== "extracted")}
         initialMailFile={several?.files.find((f) => f.status === "extracted")?.attachmentId}
         onRecorded={() => { close(); onRecorded(); }} onCancel={close} />
@@ -143,6 +150,7 @@ export function RecordQuote({ request, line = "peo", mailFiles, documentOf, curr
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="min-h-11 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium">Record the quote</button>
+      {given && line === "peo" && <button type="button" onClick={() => { setWords(null); setUseGiven(true); setOpen(true); }} className="min-h-11 px-4 rounded-md border border-border text-sm font-medium">{`Check the figures sent ${formatDay(given.receivedOn)}`}</button>}
       {current && <button type="button" onClick={() => { setWords(null); setRevising(true); setOpen(true); }} className="min-h-11 px-4 rounded-md border border-border text-sm font-medium">Revise the current quote</button>}
       {/* The reader proposes a PEO's figures and knows no other line's (N-2.3): it is offered on a PEO's quote only, never as a button that fills the wrong form. */}
       {documentOf !== undefined && line === "peo" && <button type="button" disabled={busy} onClick={() => void read()} className="min-h-11 px-4 rounded-md border border-border text-sm font-medium">Read the document</button>}

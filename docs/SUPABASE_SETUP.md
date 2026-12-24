@@ -22,7 +22,7 @@ front end that uses it is deployed.
 | Auth: guest sign-in on, email confirmation on, Site URL and Redirect URLs (below), the sign-up, email-change and sign-in (magic-link) messages (below), sign-in emails through Resend's SMTP with `RESEND_API_KEY` as the password (it says whether the stored password matched, when Supabase shows it). First, so a later failure can't leave sign-up links broken | Management API `PATCH /v1/projects/{ref}/config/auth` | Authentication → Sign In / Providers, URL Configuration, Emails, SMTP Settings |
 | Apply the migrations (tables, row security, storage buckets) | `supabase link`, `supabase db push --remote --yes` (CLI 3; CLI 2: `supabase db push`) | SQL editor, file by file |
 | Set function secrets (AI key, `APP_BASE_URL`, email settings) and generate `IP_HASH_SECRET` if missing | `supabase secrets set --remote=<ref> --yes` from a private temporary file | Edge Functions → Secrets |
-| Deploy `chamber-extract`, `document-upload`, `census-template-upload`, `quote-document-upload`, `read-quote-document`, `document-extract`, `document-scan`, `dispatch-outbox`, `resend-webhook`, `purge-intakes`, `ops-monitor` | `supabase functions deploy <name> --remote=<ref> --yes`, bundled with Docker | (CLI only) |
+| Deploy `chamber-extract`, `document-upload`, `census-template-upload`, `quote-document-upload`, `read-quote-document`, `document-extract`, `document-scan`, `dispatch-outbox`, `resend-webhook`, `peo-portal`, `purge-intakes`, `ops-monitor` | `supabase functions deploy <name> --remote=<ref> --yes`, bundled with Docker | (CLI only) |
 | Schedules: `pg_cron`, `pg_net`, the service-role key in Vault, and the five jobs in "Schedules" below | Management API SQL endpoint | SQL editor: the statements in "Schedules" below |
 | Print a summary: the migrations applied (by file), the secrets set (names only, never values) and the functions deployed. A step that fails prints what was done before it | | |
 | Check all of the above, and that each function boots | SQL counts, the public auth settings, the auth config (Site URL, Redirect URLs, templates), a signed-out call to each function (a deployed one answers its own 401) | |
@@ -43,6 +43,7 @@ its own 401.
 | `document-scan` | every five minutes | Scans uploads that weren't settled when they arrived (the scanner was down or not set up, and every file uploaded before scanning existed), moves clean ones out of quarantine and removes quarantined files whose document is gone (`docs/RUNBOOK.md`, "Scan failed") | Those uploads stay unreadable |
 | `expire-idle-intakes` | hourly, at :17 | Expires uncertified drafts idle for 30 days | Idle drafts never expire |
 | `remind-idle-intakes` | hourly, at :29 | Queues the draft reminder a week before an uncertified draft closes, for owners who asked for it (`docs/NOTIFICATIONS.md`) | No reminders |
+| `queue-client-quote-expiries` | daily, 14:10 UTC | Warns an employer five days before a quote shared with them expires (#85). Does nothing while `client_quotes_on()` says no | No warnings |
 | `run-retention` | daily, 03:41 UTC | Queues closed drafts for deletion 30 days after they closed; prunes monitoring events (90 days), email delivery events (365 days), AI rate-limit records (1 day) and the funnel's milestones (365 days from each intake's start) | Nothing is queued for deletion or pruned |
 
 To schedule one by hand (SQL editor), with your project ref in the URL:
@@ -60,10 +61,11 @@ $job$);
 -- The same for ops-monitor and document-scan ('*/5 * * * *') and dispatch-outbox ('* * * * *').
 select cron.schedule('expire-idle-intakes', '17 * * * *', 'select public.expire_idle_intakes();');
 select cron.schedule('remind-idle-intakes', '29 * * * *', 'select public.queue_draft_expiry_reminders();');
+select cron.schedule('queue-client-quote-expiries', '10 14 * * *', 'select public.queue_client_quote_expiries();');
 select cron.schedule('run-retention', '41 3 * * *', 'select public.run_retention();');
 ```
 
-Check them with `select jobname, schedule, active from cron.job order by 1;` (six rows) and recent runs
+Check them with `select jobname, schedule, active from cron.job order by 1;` (seven rows) and recent runs
 with `select j.jobname, d.status, d.start_time from cron.job_run_details d join cron.job j using (jobid)
 order by d.start_time desc limit 20;`. A function job's run only says the request was sent: the
 function's own answer is in Edge Functions → Logs (`DELETION_*`, `OPS_ALERT`, `OUTBOX_*`, `SCAN_*` lines) and in

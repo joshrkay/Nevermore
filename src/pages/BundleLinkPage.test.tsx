@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+import { AnswerRefused } from "@/data/linkAnswer";
 import BundleLinkPage, { type BundleLinkApi } from "./BundleLinkPage";
 
 const saved = vi.hoisted(() => [] as { name: string; size: number }[]);
@@ -74,5 +75,111 @@ describe("BundleLinkPage", () => {
     renderAt({ open: vi.fn(async () => { throw new Error("500"); }), download: vi.fn() });
     expect(await screen.findByRole("heading", { name: "We couldn't load this page" })).toBeInTheDocument();
     expect(screen.queryByText("This link no longer works")).not.toBeInTheDocument();
+  });
+});
+
+// R-1.1, R-1.2: the PEO answers where it reads.
+describe("answering on the page", () => {
+  const answering = (over: Partial<BundleLinkApi> = {}, open = {}) => {
+    const answer = vi.fn(async (..._a: Parameters<NonNullable<BundleLinkApi["answer"]>>) => ({ blocked: 0 }) as { blocked: number } | null);
+    renderAt({ open: vi.fn(async () => ({ ...OPEN, line: "peo", answers: true, ...open })), download: vi.fn(), answer, ...over });
+    return answer;
+  };
+  const sendIt = () => userEvent.click(screen.getByRole("button", { name: "Send to the broker" }));
+
+  // Catches: a form that takes what a PEO writes while receiving PEO mail is off, so the function refuses it after it was typed.
+  it("offers no answer while answers are off, and no figures on a search that isn't for a PEO", async () => {
+    answering({}, { answers: false });
+    await screen.findByRole("heading", { name: "Reyes Bakery LLC" });
+    expect(screen.queryByRole("button", { name: "Send to the broker" })).toBeNull();
+  });
+  it("asks for no figures on a search that isn't for a PEO", async () => {
+    answering({}, { line: "workers_comp" });
+    expect(await screen.findByLabelText("Message")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Fill in the quote's figures")).toBeNull();
+  });
+
+  it("sends a question with a file, says it arrived and which file was stopped", async () => {
+    const answer = answering();
+    answer.mockResolvedValueOnce({ blocked: 1 });
+    await screen.findByLabelText("Message");
+    await sendIt();
+    expect(screen.getByRole("alert")).toHaveTextContent("Give the email address the broker can answer.");
+    await userEvent.type(screen.getByLabelText("Your work email"), "rae@insperity.example");
+    await sendIt();
+    expect(screen.getByRole("alert")).toHaveTextContent("Write a question, attach a quote or fill in its figures.");
+    expect(answer).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText("Message"), "What is the renewal date?");
+    const file = new File(["%PDF"], "quote.pdf", { type: "application/pdf" });
+    await userEvent.upload(screen.getByLabelText("Attach files"), file);
+    await sendIt();
+    expect(await screen.findByRole("status")).toHaveTextContent("Your answer was sent");
+    expect(screen.getByRole("status")).toHaveTextContent("The virus check stopped one file");
+    expect(answer).toHaveBeenCalledWith(TOKEN, expect.objectContaining({ email: "rae@insperity.example", message: "What is the renewal date?", offer: null, files: [file] }));
+  });
+
+  // Catches: a retry recorded as a second answer, or what was typed lost with the failure.
+  it("keeps what was typed after a refusal, says why, and sends again under the same id", async () => {
+    const answer = answering();
+    answer.mockRejectedValueOnce(new AnswerRefused("The files couldn't be checked for viruses just now. Try again in a minute."));
+    await userEvent.type(await screen.findByLabelText("Your work email"), "rae@insperity.example");
+    await userEvent.type(screen.getByLabelText("Message"), "Hello");
+    await sendIt();
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't be checked for viruses");
+    expect(screen.getByLabelText("Message")).toHaveValue("Hello");
+    await sendIt();
+    await screen.findByRole("status");
+    expect(answer.mock.calls[1][1].id).toBe(answer.mock.calls[0][1].id);
+  });
+
+  // Catches: a correction made before trying again acknowledged as sent while the broker holds the first version (the database keeps the first answer under an id).
+  it("sends an answer changed after a failure under an id of its own", async () => {
+    const answer = answering();
+    answer.mockRejectedValue(new Error("lost"));
+    await userEvent.type(await screen.findByLabelText("Your work email"), "rae@insperity.example");
+    await userEvent.type(screen.getByLabelText("Message"), "Hello");
+    const attach = (text: string, lastModified: number) => userEvent.upload(screen.getByLabelText("Attach files"), new File([text], "quote.pdf", { type: "application/pdf", lastModified }));
+    await attach("%PDF 95", 1);
+    await sendIt();
+    await screen.findByRole("alert");
+    await attach("%PDF 90", 2);
+    await sendIt();
+    await screen.findByRole("alert");
+    await userEvent.type(screen.getByLabelText("Message"), " again");
+    await sendIt();
+    await screen.findByRole("alert");
+    await sendIt();
+    const ids = answer.mock.calls.map(([, a]) => a.id);
+    expect(new Set(ids.slice(0, 3)).size).toBe(3);
+    expect(ids[3]).toBe(ids[2]);
+  });
+
+  // Catches: a figure the PEO left out sent as 0, or a half-filled line sent at all.
+  it("sends the figures filled in, those left out as not quoted, and names a line with no number", async () => {
+    const answer = answering();
+    await userEvent.type(await screen.findByLabelText("Your work email"), "rae@insperity.example");
+    await userEvent.click(screen.getByLabelText("Fill in the quote's figures"));
+    await userEvent.selectOptions(screen.getByLabelText("Estimate or firm offer"), "estimate");
+    await userEvent.type(screen.getByLabelText("Admin fee"), "95");
+    await userEvent.selectOptions(screen.getByLabelText("Admin fee basis"), "per_employee_per_month");
+    await userEvent.click(screen.getByRole("button", { name: "Add a one-off fee" }));
+    await userEvent.type(screen.getByLabelText("One-off fee 1 name"), "Setup");
+    await sendIt();
+    expect(screen.getByRole("alert")).toHaveTextContent("One-off fee 1 has no amount");
+    await userEvent.type(screen.getByLabelText("One-off fee 1 amount"), "500");
+    await sendIt();
+    await screen.findByRole("status");
+    expect(answer.mock.calls[0][1].offer).toEqual({
+      kind: "estimate", adminFee: 95, adminFeeBasis: "per_employee_per_month", expiresOn: null, startOn: null, oneOffFees: [{ name: "Setup", amount: 500 }], workersComp: null, unemployment: null, medical: null,
+    });
+  });
+
+  it("shows the one gone page when the link stopped working meanwhile", async () => {
+    const answer = answering();
+    answer.mockResolvedValueOnce(null);
+    await userEvent.type(await screen.findByLabelText("Your work email"), "rae@insperity.example");
+    await userEvent.type(screen.getByLabelText("Message"), "Hello");
+    await sendIt();
+    expect(await screen.findByRole("heading", { name: "This link no longer works" })).toBeInTheDocument();
   });
 });

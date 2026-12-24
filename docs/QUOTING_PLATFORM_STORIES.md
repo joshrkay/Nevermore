@@ -132,6 +132,7 @@ get them.
 **K-2.4 Broker-entered census corrections.** S · FS · needs P-2.2
 As a broker, I want to fix a census row the file got wrong, so that I don't re-upload for one typo.
 - AC: a broker's edit is recorded with its source; the prospect sees it in Review before certifying.
+- Built: D-2602, D-2603 (`docs/BROKER_CRM_BUILD.md`).
 
 #### K-3 Workers' compensation
 
@@ -186,6 +187,7 @@ As a prospect, I want Lenore to ask only what the PEOs I could go to need, so th
 about scaffolding.
 - AC: the ask order is the required fields, then fields ranked by how many candidate requirement profiles need them, then the rest.
 - AC: golden transcripts cover a low-hazard and a high-hazard employer.
+- Built: D-2600 (`docs/BROKER_CRM_BUILD.md`).
 
 **K-5.3 The packet covers every new answer.** S · FE
 - AC: the test that fails when a schema field is neither in the packet nor deliberately excluded (D30) passes with v3.
@@ -457,12 +459,15 @@ As a broker, I want every quote on a submission on the same lines.
 As a prospect, I want to see the quotes my broker has checked, with their notes.
 - AC: a broker shares a comparison; the prospect sees it in their intake and as a PDF; what the broker hasn't checked, and internal notes, are never shown.
 - AC: how the broker is paid by each PEO is disclosed on the page if counsel requires it.
+- Built, switched off: D-2620 to D-2624 (`docs/BROKER_CRM_BUILD.md`). The PDF is the broker's (D-2542).
 
 **N-3.4 The employer chooses.** S · FS · needs N-3.3
 - AC: the prospect can mark a quote as the one they want; the broker is told; marking the submission won still names the winning quote as today.
+- Built, switched off: D-2625 (`docs/BROKER_CRM_BUILD.md`).
 
 **N-3.5 Hand the won employer to the PEO.** S · FS · needs N-3.4
 - AC: the winning PEO can be sent the final certified export and documents on its thread, with the prospect's recorded yes.
+- Built, switched off: D-2626 (`docs/BROKER_CRM_BUILD.md`).
 
 ---
 
@@ -515,6 +520,7 @@ certify.
 
 **P-3.1 Branding.** S · FS · needs P-1.1
 - AC: a firm's name, logo and contact details appear on the packet's cover, the comparison and the emails it sends; "Prepared with Nevermore" stays in the footer.
+- Built: D-2604, D-2605 (`docs/BROKER_CRM_BUILD.md`), without contact details: a firm has none on record.
 
 **P-3.2 Message templates.** S · FS · needs M-2.1
 - AC: a firm can edit its cover note, follow-up and withdrawal wording; the parts the law or the PEO needs can't be removed.
@@ -563,9 +569,11 @@ As a broker, I want proof of when I submitted an employer to a PEO.
 As a PEO sales rep, I want one link that opens this submission and nothing else.
 - AC: the link in the email opens the bundle's files, the open items and a place to ask a question or attach a quote; it shows one submission, expires, can be revoked by the broker, and every open is recorded on the thread.
 - AC: what the rep enters arrives on the thread exactly as an email would.
+- Built: D-2606 to D-2608, D-2610, D-2611 (`docs/BROKER_CRM_BUILD.md`).
 
 **R-1.2 A structured answer.** S · FS · needs R-1.1, N-2.1
 - AC: the page offers the quote's fields as a form the rep may fill instead of attaching a document; a filled form still waits for the broker's check.
+- Built: D-2609 (`docs/BROKER_CRM_BUILD.md`).
 
 **R-2.1 A PEO claims its profile.** M · FS · needs L-1.2
 As a PEO's broker-channel manager, I want to correct what you say we require.
@@ -584,6 +592,7 @@ As a PEO, I want to see every submission sent to us through the product and its 
 **R-4.1 The public standard.** S · PM + FE
 As a PEO or a payroll vendor, I want to read the schema and the census template without an account.
 - AC: the v3 schema, the census template and a sample bundle are public pages search engines can read; the copy guard's rules still hold.
+- Built: D-2601 (`docs/BROKER_CRM_BUILD.md`).
 
 ---
 

@@ -19,6 +19,9 @@ const PeosPage = () => (
           <Link to="/manuscript/demo" className="inline-block mt-5 font-bold underline underline-offset-4 decoration-2 hover:text-primary transition-colors">
             See a sample packet →
           </Link>
+          <Link to="/standard" className="inline-block mt-5 ml-6 font-bold underline underline-offset-4 decoration-2 hover:text-primary transition-colors">
+            Read the standard →
+          </Link>
         </header>
 
         <ul className="grid md:grid-cols-3 gap-5 mb-14">

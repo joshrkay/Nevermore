@@ -16,6 +16,7 @@ import { QuoteDetails } from "@/components/quotes/QuoteDetails";
 import { useOpportunityOutcomeQuery } from "@/components/opportunities/useOpportunityQueries";
 import { useStillNeeds } from "@/components/opportunities/useStillNeeds";
 import { lineOf } from "@/data/lines";
+import { localToday } from "@/data/peoProfiles";
 import { noReplyWords, peoContactWords } from "@/data/quotePage";
 import { isOpenQuoteRequest, quoteReplyDomain, replyAddress } from "@/data/quoteRequests";
 import { useQuotePageQuery, useQuotesQuery } from "@/components/quotes/useQuoteQueries";
@@ -24,6 +25,7 @@ import { EarlierQuotes } from "@/components/quotes/EarlierQuotes";
 import { quoteRevisions } from "@/data/quoteRevisions";
 import { LoadFailed, NotAvailable, PlaceholderLine, PlaceholderLines, PlaceholderPanel, RecordLoading } from "@/components/workspace/states";
 import { useWorkspace } from "@/components/workspace/useWorkspace";
+import type { QuoteOffer } from "@/lib/advisorApi";
 
 /**
  * A quote's page (story CRM-Q3.2, screen 11; D-37: `/quotes/:quoteRequestId` inside the workspace layout). A quote is a quote request (D-185): the page is made
@@ -59,6 +61,11 @@ const QuotePage = () => {
   const outside = request.sent_on !== null && !detail.quoteRequestMessages.some((m) => m.quote_request_id === request.id && m.direction === "sent");
   // The files that arrived on this quote request's emails and are stored (scanned clean): the quote's document can be one of them (N-2.2, D-730).
   const mailFiles = detail.quoteRequestMailAttachments.filter((a) => a.status === "stored" && detail.quoteRequestMessages.some((m) => m.id === a.message_id && m.quote_request_id === request.id));
+  // The latest figures the PEO filled in on its bundle link (R-1.2), received the day they were sent.
+  const answered = detail.quoteRequestMessages
+    .filter((m) => m.quote_request_id === request.id && m.quote_draft)
+    .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at))[0];
+  const given = answered ? { ...(answered.quote_draft as Partial<QuoteOffer>), receivedOn: localToday(new Date(answered.recorded_at)) } : undefined;
   const local = detail.quoteRequestAddresses.find((a) => a.quote_request_id === request.id)?.local_part;
   const domain = quoteReplyDomain();
   const replyTo = local && domain ? replyAddress(local, domain) : null;
@@ -77,7 +84,7 @@ const QuotePage = () => {
       <DeclineReason request={request} className="mb-6 rounded-xl border border-border bg-muted/40 p-4" />
       <QuoteHeader request={request} actions={canRecordQuote || canClose ? (
         <>
-          {canRecordQuote && <RecordQuote request={request} line={line} mailFiles={mailFiles} documentOf={current?.document ? current.id : undefined} current={current} onRecorded={() => { void query.refetch(); void quoted.refetch(); }} />}
+          {canRecordQuote && <RecordQuote request={request} line={line} mailFiles={mailFiles} documentOf={current?.document ? current.id : undefined} current={current} given={given} onRecorded={() => { void query.refetch(); void quoted.refetch(); }} />}
           {canClose && <RecordDecline request={request} onRecorded={() => void query.refetch()} />}
           {canClose && <OpenStatusButtons request={request} onChanged={() => void query.refetch()} />}
           {canClose && <CloseQuote request={request} onClosed={() => void query.refetch()} />}

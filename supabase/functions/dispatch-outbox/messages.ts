@@ -8,7 +8,7 @@
 // flattened to one line (a request's message keeps its line breaks), capped, and HTML-escaped before it
 // reaches a message.
 
-export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert" | "lead_from_link" | "firm_waiting" | "firm_decision" | "market_request" | "market_answer" | "daily_summary" | "mailbox_reminder" | "peo_request";
+export type OutboxKind = "advisor_notification" | "prospect_confirmation" | "information_request" | "draft_expiry_reminder" | "peo_mail_arrived" | "member_left" | "firm_closing" | "export_alert" | "lead_from_link" | "firm_waiting" | "firm_decision" | "market_request" | "market_answer" | "daily_summary" | "mailbox_reminder" | "peo_request" | "client_packet_sent" | "client_quotes_ready";
 
 export interface AdvisorNotification {
   /** The intake's File ID. Named `reference` in the queued payload, which rows already queued keep. */
@@ -147,6 +147,17 @@ export interface DraftExpiryReminder {
   recipientEmail: string;
   /** When the draft closes, as `YYYY-MM-DDTHH:MM:SSZ` (UTC). */
   expiresAt: string;
+}
+
+/** What an employer is told about their quotes (public.queue_client_quote_email): that the packet went out, or that there are quotes to read. No price, no PEO's name. */
+export interface ClientQuoteNotice {
+  companyName: string | null;
+  recipientName: string | null;
+  recipientEmail: string;
+  /** Whom the packet goes to, in one word: a workers' comp search goes to carriers (ADR 0029). */
+  market: "PEO" | "carrier";
+  /** The day the first shared quote expires, as `YYYY-MM-DD`, when that is why it is sent. */
+  expiresOn: string | null;
 }
 
 export interface RenderedEmail {
@@ -501,6 +512,22 @@ export function parseDraftExpiryReminder(raw: unknown): DraftExpiryReminder | nu
     recipientName: oneLine(p.recipient_name, 200),
     recipientEmail,
     expiresAt,
+  };
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function parseClientQuoteNotice(raw: unknown): ClientQuoteNotice | null {
+  const p = asObject(raw);
+  const recipientEmail = p && asEmail(p.recipient_email);
+  if (!p || !recipientEmail) return null;
+  const expiresOn = oneLine(p.expires_on, 10);
+  return {
+    companyName: oneLine(p.company_name, 200),
+    recipientName: oneLine(p.recipient_name, 200),
+    recipientEmail,
+    market: p.line === "workers_comp" ? "carrier" : "PEO",
+    expiresOn: expiresOn && DAY.test(expiresOn) && Number.isFinite(Date.parse(expiresOn)) ? expiresOn : null,
   };
 }
 
@@ -1108,4 +1135,52 @@ ${button(ctx.intakeUrl, "Continue your intake")}
 ${small(privacy)}`,
   );
   return { subject, text, html };
+}
+
+export interface ClientQuotesContext {
+  supportEmail: string;
+  /** The employer's packet, where their quotes are (sign-in required). */
+  quotesUrl: string;
+}
+
+/** Both emails about an employer's quotes: a line or two and the way back. DRAFT: counsel words these (docs/LEGAL_REVIEW.md); nothing is queued until then. */
+function clientQuoteEmail(n: ClientQuoteNotice, ctx: ClientQuotesContext, subject: string, said: string[], label: string): RenderedEmail {
+  const greeting = n.recipientName ? `Hi ${n.recipientName},` : "Hi there,";
+  const signIn = "You'll sign in with the email address this was sent to.";
+  const privacy = "For your security, this email doesn't include your answers, prices or anyone's reply.";
+  const text = [greeting, "", ...said.flatMap((line) => [line, ""]), ctx.quotesUrl, signIn, "", SUPPORT_LINE(ctx.supportEmail, null), "", privacy, "", SIGN_OFF].join("\n");
+  const html = layout(
+    subject,
+    said[0],
+    `<p style="margin:0 0 16px;">${escapeHtml(greeting)}</p>
+${said.map((line) => `<p style="margin:0 0 16px;">${escapeHtml(line)}</p>`).join("\n")}
+${button(ctx.quotesUrl, label)}
+<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(signIn)}</p>
+<p style="margin:0 0 16px;">${escapeHtml(SUPPORT_LINE(ctx.supportEmail, null))}</p>
+${small(privacy)}`,
+  );
+  return { subject, text, html };
+}
+
+export function renderClientPacketSent(n: ClientQuoteNotice, ctx: ClientQuotesContext): RenderedEmail {
+  const company = n.companyName ?? "your company";
+  return clientQuoteEmail(n, ctx, `Your packet for ${company} is on its way`, [
+    `Your advisor has sent ${company}'s packet to the first ${n.market} you authorized.`,
+    `You can see where each ${n.market} stands at any time, and withdraw one from your profile.`,
+  ], "See where things stand");
+}
+
+export function renderClientQuotesReady(n: ClientQuoteNotice, ctx: ClientQuotesContext): RenderedEmail {
+  const company = n.companyName ?? "your company";
+  if (n.expiresOn) {
+    const day = longDate(n.expiresOn);
+    return clientQuoteEmail(n, ctx, `A quote for ${company} expires on ${day}`, [
+      `A quote your advisor shared with you expires on ${day}.`,
+      "If you want it, say so on the page or tell your advisor before then.",
+    ], "See your quotes");
+  }
+  return clientQuoteEmail(n, ctx, `Quotes for ${company} are ready to read`, [
+    `Your advisor has shared quotes for ${company} with you, side by side.`,
+    "When you know which one you want, say so on the page or tell your advisor.",
+  ], "See your quotes");
 }

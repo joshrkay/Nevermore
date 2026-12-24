@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pdfText } from "@/test/blob";
 import { DEMO_CHAMBER_DATA, EMPTY_CHAMBER_DATA } from "@/data/chamberTypes";
 import { buildManuscript, MANUSCRIPT_SECTIONS, type ChamberSubmission } from "@/data/manuscript";
@@ -352,5 +352,30 @@ describe("pdfSafe", () => {
     const advisorText = await pdfText(buildManuscriptPdf(advisor, { generatedOn: GENERATED, compress: false }).blob);
     expect(advisorText).not.toContain("before advisor review");
     expect(advisorText).toContain("reviewed by Nevermore");
+  });
+});
+
+// P-3.1: an outside firm's packet carries its own name and logo.
+describe("the firm on the packet's cover", () => {
+  const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAYAAAACCAIAAAD0PzoJAAAAEElEQVR42mMwSJiAhhgwhQD8Jg2BxkDdvAAAAABJRU5ErkJggg==";
+
+  // Break caught: an outside broker's packet reaches a PEO as Nevermore's work, or a firm's name takes Nevermore's place in the footer too.
+  it("names the firm that prepared it, draws its logo, and keeps Prepared with Nevermore in the footer", async () => {
+    const plain = await render();
+    expect(plain.text).toContain("Nevermore \xb7 Lenore");
+    expect(plain.text).not.toContain("/Subtype /Image");
+    const { text } = await render(DEMO_CHAMBER_DATA, { firm: { name: "Acme Brokers", logo: LOGO } });
+    expect(text).toContain("(Acme Brokers) Tj");
+    expect(text).not.toContain("Nevermore \xb7 Lenore");
+    expect(text).toContain("Prepared with Nevermore");
+    expect(text).toContain("/Subtype /Image");
+  });
+
+  // Break caught: a stored picture that can't be drawn stops every packet the firm makes.
+  it("still makes the packet when the logo can't be drawn", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { text } = await render(DEMO_CHAMBER_DATA, { firm: { name: "Acme Brokers", logo: "data:image/png;base64,iVBORw0KGgoAAAA" } });
+    expect(text).toContain("(Acme Brokers) Tj");
+    expect(said).toHaveBeenCalled();
   });
 });

@@ -4,7 +4,16 @@ import { checkedLine } from "@/data/peoProfiles";
 import { CONSENT_DRAFT_LABEL } from "@/data/certification";
 import { CHECK_OUTCOME, foldLatin, MANUSCRIPT_SECTIONS, manuscriptFilename, maskDob, NOT_PROVIDED, rowProvenance, type Manuscript, type ManuscriptRow } from "@/data/manuscript";
 
+/** The firm an intake is with, as its packet's cover names it (P-3.1). */
+export interface PacketFirm {
+  name: string;
+  /** A PNG data URL, or null: then the name stands alone. */
+  logo: string | null;
+}
+
 export interface ManuscriptPdfOptions {
+  /** The firm that prepared it; without one it is Nevermore's own. "Prepared with Nevermore" stays in the footer either way. */
+  firm?: PacketFirm | null;
   /** Show dates of birth in full. Off unless an authorized workflow turns it on. */
   revealSensitive?: boolean;
   /** Marks the packet as a sample built from fictional data. */
@@ -91,7 +100,7 @@ export function buildManuscriptPdf(m: Manuscript, opts: ManuscriptPdfOptions = {
   pdf.setProperties({
     title: pdfSafe(`${opts.sample ? "Sample underwriting packet" : "Underwriting packet"} — ${m.companyName} (${m.fileId}, ${version})`),
     subject: pdfSafe(`Underwriting packet ${m.fileId} ${version}, certified ${m.date}`),
-    author: "Nevermore",
+    author: pdfSafe(opts.firm?.name ?? "Nevermore"),
     creator: "Nevermore",
   });
   // The file's own creation date, set explicitly so it is the generation time and not whatever jsPDF defaults to.
@@ -248,13 +257,24 @@ export function buildManuscriptPdf(m: Manuscript, opts: ManuscriptPdfOptions = {
     );
 
   // ---------- Title block ----------
+  if (opts.firm?.logo) {
+    try {
+      const p = pdf.getImageProperties(opts.firm.logo);
+      const scale = Math.min(50 / p.width, 16 / p.height);
+      pdf.addImage(opts.firm.logo, "PNG", MARGIN, y, p.width * scale, p.height * scale);
+      y += p.height * scale + 5;
+    } catch (err) {
+      // A picture that can't be drawn leaves the firm's name to stand alone; the packet is still made.
+      console.error("Couldn't draw the firm's logo on the packet:", err);
+    }
+  }
   font("bold", 22);
   setInk(INK);
   pdf.text(opts.sample ? "Sample underwriting packet" : "Underwriting packet", MARGIN, y + 7);
   y += 11;
   font("normal", 9);
   setInk(MUTED);
-  pdf.text(pdfSafe(`Nevermore · ${opts.sample ? "Fictional data" : "Certified"}`), MARGIN, y + 3);
+  pdf.text(pdfSafe(`${opts.firm?.name ?? "Nevermore"} · ${opts.sample ? "Fictional data" : "Certified"}`), MARGIN, y + 3);
   y += 9;
 
   if (opts.sample) {
@@ -263,7 +283,7 @@ export function buildManuscriptPdf(m: Manuscript, opts: ManuscriptPdfOptions = {
 
   keyValues([
     ...(m.submittedTo ? ([["Prepared For", m.submittedTo]] as [string, string][]) : []),
-    ["Prepared By", "Nevermore · Lenore"],
+    ["Prepared By", opts.firm?.name ?? "Nevermore · Lenore"],
     [m.signer ? "Certified" : "Date", m.date],
     ["Version", version],
     ["Generated", generated],
@@ -533,7 +553,7 @@ export function buildManuscriptPdf(m: Manuscript, opts: ManuscriptPdfOptions = {
     const footY = PAGE_H - MARGIN;
     pdf.line(MARGIN, footY - 6, PAGE_W - MARGIN, footY - 6);
     font("normal", 7.5);
-    const left = pdfSafe(`Nevermore · ${m.fileId} · ${version} · ${m.companyName} · Generated ${generated}`);
+    const left = pdfSafe(`${opts.firm ? "Prepared with Nevermore" : "Nevermore"} · ${m.fileId} · ${version} · ${m.companyName} · Generated ${generated}`);
     const pageLabel = `Page ${p} of ${pageCount}`;
     const pageW = pdf.getTextWidth(pageLabel);
     const footRoom = CONTENT_W - pageW - 6;

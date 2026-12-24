@@ -2017,7 +2017,7 @@ BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 00
 | Decision | What was decided |
 | --- | --- |
 | D-2542 | **"Make the client's copy"** under the comparison opens a choice of quotes and downloads a PDF. It amends D-2473, which held the PDF for counsel: the broker hands it over, the product shows the employer nothing |
-| D-2543 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section. A support session gets neither |
+| D-2543 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section (the section since: D-2605). A support session gets neither |
 | D-2544 | **Quotes that still stand start ticked**: quoted and not expired. Any other PEO with a quote can be ticked; an expired one says Expired in the PDF, and one whose PEO has since declined or been closed says so. PEOs stay in alphabetical order, unranked |
 | D-2545 | **"The total leaves out"** names every cost area not in a total, those not quoted among them, so a quote that says little does not read as the cheapest |
 | D-2546 | **The words under the figures** are `CLIENT_COMPARISON_NOTICE`, a draft, and the PDF says so |
@@ -2025,19 +2025,57 @@ BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 00
 | D-2548 | **A download is recorded** as a document downloaded from the submission, with no word on which quotes it held |
 | D-2549 | **Not built:** an expiring link, emailing it, the employer's own view (N-3.3), choosing in the product (N-3.4), the logo on the intake and invitations, editing or deleting a comparison note |
 
-## Quotes a broker already has
+## The stories left open: asking by relevance, a census typo, the firm on the packet, the PEO's answer
 
-`docs/adr/0037`. Migration `20261224120000_brought_quotes.sql`; tests `supabase/tests/brought_quotes.sql` and `e2e/brought-quotes.spec.ts`. `read-quote-document` is redeployed with it.
+K-5.2, R-4.1, K-2.4, P-3.1, R-1.1 and R-1.2 of `docs/QUOTING_PLATFORM_STORIES.md`. Migrations `20261225090000_packet_firm.sql` and `20261225100000_bundle_link_answers.sql`; tests `supabase/tests/client_comparison.sql` and `bundle_links.sql`.
 
 | Decision | What was decided |
 | --- | --- |
-| D-2580 | **A quote the broker already has is kept on the opportunity** (`brought_quotes`), with no intake, authorization or quote request. One for each PEO, whatever the letter case; saving again replaces it, and the form says so first. Up to 20 on an opportunity |
-| D-2581 | **Whoever sees the account reads and changes them** (D-422). Not on an archived account, once the opportunity is won or lost, in a closing firm's read-only days or in a support session |
-| D-2582 | **Files of several PEOs are chosen together**, up to 10 at a time of 10 MB each, and sorted by the PEO each names. A legal name is taken for the one listed PEO it matches. The broker can correct it, and must give it when the file doesn't |
-| D-2583 | **A file is read in memory and not kept.** Each is one of the day's document readings. A file that is no quote, or can't be read, is left out and said |
-| D-2584 | **Nothing is saved until the broker has checked it** in the Record the quote form, with each figure's file and page beside it. The form asks for no document |
-| D-2585 | **They are columns of the comparison, marked "Added by you"**. They take no note of their own and can't be marked as the one chosen, because both name a quote request. They can go in the client's copy like any other |
-| D-2586 | **With no certified intake, the company's numbers are typed**: employees, the payroll of each class code a quote prices (or one payroll when none does), and how many are on each medical tier. They are not saved. An area whose numbers are missing is named and not counted; medical needs every tier, 0 typed where nobody is on it |
-| D-2587 | **Totals that count different costs say so** under the comparison, for every comparison: a fee alone beside a fee and medical is not the cheaper quote |
-| D-2588 | **On a workers' comp search a carrier's quote is typed in.** The reader reads a PEO's quote only |
-| D-2589 | **Closing a firm deletes them** (`firm_closing_plan`) |
+| D-2600 | **Lenore asks for what the candidate PEOs need** after the required answers: the PEOs whose published rules the employer hasn't already missed, or the one chosen, each field ranked by how many of them ask for it. The list goes with each turn; a list that can't be read is ignored |
+| D-2601 | **The intake standard is public** at `/standard`, with the v3 schema, the census template and a filled-in sample as files the site serves. `npm run schema:public` writes them from the code, and a test fails when they differ from it |
+| D-2602 | **One person on the census can be corrected by hand**, by the client or by the broker while the census is the firm's. Each cell is read by a file's own rules, and one that can't be read is named, never dropped. Dependents are not edited here |
+| D-2603 | **A broker's correction names who was changed and what about them, never the values** (at most 200 characters, newest first), and the client reads it in Review before certifying. A client's own correction confirms the census as a whole |
+| D-2604 | **The firm's name and logo are on its packets**: the cover, "Prepared By" and the page. "Prepared with Nevermore" is the footer. Nevermore's own firm's packets are unchanged. If the firm can't be read, the packet is made as before |
+| D-2605 | **Every owner now sees the Logo section** (it amends D-2543): an outside firm's logo has a place to be printed. Contact details are not printed, because a firm has none on record |
+| D-2606 | **A PEO answers on its bundle link's page**: a question, up to five files (20 MB together), or the quote's figures. It is a received message on that quote request's thread, with an email's alert, scan and suggestion |
+| D-2607 | **Answers follow `PEO_MAIL_RECEIVING`**, the switch for receiving PEO mail. While it is off the page only offers the files. Everything that can refuse an answer is checked before any of it is kept |
+| D-2608 | **The address on an answer was typed, not checked**, and the thread says so beside it |
+| D-2609 | **Figures a PEO fills in are a draft.** They are written out in the message, and "Check the figures sent <day>" starts the quote form from them; nothing is a quote until the broker saves it. A figure that can't be taken is named and nothing is sent |
+| D-2610 | **A quote request takes 20 answers a day from its links**, and guesses count against the same 20 an hour as opening a link. One already recorded can still be sent again, to finish its files; one changed since it was sent is an answer of its own |
+| D-2611 | **Each visit to the link is on the thread** as "Opened"; opens within ten minutes are one visit |
+
+## The employer sees and chooses their quotes
+
+joshrkay/Nevermore#85 and N-3.3 to N-3.5 of `docs/QUOTING_PLATFORM_STORIES.md`. Migration `20261226090000_client_quotes.sql`; tests `supabase/tests/client_quotes.sql`, `MyQuotes.test.tsx`, `ShareWithClient.test.tsx` and `e2e/peo-quote-comparison.spec.ts`. **It ships switched off.**
+
+| Decision | What was decided |
+| --- | --- |
+| D-2620 | **One switch, `client_quotes_on(firm)`, answers no** until counsel's wording is on file. While it does, the employer's page and the broker's button draw nothing, no choice is taken and no email is queued. A migration that records the approved wording turns it on |
+| D-2621 | **"Your quotes" on the employer's packet page** lists each PEO they authorized: not sent yet, waiting, sent a quote, can't offer a plan, no longer being considered, or withdrawn by them. Never a reason, a question or a price |
+| D-2622 | **Figures appear only when the broker shares them** ("Share with the client", under the comparison). A share is those quotes and the notes marked for the client, as they stood: a newer quote or note waits until the broker shares again. The broker can stop sharing |
+| D-2623 | **No separate summary field.** The issue's "summary for the prospect" is a comparison note marked for the client (D-774) |
+| D-2624 | **Alphabetical, never ranked**, with "Not quoted" for what a quote leaves out, what each annual total leaves out, and one line on how the advisor is paid (`QUOTE_PAY_DISCLOSURE`), a draft |
+| D-2625 | **The employer can say which quote they want** (N-3.4 replaces the issue's "no in-app choose button"). It is not the win: the submission is marked as needing the advisor, who confirms it and marks it won. It can be taken back, and each change is appended with the words shown |
+| D-2626 | **Those words are also the yes N-3.5 asks for**: the advisor may send that PEO the final packet and documents. The send itself is the one the PEO's thread already has |
+| D-2627 | **A share is seen only while the intake is with the firm that shared it**, and never holds a PEO the employer has since withdrawn |
+| D-2628 | **Two emails, to the employer alone**: the packet first went to a PEO (once the message has gone, or the broker records a send by hand), and quotes are shared (once a day at most) or the first shared quote expires within five days. No price and no PEO's name |
+| D-2629 | **Closing a firm** deletes what it shared; what the employer chose stays with their intake |
+
+## The PEO portal
+
+joshrkay/Nevermore#87. Migration `20261226100000_peo_portal.sql`, the edge function `peo-portal`, `/portal`; tests `supabase/tests/peo_portal.sql`, `peo-portal/handler.test.ts`, `PeoPortalPage.test.tsx`, `PortalAccess.test.tsx` and `e2e/peo-quote-comparison.spec.ts`. **It ships switched off.**
+
+| Decision | What was decided |
+| --- | --- |
+| D-2640 | **One switch, `peo_portal_on(firm)`, answers no** until counsel's wording is on file. While it does, nobody can be invited, `/portal` shows an empty list, and the firm's panel isn't drawn. Removing someone always works |
+| D-2641 | **Any member of the firm invites, by email, for one PEO** ("Who can sign in", on the PEO's page), as any member adds a contact there. A firm has an address once, for one PEO, and at most ten people at each |
+| D-2642 | **An invitation is one firm's.** An underwriter reads only what the firms that invited them sent, so one firm's invitation shows nothing of another's. This makes "one account, one PEO" a rule within each firm: across firms it would tell one firm whom another works with |
+| D-2643 | **No `peo_underwriter` value in `user_roles`.** Those are Nevermore's roles and carry console access. The invitation row is the whole of the access, so removing it ends everything at once |
+| D-2644 | **The account is made when they are invited**, with no password, and each sign-in is a code sent to that address, so nobody signs up to the portal by themselves. The email holds a plain address and no secret. An invitation lasts 14 days |
+| D-2645 | **They agree to the portal's terms before reading anything** (`PEO_PORTAL_TERMS`, a draft); the words and version are recorded |
+| D-2646 | **They read the files made for the version last sent**: the same list the bundle link carries, which holds the advisor-reviewed packet, the census in the PEO's layout and the documents. A newer version arrives only when an advisor sends it. A send recorded by hand has no files, so it isn't listed |
+| D-2647 | **One rule decides access, `peo_portal_open_links`**, asked by the list, by opening and again for each file. Open means sent, acknowledged, question open or quoted (the issue's "sent or quoted", with the two statuses added since). It outlives the link's 30 days, because the reader is known. A won search stays open to the PEO that won it |
+| D-2648 | **Each opening and each download is on the quote request's timeline**, with the underwriter's address (`portal_open`, `portal_download`, append only). The employer isn't shown it |
+| D-2649 | **A file's bytes come through `peo-portal`**, which reads who is asking from their own sign-in, signs the file for 60 seconds and passes it on. The browser gets no link, bucket or path |
+| D-2650 | **Questions and quotes stay on email and the bundle link.** The portal is read only, as the issue has it |
+| D-2651 | **Closing a firm** deletes the people it let in; the timeline stays with the intakes |
