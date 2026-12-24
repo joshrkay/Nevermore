@@ -58,6 +58,8 @@ a PEO pays a broker. PEOs paying per submission stays ruled out (`docs/GO_TO_MAR
 | QP-D7 | How brokers pay, if at all, in the pilot | Free for the pilot; price after the numbers exist | Founder | Epic P launch |
 | QP-D8 | Whether the product may name PEOs in broker-facing screens (the copy guard forbids it on the public site) | Yes inside signed-in broker screens; the public site stays as it is | LEGAL + PM | Epic L |
 | QP-D9 | Inbound email provider | **Settled 2026-11-11:** Resend, the provider already in use. It receives mail on a subdomain and signs an `email.received` webhook; the body and attachments are fetched with a second call (`docs/adr/0004`) | OPS + BE | M-3.x |
+| QP-D11 | Which brokers come first: those with their own PEO contracts, or also those without, whose business would be placed through a general agency | **Decided 2026-12-23 (founder): brokers with their own contracts.** Nevermore is their software and places nothing itself. A general agency, or a partner that is one, can come later | Founder | Q-1.3, L-2.4 (`docs/adr/0035`) |
+| QP-D12 | May a pre-check show an estimate of workers' comp and unemployment cost from public tables? It moves toward "Nothing here computes a price" (section 1) | Open. Build the pre-check without estimates first | Founder + LEGAL | L-2.5 |
 
 ---
 
@@ -228,6 +230,19 @@ As a broker, I want each PEO's list of what is still missing, so that I know who
 **L-2.3 A PEO's own extra questions.** M · FS · needs L-1.1
 As a broker, I want a PEO's unusual questions asked only when that PEO is chosen.
 - AC: a profile can define up to 30 extra questions (text, yes/no, number, choice); they appear in the intake when the PEO is chosen, are certified with the rest, and go only to that PEO.
+
+**L-2.4 Pre-check: who might take this employer, before an intake.** M · FS · needs L-2.1, Q-1.3
+As a broker, I want to answer a few questions about an employer and see which of my PEOs' rules it meets, so that I know
+in two minutes whether a search is worth starting.
+- AC: it asks for headcount, states, industry (picked from the NAICS list), workers' comp class codes and the current experience mod. Each may be left blank, and a rule that needs a blank answer says "can't tell yet".
+- AC: the checks are `peoFit`'s, with the same wording and dates as after an intake, so the two never disagree on the same facts. Today `peoFit` reads class codes only from the census; it must take them from either.
+- AC: the firm's contracted PEOs come first, then the other listed ones; within each group PEOs are alphabetical. Nothing is ranked, and a PEO with no published profile says its rules aren't checked yet.
+- AC: it says it is a check against each PEO's published rules, not an answer from the PEO. It never says a PEO will quote.
+- AC: nothing is stored until the broker chooses "Start a quote", which carries the answers into New quote as the broker's own entries, for the employer to confirm.
+- AC: only signed-in members of a firm can open it; the public site is unchanged.
+
+**L-2.5 Cost estimates in the pre-check.** M · FS · needs L-2.4, QP-D12
+- AC: written once QP-D12 is decided. Health is never estimated.
 
 #### L-3 What is produced, per PEO
 
@@ -515,6 +530,9 @@ certify.
 
 **Q-1.3 Standing with each PEO.** S · FS · needs L-1.4
 - AC: per firm and PEO: whether a partner agreement is in place, the code the PEO issued, and the PEO's own referral tool if it requires one; a PEO that requires its own tool shows that before a send.
+- AC: an owner marks each listed PEO as contracted or not contracted; until then it reads "Not said". Only the firm's members see it, never another firm, the PEO or the employer.
+- AC: Choose PEOs lists contracted PEOs first and starts with only those ticked, where they can be sent to; a firm that has said nothing sees today's behaviour.
+- AC: a send to a PEO marked not contracted warns that the firm may not be paid for it, and is never blocked.
 
 **Q-2.1 The registration record.** M · BE · needs M-2.1
 As a broker, I want proof of when I submitted an employer to a PEO.
@@ -581,6 +599,7 @@ Each slice is usable on its own. Sizes add up roughly; they are for comparing sl
 | **5. Compare** | N-1.x, N-2.x, N-3.1, N-3.2 | Brokers compare quotes on the same lines | None beyond slice 4 |
 | **6. Show the client** | N-3.3 to N-3.5, P-2.3 | Employers see and choose | QP-D2 |
 | **7. Open the door** | P-1.3, P-1.5, P-2.4, P-2.5, P-3.2, Q-1.1, Q-1.2, Q-2.2, Q-3.x, Q-4.1 | Any firm signs up; brokers are verified and tracked | QP-D7 |
+| **Next, for contracted brokers** | BR-1.1 (`docs/BROKER_READINESS_PRD.md`), Q-1.3, L-2.4 | A broker marks the PEOs they have contracts with and sees in minutes which ones' rules an employer meets | Published profiles; the code can be built before them |
 | **8. PEOs** | R-1.x, R-2.x, R-3.x, R-4.1, L-2.3, K-2.3, K-2.4 | PEOs shape and see what they are sent | PEOs already receiving submissions |
 
 Slices 1 and 2 need no decision from counsel and make the pilot's packet better, so they can start now. Slice 3
@@ -592,13 +611,13 @@ request exists. Slice 4b is the first that changes what the company is.
 | Epic | Stories | S | M |
 |---|---|---|---|
 | K The common questions | 17 | 9 | 8 |
-| L Requirement profiles | 11 | 4 | 7 |
+| L Requirement profiles | 13 | 4 | 9 |
 | M Sending submissions | 16 | 9 | 7 |
 | N What comes back | 13 | 8 | 5 |
 | P Firms and the workspace | 12 | 8 | 4 |
 | Q Tracking brokers | 8 | 4 | 4 |
 | R The PEO side | 7 | 4 | 3 |
-| **Total** | **84** | **46** | **38** |
+| **Total** | **86** | **46** | **40** |
 
 ## 7. What would change this plan
 
