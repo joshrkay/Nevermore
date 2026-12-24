@@ -2079,3 +2079,20 @@ joshrkay/Nevermore#87. Migration `20261226100000_peo_portal.sql`, the edge funct
 | D-2649 | **A file's bytes come through `peo-portal`**, which reads who is asking from their own sign-in, signs the file for 60 seconds and passes it on. The browser gets no link, bucket or path |
 | D-2650 | **Questions and quotes stay on email and the bundle link.** The portal is read only, as the issue has it |
 | D-2651 | **Closing a firm** deletes the people it let in; the timeline stays with the intakes |
+
+## Quotes a broker already has
+
+`docs/adr/0037`. Migrations `20261224120000_brought_quotes.sql` and `20261226110000_closing_plan_brought_quotes.sql` (closing a firm deletes them: the migrations of 20261226 restated the plan without them); tests `supabase/tests/brought_quotes.sql` and `e2e/brought-quotes.spec.ts`. `read-quote-document` is redeployed with it.
+
+| Decision | What was decided |
+| --- | --- |
+| D-2580 | **A quote the broker already has is kept on the opportunity** (`brought_quotes`), with no intake, authorization or quote request. One for each PEO, whatever the letter case; saving again replaces it, and the form says so first. Up to 20 on an opportunity |
+| D-2581 | **Whoever sees the account reads and changes them** (D-422). Not on an archived account, once the opportunity is won or lost, in a closing firm's read-only days or in a support session |
+| D-2582 | **Files of several PEOs are chosen together**, up to 10 at a time of 10 MB each, and sorted by the PEO each names. A legal name is taken for the one listed PEO it matches. The broker can correct it, and must give it when the file doesn't |
+| D-2583 | **A file is read in memory and not kept.** Each is one of the day's document readings. A file that is no quote, or can't be read, is left out and said |
+| D-2584 | **Nothing is saved until the broker has checked it** in the Record the quote form, with each figure's file and page beside it. The form asks for no document |
+| D-2585 | **They are columns of the comparison, marked "Added by you"**. They take no note of their own and can't be marked as the one chosen, because both name a quote request. They can go in the client's copy like any other |
+| D-2586 | **With no certified intake, the company's numbers are typed**: employees, the payroll of each class code a quote prices (or one payroll when none does), and how many are on each medical tier. They are not saved. An area whose numbers are missing is named and not counted; medical needs every tier, 0 typed where nobody is on it |
+| D-2587 | **Totals that count different costs say so** under the comparison, for every comparison: a fee alone beside a fee and medical is not the cheaper quote |
+| D-2588 | **On a workers' comp search a carrier's quote is typed in.** The reader reads a PEO's quote only |
+| D-2589 | **Closing a firm deletes them** (`firm_closing_plan`) |
