@@ -1991,6 +1991,21 @@ Issues #242 (its last part) and #88 (parts 1 and 5). Migrations `20261223090000_
 | D-2526 | **An underwriter's question can name the answers it is about** (optional, the picker Ask the prospect uses), and Ask the prospect starts with them. Correcting the note to another kind clears them; every change is logged |
 | D-2527 | **What underwriters ask about** is on the funnel page: questions noted in the period, the share tagged, and the answers named. The decline and lost reasons and the per-PEO numbers #88 also asked for are in Reports (D-2405, D-2406) and are not repeated. Reordering Lenore's questions stays a change made by hand |
 
+## The client's comparison
+
+BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 0035. Migration `20261224090000_client_comparison.sql`; test `supabase/tests/client_comparison.sql`.
+
+| Decision | What was decided |
+| --- | --- |
+| D-2530 | **"Make the client's copy"** under the comparison opens a choice of quotes and downloads a PDF. It amends D-2473, which held the PDF for counsel: the broker hands it over, the product shows the employer nothing |
+| D-2531 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section. A support session gets neither |
+| D-2532 | **Quotes that still stand start ticked**: quoted and not expired. Any other PEO with a quote can be ticked; an expired one says Expired in the PDF, and one whose PEO has since declined or been closed says so. PEOs stay in alphabetical order, unranked |
+| D-2533 | **"The total leaves out"** names every cost area not in a total, those not quoted among them, so a quote that says little does not read as the cheapest |
+| D-2534 | **The words under the figures** are `CLIENT_COMPARISON_NOTICE`, a draft, and the PDF says so |
+| D-2535 | **The logo** is one PNG for a firm (`firm_logos`, up to 720 by 240 pixels), an owner's to set in Settings. With none, the firm's name stands alone |
+| D-2536 | **A download is recorded** as a document downloaded from the submission, with no word on which quotes it held |
+| D-2537 | **Not built:** an expiring link, emailing it, the employer's own view (N-3.3), choosing in the product (N-3.4), the logo on the intake and invitations, editing or deleting a comparison note |
+
 ## For brokers with their own PEO contracts
 
 Q-1.3 and L-2.4 of `docs/QUOTING_PLATFORM_STORIES.md`; `docs/adr/0035`. Migration `20261224100000_firm_market_contracts.sql`; tests `supabase/tests/firm_market_contracts.sql` and `e2e/pre-check.spec.ts`.
@@ -2021,7 +2036,7 @@ Q-1.3 and L-2.4 of `docs/QUOTING_PLATFORM_STORIES.md`; `docs/adr/0035`. Migratio
 | D-2582 | **Files of several PEOs are chosen together**, up to 10 at a time of 10 MB each, and sorted by the PEO each names. A legal name is taken for the one listed PEO it matches. The broker can correct it, and must give it when the file doesn't |
 | D-2583 | **A file is read in memory and not kept.** Each is one of the day's document readings. A file that is no quote, or can't be read, is left out and said |
 | D-2584 | **Nothing is saved until the broker has checked it** in the Record the quote form, with each figure's file and page beside it. The form asks for no document |
-| D-2585 | **They are columns of the comparison, marked "Added by you"**. They take no note of their own and can't be marked as the one chosen, because both name a quote request |
+| D-2585 | **They are columns of the comparison, marked "Added by you"**. They take no note of their own and can't be marked as the one chosen, because both name a quote request. They can go in the client's copy like any other |
 | D-2586 | **With no certified intake, the company's numbers are typed**: employees, the payroll of each class code a quote prices (or one payroll when none does), and how many are on each medical tier. They are not saved. An area whose numbers are missing is named and not counted |
 | D-2587 | **Totals that count different costs say so** under the comparison, for every comparison: a fee alone beside a fee and medical is not the cheaper quote |
 | D-2588 | **On a workers' comp search a carrier's quote is typed in.** The reader reads a PEO's quote only |

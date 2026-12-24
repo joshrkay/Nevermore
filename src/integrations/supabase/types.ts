@@ -1413,6 +1413,9 @@ export type Database = {
       search_leads: { Args: { p_firm_id: string; p_query?: string | null }; Returns: Json }
       // Reports (20261204090000, BR-6.1): the five reports in one read, worked out when asked.
       firm_reports: { Args: { p_firm_id: string; p_from: string; p_to: string; p_whose?: string; p_line?: string | null; p_time_zone?: string }; Returns: Json }
+      // The client's copy of a comparison (20261224090000, BR-4.2, BR-4.3): whether the firm may make one, with its logo, and an owner's change to the logo.
+      firm_client_comparison: { Args: { p_firm_id: string }; Returns: Json }
+      set_firm_logo: { Args: { p_firm_id: string; p_logo: string | null }; Returns: undefined }
       // Templates and replies (20261203090000, BR-3.5, BR-3.4): a firm's own opening text by kind, an owner's change to one, and a plain reply on a thread.
       firm_message_templates: { Args: { p_firm_id: string | null }; Returns: Json }
       set_firm_message_template: { Args: { p_firm_id: string; p_kind: string; p_body: string }; Returns: undefined }

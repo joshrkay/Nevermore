@@ -178,7 +178,9 @@ const OpportunityPage = () => {
             ) : undefined} closeReasons={Object.fromEntries(Object.entries(outcome.data?.quotes ?? {}).map(([k, v]) => [k, v.closeReason]))} />}
           {firmId && <BroughtQuotes key={`brought-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} line={lineOf(opportunity.line)} brought={brought.data} error={brought.error}
             onRetry={() => void brought.refetch()} canAdd={canAct && !isClosed} onSaved={() => void queryClient.invalidateQueries({ queryKey: [...opportunityKey(firmId, id), "brought"] })} />}
-          {firmId && (page.quotes.length > 0 || (brought.data?.quotes.length ?? 0) > 0) && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} brought={broughtColumns(brought.data?.quotes ?? [])} employees={opportunity.employees} noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined}
+          {firmId && (page.quotes.length > 0 || (brought.data?.quotes.length ?? 0) > 0) && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} brought={broughtColumns(brought.data?.quotes ?? [])} employees={opportunity.employees}
+            client={isSupport ? undefined : { firmName: firm.name, employer: account.name, submissionId: opportunity.submissionId }}
+            noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined}
             onChoose={canClose ? (quoteRequestId) => { setChosenQuote(quoteRequestId); setClosing("won"); } : undefined} />}
           <IntakePanel page={page} startQuote={canAct && !isClosed ? <StartTheQuote opportunityId={opportunity.id} /> : undefined}
             continueIntake={canAct && !isClosed && page.intake && !page.intake.certifiedAt && page.intake.startedByFirm ? <ContinueTheIntake opportunityId={opportunity.id} /> : undefined} />

@@ -2,10 +2,11 @@ import { useState } from "react";
 import { EmptyLine, ListPanel } from "@/components/accounts/accountLists";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { QUOTE_TIER_WORDS, quoteKindLabel, type QuoteTier } from "@/data/quoteRequests";
+import { quoteKindLabel } from "@/data/quoteRequests";
 import { formatDay, quoteStatusLabel, today } from "@/data/accountPage";
 import { AREA_LABELS, lineOf, MARKET_WORDS, QUOTE_LINE_AREAS, type QuoteLine } from "@/data/lines";
-import { annualTotal, currentCosts, dollars, rateDollars, type AnnualTotal } from "@/lib/annualTotal";
+import { annualTotal, currentCosts, dollars, type AnnualTotal } from "@/lib/annualTotal";
+import { areaWords, columnKey } from "@/lib/comparisonWords";
 import { NO_FACTS, pricedClasses, typedBasis, type TypedFacts } from "@/lib/typedBasis";
 import { TypedFactsForm } from "./TypedFactsForm";
 import { type ComparisonArea, ComparisonColumn, ComparisonNote, NewComparisonNote, QuoteComparison as Comparison } from "@/lib/quoteComparisonApi";
@@ -16,15 +17,12 @@ import { type ComparisonArea, ComparisonColumn, ComparisonNote, NewComparisonNot
 /** What a quote leaves out reads this, never 0 or blank (D-721). */
 const NOT_QUOTED = <span className="text-muted-foreground">Not quoted</span>;
 
-/** The administrative fee with the basis it is charged on (D-723). A waived fee is a real 0. */
-const feeWords = (fee: number, basis: string | null) => (basis === "percent_of_payroll" ? `${fee}% of payroll` : `${dollars(fee)} per employee per month`);
-
-/** A list of lines in one cell, or Not quoted when the quote leaves the area out (null, never an empty list). */
-const lines = <T,>(items: T[] | null | undefined, words: (item: T) => string) =>
-  items ? <ul className="space-y-1">{items.map((item, i) => <li key={i}>{words(item)}</li>)}</ul> : NOT_QUOTED;
-
-/** What tells one column from another: a quote the broker already had has no quote request (ADR 0037). */
-const columnKey = (c: ComparisonColumn) => (c.quoteRequestId === null ? `brought-${c.broughtId}` : c.quoteRequestId);
+/** A cost area's cell: one figure, a list of lines, or Not quoted when the quote leaves the area out (null, never an empty list). */
+const areaCell = (c: ComparisonColumn, area: ComparisonArea) => {
+  const words = areaWords(c.quote, area);
+  if (words === null) return NOT_QUOTED;
+  return Array.isArray(words) ? <ul className="space-y-1">{words.map((w, i) => <li key={i}>{w}</li>)}</ul> : words;
+};
 
 /** What a note is about: a PEO, and within it a cost area, or the comparison as a whole. */
 const aboutWords = (n: ComparisonNote, columns: ComparisonColumn[]) => {
@@ -49,20 +47,8 @@ const STANDING_ROWS: Row[] = [
   },
 ];
 
-/** How each cost area is drawn in a column. A figure a quote leaves out is Not quoted; 0 is a figure (D-721). */
-const AREA_CELLS: Record<ComparisonArea, (c: ComparisonColumn) => React.ReactNode> = {
-  admin_fee: (c) => (c.quote?.adminFee != null ? feeWords(c.quote.adminFee, c.quote.adminFeeBasis) : NOT_QUOTED),
-  one_off_fees: (c) => lines(c.quote?.oneOffFees, (f) => `${f.name}: ${dollars(f.amount)}`),
-  workers_comp: (c) => lines(c.quote?.workersComp, (w) => `${w.state} ${w.classCode}: ${rateDollars(w.rate)} per $100 of payroll`),
-  unemployment: (c) => lines(c.quote?.unemployment, (u) => (u.charge === "peo_rate" ? `${u.state}: the PEO's rate, ${u.rate}% of taxable wages` : `${u.state}: the employer's own rate`)),
-  medical: (c) => lines(c.quote?.medical, (m) => `${m.plan}, ${QUOTE_TIER_WORDS[m.tier as QuoteTier] ?? m.tier}: ${dollars(m.monthly)} a month`),
-  annual_premium: (c) => (c.quote?.annualPremium != null ? `${dollars(c.quote.annualPremium)} a year` : NOT_QUOTED),
-  experience_mod: (c) => (c.quote?.experienceMod != null ? String(c.quote.experienceMod) : NOT_QUOTED),
-  minimum_premium: (c) => (c.quote?.minimumPremium != null ? dollars(c.quote.minimumPremium) : NOT_QUOTED),
-};
-
 /** The rows of a comparison: where each column stands, then one row for each cost area of the line, in the line's order. */
-const rowsOf = (line: QuoteLine): Row[] => [...STANDING_ROWS, ...QUOTE_LINE_AREAS[line].map((area) => ({ label: AREA_LABELS[area], area, cell: AREA_CELLS[area] }))];
+const rowsOf = (line: QuoteLine): Row[] => [...STANDING_ROWS, ...QUOTE_LINE_AREAS[line].map((area) => ({ label: AREA_LABELS[area], area, cell: (c) => areaCell(c, area) }))];
 
 const NOT_WORKED_OUT = <span className="text-muted-foreground">Not worked out</span>;
 
@@ -148,8 +134,10 @@ function NoteForm({ line, columns, onAddNote }: { line: QuoteLine; columns: Comp
   );
 }
 
-export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoose, employees = null }: {
+export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoose, clientCopy, employees = null }: {
   comparison: Comparison;
+  /** The client's copy of the comparison (BR-4.2), under the table; left out where the firm may not make one. */
+  clientCopy?: React.ReactNode;
   /** The employees the opportunity gives, to start the typed numbers with when there is no certified intake. */
   employees?: number | null;
   onAddNote: (note: NewComparisonNote) => Promise<void>;
@@ -237,6 +225,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
           </tbody>
         </table>
       </div>
+      {clientCopy}
       </>
       )}
       {unlike && <p role="note" className="mt-3 text-sm font-medium">These totals don't count the same costs, so don't compare them as they stand. Each says what it counts.</p>}

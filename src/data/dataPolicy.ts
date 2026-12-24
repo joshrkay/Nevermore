@@ -537,6 +537,15 @@ export const DATA_CLASSES: DataClass[] = [
     deletion: "An owner clears a template in Settings, which puts the product's own text back. Closing a firm (CRM-P1.7) deletes them with the firm's other data.",
   },
   {
+    id: "firm_logos",
+    label: "A firm's logo",
+    sensitivity: "internal",
+    examples: "The picture a firm prints on the quote comparison it makes for a client, and who last changed it. Every member of the firm reads it; no other firm does. The comparison itself is made in the broker's browser and is not stored.",
+    stored: { tables: ["firm_logos"], buckets: [], elsewhere: [] },
+    retention: "Kept until an owner replaces or removes it.",
+    deletion: "An owner removes it in Settings. Closing a firm (CRM-P1.7) deletes it with the firm's other data.",
+  },
+  {
     id: "crm_records",
     label: "A firm's accounts, contacts, opportunities, calls, notes, tasks, placements and renewals",
     sensitivity: "confidential",

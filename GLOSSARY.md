@@ -128,6 +128,10 @@ _Avoid_: reminder, chaser, nudge
 Reading up to five stored files of one PEO's emails as that PEO's one quote, on the quote's page ("Read files from the emails") or for every open PEO at once on the opportunity's quotes panel ("Read quote files"). Each figure names the file and page it came from. Where the files disagree, nothing is filled in and the form lists what each file said. A file that is not a quote, or that names another PEO, is left out and said. Only a proposal: nothing is the quote until it is saved through **Record the quote**.
 _Avoid_: import quotes, merge PDFs (the files are read, never joined into one file)
 
+**Client's copy** (code: `ClientComparison`, `buildClientComparisonPdf`, `client_comparison_allowed`; BR-4.2, ADR 0035):
+The PDF of an opportunity's quote comparison that a broker downloads and hands to the employer: the quotes the broker picked, the current costs, the totals with their arithmetic and the notes marked "For the client", under the firm's name and logo. The product never sends it. Only Nevermore's own firm may make one until counsel answers QP-D2.
+_Avoid_: proposal, report, client portal
+
 **Decline reason** (code: `quote_requests.decline_reason`, `decline_words`; N-1.4, slice 7.1, D-710 to D-717):
 Why a PEO turned an employer down, recorded when its quote request is moved to declined: one of eight reasons (outside their appetite, too small, too large, claims history, a state they do not cover, missing information, will not price it competitively, other), required, and the PEO's own words, optional and up to 500 characters. Both are kept when the quote request moves on and replaced by the next decline, are in the quote request's history, and show wherever a declined quote shows its status (its card on the submission, the quote's page, the opportunity's activity). Not a **Withdrawal** reason, which is why the broker closed a PEO.
 

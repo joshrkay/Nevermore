@@ -205,7 +205,8 @@ REVOKE ALL ON FUNCTION public.remove_brought_quote(uuid, uuid, bigint) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.remove_brought_quote(uuid, uuid, bigint) TO authenticated;
 
 -- ---------- 4. Closing a firm deletes them ----------
--- firm_closing_plan restated from its newest definition (20261224100000_firm_market_contracts.sql) with every line kept, and one line for the new table.
+-- firm_closing_plan restated from its newest definition (20261224100000_firm_market_contracts.sql) with every line kept, one line for the new table, and
+-- the firm_logos line of 20261224090000_client_comparison.sql, which that definition replaced without it.
 CREATE OR REPLACE FUNCTION public.firm_closing_plan()
 RETURNS TABLE (ord integer, src text, action text, firm_column text, why text)
 LANGUAGE sql
@@ -248,6 +249,7 @@ AS $$
     (65, 'public.imports', 'delete', 'firm_id', 'the firm''s imports: who ran each, when, and of which file'),
     (65, 'public.firm_message_templates', 'delete', 'firm_id', 'the firm''s own opening text for its messages to a PEO or carrier'),
     (65, 'public.firm_market_contacts', 'delete', 'firm_id', 'the firm''s own contacts at PEOs and carriers: the people it deals with there'),
+    (65, 'public.firm_logos', 'delete', 'firm_id', 'the firm''s logo, printed on the comparison it makes for a client'),
     (65, 'public.firm_market_contracts', 'delete', 'firm_id', 'which PEOs and carriers the firm said it has a contract with, and the codes they gave it'),
     (65, 'public.market_requests', 'delete', 'firm_id', 'the firm''s requests for a PEO or carrier that wasn''t listed, each with its answer'),
     (65, 'public.firm_licences', 'delete', 'firm_id', 'the states and lines the firm said it was licensed in'),

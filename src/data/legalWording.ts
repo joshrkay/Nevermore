@@ -92,3 +92,12 @@ export function firmSeesAnswersText(firm: string): string {
 export function endFirmAccessText(firm: string): string {
   return `${firm} will no longer see your answers, your employees' personal information or your documents, and nothing more will be sent to a PEO for this intake. ${firm} keeps its own records of your company and of what it already sent, and can't undo this. You can invite a firm again later.`;
 }
+
+/**
+ * What the client's copy of a comparison says under its figures (BR-4.2, D-2534): what it is, what it is not, and that only the PEO's own agreement binds. Printed with
+ * DRAFT_WORDING_NOTICE while this module is a draft. Counsel's wording replaces this one (D-12, QP-D2). DRAFT: NOT LEGALLY REVIEWED.
+ */
+export const CLIENT_COMPARISON_NOTICE: Record<QuoteLine, string> = {
+  peo: "This comparison summarizes quotes received from the PEOs named here. It covers only those quotes and is not an offer. An estimate can change, and the terms are those in the PEO's own proposal and agreement. Annual totals are worked out from the information you certified and count only the cost areas listed with them.",
+  workers_comp: "This comparison summarizes quotes received from the carriers named here. It covers only those quotes and is not an offer or insurance advice. An estimate can change, and the terms are those in the carrier's own proposal and policy. Annual totals are worked out from the information you certified and count only the cost areas listed with them.",
+};
