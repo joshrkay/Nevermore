@@ -248,6 +248,7 @@
 \i supabase/migrations/20261226100000_peo_portal.sql
 \i supabase/migrations/20261226110000_closing_plan_brought_quotes.sql
 \i supabase/migrations/20261227090000_quote_fee_includes.sql
+\i supabase/migrations/20261227100000_client_payroll_taxes.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -512,6 +513,23 @@ BEGIN
   UPDATE q SET id = newer WHERE peo = 'TriNet';
   PERFORM pg_temp.is(pg_temp.share(ARRAY[newer, just]), 'ok', 'shared again, both');
   PERFORM pg_temp.is(jsonb_array_length(pg_temp.seen() #> '{comparison,columns}'), 2, 'both are seen');
+  -- Catches: the employer's totals leaving out the payroll taxes their broker's count, because the quote whose fee holds them wasn't shared (D-2663).
+  PERFORM pg_temp.as_user('acme_agent', 'acme-brokers');
+  PERFORM public.record_quote(p_quote_request_id => pg_temp.qr('TriNet'), p_kind => 'estimate', p_admin_fee => 35, p_admin_fee_basis => 'per_employee_per_month');
+  PERFORM pg_temp.as_owner();
+  PERFORM pg_temp.is(pg_temp.seen() #> '{comparison,payroll_taxes}', 'true'::jsonb, 'Justworks'' fee still holds them');
+  PERFORM pg_temp.as_user('acme_agent', 'acme-brokers');
+  PERFORM public.record_quote(p_quote_request_id => pg_temp.qr('Justworks'), p_kind => 'estimate', p_admin_fee => 55, p_admin_fee_basis => 'per_employee_per_month');
+  PERFORM pg_temp.as_owner();
+  PERFORM pg_temp.is(pg_temp.seen() #> '{comparison,payroll_taxes}', 'false'::jsonb, 'no quote as it stands holds them');
+  PERFORM pg_temp.as_user('acme_agent', 'acme-brokers');
+  PERFORM public.save_brought_quote(p_firm_id => pg_temp.id('acme'), p_opportunity_id => pg_temp.opp('reyes'), p_peo_name => 'Brought PEO', p_kind => 'estimate',
+    p_admin_fee => 20, p_admin_fee_basis => 'percent_of_payroll', p_fee_includes => ARRAY['payroll_taxes']);
+  PERFORM pg_temp.as_owner();
+  PERFORM pg_temp.is(pg_temp.seen() #> '{comparison,payroll_taxes}', 'true'::jsonb, 'one the broker already had counts, though it can''t be shared');
+  PERFORM pg_temp.is(pg_temp.seen()::text LIKE '%Brought PEO%', false, 'and is never named');
+  DELETE FROM public.brought_quotes WHERE peo_name = 'Brought PEO';
+  DELETE FROM public.quotes WHERE id > GREATEST(newer, just);
   PERFORM pg_temp.is((SELECT count(*) FROM public.client_quote_shares WHERE withdrawn_at IS NULL), 1::bigint, 'one share is in force');
 END $$;
 

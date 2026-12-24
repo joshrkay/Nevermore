@@ -54,6 +54,24 @@ describe("the employer's quotes", () => {
     expect(screen.queryByRole("button", { name: "I want Justworks's quote" })).not.toBeInTheDocument();
   });
 
+  // Catches: the employer's total differing from the broker's because the quote whose fee holds the payroll taxes wasn't shared.
+  it("counts the payroll taxes when the broker's comparison does, though no shared quote's fee holds them", async () => {
+    const basis = {
+      certified_at: "2026-12-10T12:00:00Z", employees: 10, contractors: 0, payroll: 400_000, without_salary: 0, by_class: [],
+      tiers: { EE: 10, "EE+SP": 0, "EE+CH": 0, FAM: 0, WAIVE: 0, unknown: 0 },
+      current: { carrier: null, medical_plans: [], wc_carrier: null, wc_annual_premium: null },
+    };
+    const columns = [{ quote_request_id: 2, peo_name: "TriNet", status: "quoted", quote: quote(12, { admin_fee: 5, admin_fee_basis: "percent_of_payroll" }) }];
+    read = answer({ comparison: { shared_at: "2026-12-20T12:00:00Z", basis, payroll_taxes: true, columns, notes: [] } });
+    const { unmount } = render(<MyQuotes sessionId="s1" />);
+    // 5% of 400,000, then 7.65% of it and 42 for each of 10.
+    expect(await screen.findByRole("row", { name: /^Annual total/ })).toHaveTextContent("$51,020.00Includes your employer payroll taxes");
+    unmount();
+    read = answer({ comparison: { shared_at: "2026-12-20T12:00:00Z", basis, columns, notes: [] } });
+    render(<MyQuotes sessionId="s1" />);
+    expect(await screen.findByRole("row", { name: /^Annual total/ })).toHaveTextContent("$20,000.00");
+  });
+
   // Catches: a choice recorded on one press, or under words other than those shown.
   it("shows the words before a choice is recorded, records exactly them, and takes it back", async () => {
     const user = userEvent.setup();

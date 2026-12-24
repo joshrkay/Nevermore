@@ -29,7 +29,8 @@ export interface MyQuotes {
   wonWith: string | null;
   peos: { name: string; state: MyPeoState }[];
   choice: { quoteId: number; peoName: string } | null;
-  comparison: { sharedAt: string; basis: ComparisonBasis | null; columns: SharedQuote[]; notes: SharedNote[] } | null;
+  /** `payrollTaxes`: the broker's own comparison shows the payroll taxes on every total, whether or not the quote that calls for them was shared. */
+  comparison: { sharedAt: string; basis: ComparisonBasis | null; payrollTaxes: boolean; columns: SharedQuote[]; notes: SharedNote[] } | null;
 }
 
 const EVERY_AREA = [...new Set(Object.values(QUOTE_LINE_AREAS).flat())] as [QuoteArea, ...QuoteArea[]];
@@ -42,6 +43,7 @@ const mineShape = z.object({
   comparison: z.object({
     shared_at: z.string(),
     basis: z.unknown(),
+    payroll_taxes: z.boolean().nullish(),
     columns: z.array(z.object({ quote_request_id: z.number().int(), peo_name: z.string(), status: z.string(), quote: quoteShape })),
     notes: z.array(z.object({ quote_request_id: z.number().int().nullable(), area: z.enum(EVERY_AREA).nullable(), body: z.string() })),
   }).nullable(),
@@ -64,6 +66,7 @@ export async function getMyQuotes(sessionId: string): Promise<MyQuotes | null> {
     comparison: a.comparison && {
       sharedAt: a.comparison.shared_at,
       basis: readBasis(a.comparison.basis),
+      payrollTaxes: a.comparison.payroll_taxes ?? false,
       columns: a.comparison.columns.map((c) => ({ quoteRequestId: c.quote_request_id, peoName: c.peo_name, status: c.status, quote: comparedQuote(c.quote) })),
       notes: a.comparison.notes.map((n) => ({ quoteRequestId: n.quote_request_id, area: n.area, body: n.body })),
     },
