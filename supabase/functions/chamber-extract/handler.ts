@@ -95,6 +95,10 @@ function readRequested(raw: unknown): { ok: true; requested: string[] } | { ok: 
   return { ok: true, requested: raw as string[] };
 }
 
+/** The answers the PEOs in play need, as sent (K-5.2). They only change the order, so a list that isn't acceptable is left out. */
+const readNeeded = (raw: unknown): string[] =>
+  Array.isArray(raw) && raw.length <= SCHEMA_KEYS.size && raw.every((k) => typeof k === "string" && SCHEMA_KEYS.has(k)) ? [...new Set(raw as string[])] : [];
+
 
 type Result<T> = PromiseLike<{ data: T; error: { message?: string; code?: string } | null }>;
 
@@ -183,7 +187,7 @@ export async function handleRequest(req: Request, deps: HandlerDeps): Promise<Re
         : aiError("bad_request", { message: "The request body must be JSON." }));
     }
     const body = read.value;
-    const { message, context, statuses: rawStatuses, recent: rawRecent, census: rawCensus, requested: rawRequested, extra_questions: rawExtra, session_id: sessionId } = isObject(body) ? body : ({} as Record<string, unknown>);
+    const { message, context, statuses: rawStatuses, recent: rawRecent, census: rawCensus, requested: rawRequested, needed: rawNeeded, extra_questions: rawExtra, session_id: sessionId } = isObject(body) ? body : ({} as Record<string, unknown>);
     if (typeof message !== "string" || !message.trim()) {
       return await fail(aiError("bad_request", { message: "message is required" }));
     }
@@ -208,7 +212,7 @@ export async function handleRequest(req: Request, deps: HandlerDeps): Promise<Re
     const fitted = fitExtraQuestions(sent.questions, MAX_EXTRA_QUESTIONS_CHARS);
     const extra = { questions: fitted.kept, skipped: [...sent.skipped, ...fitted.left] };
     // The same serialisation is measured here and sent to the model (prompt.ts, shared with the eval).
-    const turn = prepareTurn({ message, context, statuses: statuses.statuses, recent: recent.messages, census: census.census, requested: requested.requested, extraQuestions: extra.questions });
+    const turn = prepareTurn({ message, context, statuses: statuses.statuses, recent: recent.messages, census: census.census, requested: requested.requested, needed: readNeeded(rawNeeded), extraQuestions: extra.questions });
     const { contextJson, statusesJson, recentJson } = serializeTurn(turn);
     if (contextJson.length + statusesJson.length + recentJson.length > MAX_CONTEXT_CHARS) {
       return await fail(aiError("bad_request", { status: 413, message: "context too large" }));

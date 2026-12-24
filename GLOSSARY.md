@@ -93,8 +93,16 @@ One .zip of what a PEO needs, built from one certified version and named for the
 _Avoid_: package, zip, submission package
 
 **Bundle link** (code: `bundle_links`, `issue_bundle_link`, the edge function `bundle-link`; slice 6.6b, ADR 0003, D-609):
-The link an advisor's send gives a PEO instead of attachments: `/b/<token>`, opened with no sign-in, for 30 days. It shows the employer's company name as certified, the File ID and version, the PEO, the day it stops working, each file with its own Download (the advisor's **Bundle** as separate files, plus the certified answers as JSON) and the open items as they stood when it was issued. One is live per quote request; a newer version sent, a withdrawal, the submission closing, the employer withdrawing the PEO or the advisor revokes it. Each download is on the quote request's timeline as "Downloaded <file>, by the bundle link". A link that no longer works shows one page, "This link no longer works", naming nobody.
+The link an advisor's send gives a PEO instead of attachments: `/b/<token>`, opened with no sign-in, for 30 days. It shows the employer's company name as certified, the File ID and version, the PEO, the day it stops working, each file with its own Download (the advisor's **Bundle** as separate files, plus the certified answers as JSON) and the open items as they stood when it was issued. One is live per quote request; a newer version sent, a withdrawal, the submission closing, the employer withdrawing the PEO or the advisor revokes it. Each visit is on the quote request's timeline, and each download as "Downloaded <file>, by the bundle link". While PEO mail is received, the page also takes a **PEO answer**. A link that no longer works shows one page, "This link no longer works", naming nobody.
 _Avoid_: share link, download link, portal
+
+**PEO underwriter** (code: `peo_underwriters`, `invite_peo_underwriter`; #87, D-2640 on):
+A person at one PEO whom a firm lets sign in to the **PEO portal** (`/portal`) to read what that firm sends that PEO, while the quote request is open. They read only; the firm removes them. Not a role and not a member of the firm.
+_Avoid_: PEO user, reviewer
+
+**PEO answer** (code: `bundle_link_answer`, `via_link`, `quote_draft`; R-1.1, R-1.2, D-2606 on):
+What a PEO sends from its **Bundle link**'s page: a question, files, or a quote's figures. It is a received message on the quote request's thread, as an email is, with an address that was typed and not checked. Its figures are a draft the broker checks and records; they are not a **Quote** until then.
+_Avoid_: submission, portal message
 
 **Send to a PEO** (code: `send_to_peo`, `attach_peo_link`, outbox kind `peo_message`, `SendToPeo`; M-2.1, slice 6.6, D-670 to D-679):
 An advisor's email to people at one PEO, from their own connected mailbox, carrying their cover note and the **Bundle link**, never files. It creates or continues that PEO's quote request and is on its thread as sent. Under the note is the **Fixed block**.
@@ -1241,6 +1249,14 @@ _Avoid_: closed, dead, rejected (a PEO declines; a submission is lost)
 
 **Quotes table**:
 The page at /quotes (CRM-Q4.1, screen 2), where Quotes in the menu opens: every quote of the firm, one row for each PEO of each opportunity and one row for each **New quote** left half done, which reads **Not sent yet** with no PEO (worked out from an opportunity with an intake and no quote request; never stored: D-1702). Sorted with what needs the agent first: new PEO mail, then the soonest expiry (an expired quote first), then the longest wait. Its views are Open (everything not finished), Not sent yet, Waiting on a PEO (the open statuses), Quoted, Declined and Closed. The account opens the opportunity and the PEO opens the quote's page. A person sees the rows of the accounts they may see by their level. Change owner (the opportunity's owner) and Close (one reason for all) apply to chosen rows, as does Export; a status, a figure and a date are recorded on a quote's own page and never changed in bulk. The old queue stays, reached from the page's "Submissions" link.
+
+**Shared quotes** (code: `client_quote_shares`, `share_quotes_with_client`; #85, D-2622):
+The quotes and client notes a broker shows the employer in their own intake, as they stood when shared. Off until counsel's wording is on file.
+_Avoid_: published quotes, client portal
+
+**Employer's choice** (code: `client_quote_choices`, `choose_quote`; N-3.4, D-2625):
+The shared quote the employer says they want, in recorded words that also let the advisor send that PEO the final packet. The broker still marks the submission won.
+_Avoid_: win, acceptance, agreement
 
 **Quote request status**:
 Where one PEO's quote request stands: sent (the packet went and the PEO hasn't answered; a quote request in this status is waiting), **acknowledged** (the PEO said it has the packet), **question open** (the PEO asked for something), quoted, declined, or closed (withdrawn by an advisor or by the prospect withdrawing that PEO's market authorization, expired, or the employer went elsewhere). "Not sent yet" is not a status: a PEO that was chosen and not sent to has no quote request (D-1702). Sent, acknowledged and question open are the **open** statuses: the PEO has the packet and has not quoted or declined, the wait is counted in days from the send, they count as open wherever a sent one did (the menu's Quotes, "Waiting on a PEO", a withdrawal when a search ends), and archiving, winning or losing the submission closes them all. An agent of the firm records acknowledged, question open, and back to sent once the question is answered; sending to the PEO again (or recording a send made outside the product) also returns question open to sent, while acknowledged stays. Nothing moves by itself: an arriving message only suggests, and an expired quote stays quoted until an agent closes it (D-1705). Every change is logged with who made it and when, and the log can't be rewritten. A closed quote request goes back to sent when the packet is sent to that PEO again. A closed request may carry a **Close reason**. A question from the PEO's underwriter is still also a quote request note.

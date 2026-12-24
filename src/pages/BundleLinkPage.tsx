@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useParams } from "react-router-dom";
 import { Download, Loader2 } from "lucide-react";
+import AnswerForm from "@/components/peo/AnswerForm";
+import { AnswerRefused, type LinkAnswer } from "@/data/linkAnswer";
 import LegalLinks from "@/components/LegalLinks";
 import { downloadBlob } from "@/lib/downloadFile";
 
@@ -17,6 +19,10 @@ export interface OpenBundleLink {
   expires_at: string;
   files: { n: number; name: string; what: string }[];
   open_items: string[];
+  /** What the search is for: only a PEO's quote has the figures the form asks for. */
+  line?: string;
+  /** Whether an answer can be given here (R-1.1): only while mail from PEOs is received. */
+  answers?: boolean;
 }
 
 export interface BundleLinkApi {
@@ -24,6 +30,8 @@ export interface BundleLinkApi {
   open: (token: string) => Promise<OpenBundleLink | null>;
   /** File n's bytes, or null when the link no longer works. */
   download: (token: string, n: number) => Promise<Blob | null>;
+  /** Sends the answer; null when the link no longer works. `blocked` counts the files the virus check stopped. */
+  answer?: (token: string, a: LinkAnswer) => Promise<{ blocked: number } | null>;
 }
 
 const functionUrl = () => `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/bundle-link`;
@@ -48,6 +56,16 @@ export const bundleLinkApi: BundleLinkApi = {
     if (res.status === 410) return null;
     if (!res.ok) throw new Error(`bundle-link answered ${res.status}`);
     return await res.blob();
+  },
+  answer: async (token, a) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ token, answer_id: a.id, name: a.name, email: a.email, message: a.message, offer: a.offer === null ? "" : JSON.stringify(a.offer) })) form.append(k, v);
+    for (const f of a.files) form.append("file", f, f.name);
+    const res = await fetch(functionUrl(), { method: "POST", headers: { apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "" }, body: form, referrerPolicy: "no-referrer" });
+    if (res.status === 410) return null;
+    const said = (await res.json().catch(() => null)) as { error?: string; blocked?: number } | null;
+    if (!res.ok) throw new AnswerRefused(said?.error ?? "Your answer wasn't sent. Try again.");
+    return { blocked: said?.blocked ?? 0 };
   },
 };
 
@@ -150,6 +168,7 @@ const BundleLinkPage = ({ api = bundleLinkApi }: { api?: BundleLinkApi }) => {
             </ul>
           </section>
         )}
+        {link.answers && api.answer && <AnswerForm withFigures={(link.line ?? "peo") === "peo"} send={(a) => api.answer!(token, a)} onGone={() => setLink(null)} />}
         <LegalLinks />
       </div>
     </main>

@@ -4,6 +4,7 @@ import { PanelFailed, PlaceholderLines } from "@/components/workspace/states";
 import { opportunityKey } from "./useOpportunityQueries";
 import { ClientComparison } from "./ClientComparison";
 import { QuoteComparison } from "./QuoteComparison";
+import { ShareWithClient } from "./ShareWithClient";
 import { addComparisonNote, getQuoteComparison } from "@/lib/quoteComparisonApi";
 import { Refusal } from "@/lib/refusal";
 
@@ -39,7 +40,7 @@ export function QuoteComparisonPanel({ firmId, opportunityId, noNotesBecause, on
     );
   }
   return <QuoteComparison comparison={query.data} noNotesBecause={noNotesBecause} onChoose={onChoose}
-    clientCopy={forClient && <ClientComparison firmId={firmId} comparison={query.data} {...forClient} />} onAddNote={async (note) => {
+    clientCopy={forClient && <><ClientComparison firmId={firmId} comparison={query.data} {...forClient} /><ShareWithClient firmId={firmId} opportunityId={opportunityId} columns={query.data.columns} /></>} onAddNote={async (note) => {
     await addComparisonNote(firmId, opportunityId, note);
     // The list is read again, as the database now has it.
     await client.invalidateQueries({ queryKey: key });

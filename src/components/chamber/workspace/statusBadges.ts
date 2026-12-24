@@ -22,6 +22,8 @@ export function sourceLine(source: FieldSource): string {
       return "You confirmed this";
     case "broker_entry":
       // Told to Lenore by the broker, or typed on a tab (D-1710): the employer sees it was their broker's, never that Lenore heard it from them.
+      // Words with no message are a correction to the census (K-2.4).
+      if (source.quote && !source.message_id) return `Your broker corrected ${source.quote}`;
       return source.quote ? `Your broker told Lenore: “${source.quote}”` : "Your broker entered this";
   }
 }

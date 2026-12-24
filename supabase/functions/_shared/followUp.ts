@@ -68,17 +68,32 @@ export function isSettled(value: unknown, status: string | undefined): boolean {
   return !isEmpty(value);
 }
 
+/** Every intake field in the order to ask: required, then what is needed, then the rest, each by rank within its place. */
+function byNeed(needed: readonly string[] = []): readonly FieldInfo[] {
+  if (needed.length === 0) return INTAKE_FIELDS;
+  const place = new Map(needed.map((key, i) => [key, i]));
+  const placeOf = (f: FieldInfo): number => {
+    if (f.required) return -1;
+    // An ACORD 130 question's explanation goes with its question: it is asked for right after a yes.
+    const acord = acordField(f.key);
+    return place.get(f.key) ?? (acord ? place.get(acordAnswerKey(acord.question.number)) : undefined) ?? needed.length;
+  };
+  return [...INTAKE_FIELDS].sort((a, b) => placeOf(a) - placeOf(b) || a.rank - b.rank);
+}
+
 /**
  * The fields not yet settled, most important first (rank, D25). `exclude` leaves out fields that can't be
  * answered where this is used: chat can't take the census, which comes only from an upload. With `census`,
- * states the census names count as an answer to the states question, as they do for readiness.
+ * states the census names count as an answer to the states question, as they do for readiness. With `needed` (the
+ * answers the PEOs in play need, most needed first; src/data/relevance.ts), those come right after the required
+ * answers, in that order, and the rest follow by rank (K-5.2).
  */
 export function unsettledFields(
   answers: Record<string, unknown>,
   statuses: Record<string, string | undefined>,
-  opts: { exclude?: ReadonlySet<string>; census?: CensusSummary } = {},
+  opts: { exclude?: ReadonlySet<string>; census?: CensusSummary; needed?: readonly string[] } = {},
 ): FieldInfo[] {
-  return INTAKE_FIELDS.filter((f) => {
+  return byNeed(opts.needed).filter((f) => {
     if (opts.exclude?.has(f.key) || !fieldApplies(f.key, answers)) return false;
     const status = statuses[f.key];
     // The census answers the states question when B-2.2's rule says it does (it names work states and is settled,

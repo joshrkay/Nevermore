@@ -220,7 +220,7 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
         to: peopleOf(c).map((x) => x.email),
         subject,
         note: `${greetingOf(c)}\n\n${note}`,
-        issueLink: peoLinkIssuer(sourceOf(c)),
+        issueLink: peoLinkIssuer(p.sessionId, sourceOf(c)),
       });
       return { peo: c.peo, sent: true, words: `It is on the ${c.peo} thread.` };
     } catch (err) {

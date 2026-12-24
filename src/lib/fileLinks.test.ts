@@ -40,10 +40,13 @@ describe("private file links", () => {
     const BUNDLE_LINK = join("supabase", "functions", "bundle-link", "handler.ts");
     // And the file link on a message to a contact (slice 6.3, D-605, D-684), the same way (supabase/functions/message-file/handler.test.ts).
     const MESSAGE_FILE = join("supabase", "functions", "message-file", "handler.ts");
-    const signers = [...APP, ...FUNCTIONS].filter((file) => file !== BUNDLE_LINK && file !== MESSAGE_FILE && /createSigned(Upload)?Urls?\b/.test(read(file)));
+    // And a file in the PEO portal (#87), the same way (supabase/functions/peo-portal/handler.test.ts).
+    const PEO_PORTAL = join("supabase", "functions", "peo-portal", "handler.ts");
+    const signers = [...APP, ...FUNCTIONS].filter((file) => file !== BUNDLE_LINK && file !== MESSAGE_FILE && file !== PEO_PORTAL && /createSigned(Upload)?Urls?\b/.test(read(file)));
     expect(signers).toEqual([join("src", "lib", "advisorApi.ts")]);
     expect(read(BUNDLE_LINK)).toMatch(/createSignedUrl\(file\.path, 60\)/);
     expect(read(MESSAGE_FILE)).toMatch(/createSignedUrl\(file\.path, 60\)/);
+    expect(read(PEO_PORTAL)).toMatch(/createSignedUrl\(at\.path, 60\)/);
     const calls = read(join("src", "lib", "advisorApi.ts")).match(/createSigned\w*\(/g) ?? [];
     expect(calls).toEqual(["createSignedUrl("]);
   });
@@ -122,7 +125,7 @@ describe("private file links", () => {
     expect(users(/\/storage\/v1\//)).toEqual([]);
     // No function answers a browser with a link to a stored file: signing is the browser's own call, under its own rights.
     // The bundle link signs and follows a link itself and answers with the bytes (above).
-    for (const file of FUNCTIONS.filter((f) => !/receive-mail|bundle-link|message-file/.test(f))) {
+    for (const file of FUNCTIONS.filter((f) => !/receive-mail|bundle-link|message-file|peo-portal/.test(f))) {
       expect(read(file), file).not.toMatch(/signedUrl|signedURL|createSigned/);
     }
   });

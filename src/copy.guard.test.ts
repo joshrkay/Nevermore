@@ -12,6 +12,9 @@ const PUBLIC_COPY_FILES = [
   "src/pages/BrokersPage.tsx",
   "src/components/PeoRequestForm.tsx",
   "src/data/peoPoints.ts",
+  // The public standard (R-4.1).
+  "src/pages/StandardPage.tsx",
+  "src/data/publicStandard.ts",
   "src/pages/ChamberPage.tsx",
   "src/components/chamber/ReckoningTab.tsx",
   // The emails sent to prospects and advisors are public-facing copy too.

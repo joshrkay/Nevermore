@@ -31,6 +31,8 @@ export interface UserTurn {
    * made, by key. Lenore asks about them first, even when they hold an answer: the advisor wants it checked.
    */
   requested?: readonly string[];
+  /** The answers the PEOs in play need to quote, most needed first (K-5.2): asked right after the required ones. */
+  needed?: readonly string[];
   /**
    * The PEOs' own extra questions the intake asks (L-2.3), as data: Lenore asks them once nothing in "Not yet settled"
    * is left. Checked and capped by the handler (readExtraQuestions).
@@ -62,7 +64,7 @@ export function unsettledForTurn(turn: Omit<UserTurn, "message">): FieldInfo[] {
   const answers = isObject(turn.context) ? turn.context : {};
   const asked = requestedForTurn(turn);
   const askedKeys = new Set(asked.map((f) => f.key));
-  const rest = unsettledFields(answers, turn.statuses ?? {}, { exclude: CHAT_EXCLUDES, census: turn.census ?? NO_CENSUS });
+  const rest = unsettledFields(answers, turn.statuses ?? {}, { exclude: CHAT_EXCLUDES, census: turn.census ?? NO_CENSUS, needed: turn.needed });
   return [...asked, ...rest.filter((f) => !askedKeys.has(f.key))];
 }
 

@@ -63,6 +63,13 @@ export const PUBLIC_PAGES: PageMeta[] = [
     index: LEGAL_COPY_APPROVED,
   },
   {
+    path: "/standard",
+    title: titled("The PEO submission standard"),
+    description:
+      "Every answer a PEO submission holds, as JSON Schema, with the employee census template and a filled-in sample. Free to read and download, with no account.",
+    index: true,
+  },
+  {
     path: "/privacy",
     title: titled("Privacy Policy"),
     description: "What Nevermore collects during a PEO underwriting intake, who handles it and how long it's kept.",
@@ -116,6 +123,7 @@ const PRIVATE_ROUTES: [RegExp, string][] = [
   [/^\/contacts\/[^/]+$/, "Contact"],
   [/^\/b\/[^/]+$/, "Bundle"],
   [/^\/f$/, "A file"],
+  [/^\/portal$/, "PEO portal"],
   [/^\/opportunities\/[^/]+$/, "Opportunity"],
   [/^\/new-quote(\/[^/]+)?$/, "New quote"],
   [/^\/quotes\/[^/]+$/, "Quote"],
@@ -159,6 +167,7 @@ export const PRIVATE_PATH_EXAMPLES = [
   "/contacts/123",
   "/b/Abc123_-Abc123_-Abc123_-Abc123_-Abc123_-xyz",
   "/f",
+  "/portal",
   "/opportunities/123",
   "/new-quote",
   "/new-quote/123",

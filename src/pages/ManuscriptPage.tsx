@@ -15,11 +15,12 @@ import { checkedLine, localToday } from "@/data/peoProfiles";
 import { FIT_WORDS, NOT_MET_NOTE } from "@/data/peoCatalog";
 
 /** A packet check's outcome in the words the eligibility checks use everywhere. */
-import { buildManuscriptPdf } from "@/lib/manuscriptPdf";
+import { buildManuscriptPdf, type PacketFirm } from "@/lib/manuscriptPdf";
 import { NO_VERIFIED_FIELDS } from "@/data/requiredItems";
 import { readVerifiedFields } from "@/lib/verifiedFields";
 import { SITE_DOMAIN } from "@/data/site";
 import { downloadBlob } from "@/lib/downloadFile";
+import { packetFirm } from "@/lib/packetFirm";
 import { recordManuscriptDownload } from "@/lib/milestones";
 import AnswersJsonDownload from "@/components/AnswersJsonDownload";
 import CensusDownload from "@/components/CensusDownload";
@@ -34,6 +35,7 @@ import { usePeoCatalog } from "@/hooks/usePeoCatalog";
 import { finalManuscriptUrl } from "@/lib/advisorApi";
 import { certificationOf } from "@/lib/certificationCheck";
 import { certifiedAnswersSource } from "@/data/certifiedAnswersDocument";
+import MyQuotes from "@/components/MyQuotes";
 import ProspectStatusNote from "@/components/ProspectStatusNote";
 import LegalLinks from "@/components/LegalLinks";
 
@@ -250,6 +252,16 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
     return () => { cancelled = true; };
   }, [ready, sessionId]);
 
+  // The firm the intake is with, named on the packet (P-3.1); null for Nevermore's own, and until it is read.
+  const [firm, setFirm] = useState<PacketFirm | null>(null);
+  useEffect(() => {
+    setFirm(null);
+    if (!sessionId) return;
+    let cancelled = false;
+    void packetFirm(sessionId).then((f) => !cancelled && setFirm(f));
+    return () => { cancelled = true; };
+  }, [sessionId]);
+
   const d = useMemo(() => {
     if (state.kind === "ready") {
       return buildManuscript(state.data, { fileId: state.fileId, submission: state.submission, catalog: peoCatalog.peos, catalogStatus: peoCatalog.status, provenance: state.provenance, verified: state.verified, today: localToday() });
@@ -272,7 +284,7 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
     try {
       // Built from the same data as the page, not a screenshot of it, so the text stays selectable.
       // Sensitive fields stay masked: only an advisor's own workflow can reveal them.
-      const pdf = buildManuscriptPdf(d, { revealSensitive: false, sample: isSample });
+      const pdf = buildManuscriptPdf(d, { revealSensitive: false, sample: isSample, firm: sessionId ? await packetFirm(sessionId) : null });
       downloadBlob(pdf.blob, pdf.filename);
       if (!isSample && sessionId) recordManuscriptDownload(sessionId);
     } catch (err) {
@@ -461,6 +473,7 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
           </div>
         )}
         {state.kind === "ready" && <ProspectStatusNote sessionId={state.sessionId} />}
+        {state.kind === "ready" && <MyQuotes sessionId={state.sessionId} />}
         {finalVersion && (
           <div className="bg-success/10 border border-success/40 rounded-xl p-4 text-sm text-foreground" data-testid="final-manuscript">
             <p className="font-medium mb-1">Your final packet is ready.</p>
@@ -564,17 +577,17 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
         {/* Header */}
         <div className="bg-card border border-border rounded-xl p-8 md:p-10">
           <div className="flex items-start gap-4 mb-8">
-            <BrandMark className="w-10 h-10 text-primary flex-shrink-0" />
+            {firm?.logo ? <img src={firm.logo} alt={firm.name} className="max-h-12 max-w-40 rounded bg-white p-1" /> : <BrandMark className="w-10 h-10 text-primary flex-shrink-0" />}
             <div>
               <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight">{isSample ? "Sample underwriting packet" : "Underwriting packet"}</h1>
-              <p className="text-muted-foreground text-sm mt-1">Nevermore · {isSample ? "Fictional data" : withdrawn ? "Certification withdrawn" : "Certified"}</p>
+              <p className="text-muted-foreground text-sm mt-1">{firm?.name ?? "Nevermore"} · {isSample ? "Fictional data" : withdrawn ? "Certification withdrawn" : "Certified"}</p>
             </div>
           </div>
           <div className="border-t border-border pt-6 grid grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-8 text-sm font-mono">
             {d.submittedTo && (
               <div><span className="text-muted-foreground text-xs block mb-0.5">Prepared for</span>{d.submittedTo}</div>
             )}
-            <div><span className="text-muted-foreground text-xs block mb-0.5">Prepared by</span>Nevermore · Lenore</div>
+            <div><span className="text-muted-foreground text-xs block mb-0.5">Prepared by</span>{firm?.name ?? "Nevermore · Lenore"}</div>
             <div><span className="text-muted-foreground text-xs block mb-0.5">{d.signer ? "Certified" : "Date"}</span>{d.date}</div>
             <div><span className="text-muted-foreground text-xs block mb-0.5">File ID</span><span className="text-primary">{d.fileId}</span></div>
             <div><span className="text-muted-foreground text-xs block mb-0.5">Version</span>{versionLine}</div>
@@ -867,7 +880,7 @@ const ManuscriptPage = ({ demo = false }: { demo?: boolean }) => {
 
         {/* Footer on every page */}
         <div className="text-center border-t border-border pt-6 text-xs text-muted-foreground">
-          <p>Nevermore · {d.fileId} · {versionLine} · {d.companyName} · {d.date}</p>
+          <p>{firm ? "Prepared with Nevermore" : "Nevermore"} · {d.fileId} · {versionLine} · {d.companyName} · {d.date}</p>
         </div>
 
         {/* Bottom Actions */}

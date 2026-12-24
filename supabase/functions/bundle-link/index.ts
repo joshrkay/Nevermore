@@ -9,7 +9,11 @@ serve((req) =>
   handleBundleLinkRequest(req, {
     env: (name) => Deno.env.get(name),
     createClient: (url, key) => createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }) as unknown as BundleLinkClient,
-    fetch: (url) => fetch(url),
+    fetch: (input, init) => fetch(input, init),
+    scanner: {
+      fetch: (input, init) => fetch(input, init),
+      connect: ({ hostname, port, tls }) => (tls ? Deno.connectTls({ hostname, port }) : Deno.connect({ hostname, port })),
+    },
     log: (line) => console.error(line),
   })
 );

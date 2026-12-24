@@ -166,7 +166,7 @@ const AdvisorSettingsPage = () => {
         </section>
       )}
 
-      {/* BR-4.3: the logo on the client's copy of a comparison. An owner's to keep; draws nothing for a firm that may not make one yet. */}
+      {/* BR-4.3, P-3.1: the logo on the firm's packets and the client's copy of a comparison. An owner's to keep. */}
       {firm && isOwner && !isSupport && <FirmLogo firmId={firm.id} />}
 
       {/* BR-2.2: the firm's producer number and licences on record. An owner keeps them; every member reads them. */}

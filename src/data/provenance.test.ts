@@ -1120,6 +1120,22 @@ describe("marking what a broker enters in the chamber (D-1751)", () => {
     expect(marked.provenance.industry?.status).toBe("inferred");
   });
 
+  // Break caught: the client can't tell which of forty people their broker changed (K-2.4).
+  it("says which row of the census the broker corrected, and keeps what was corrected before", () => {
+    const person = { id: "e1", first_name: "Ada", last_name: "Lee", work_state: "NY", compensation_type: "salary" as const, employment_type: "full_time" as const, classification: "w2" as const };
+    const uploaded: IntakeState = {
+      data: { ...EMPTY_CHAMBER_DATA, census: [person, { ...person, id: "e2", first_name: "Bo" }] },
+      provenance: { census: { status: "inferred", source: { kind: "broker_entry", member_id: MEMBER }, updated_at: NOW.toISOString() } },
+    };
+    const correct = (state: IntakeState, id: string) =>
+      markBrokerEntries(state, applyFieldAction(state, { type: "edit", field: "census", value: state.data.census.map((e) => (e.id === id ? { ...e, work_state: "NJ" } : e)) }, NOW), MEMBER, NOW);
+    const once = correct(uploaded, "e1");
+    expect(once.provenance.census).toEqual({ status: "inferred", source: { kind: "broker_entry", member_id: MEMBER, quote: "Ada Lee (work state)" }, updated_at: NOW.toISOString() });
+    const twice = correct(once, "e2");
+    expect(twice.provenance.census?.source).toMatchObject({ quote: "Bo Lee (work state); Ada Lee (work state)" });
+    expect(describeSource(twice.provenance.census!.source)).toBe("Entered by the firm, which corrected Bo Lee (work state); Ada Lee (work state)");
+  });
+
   // Break caught: the broker's screen shows an answer it was never going to keep (the employer's own answer is replaced in the database by nothing but the employer).
   it("does not replace an answer the employer typed, applied from a document or said to Lenore", () => {
     const held: IntakeState = {

@@ -125,6 +125,12 @@ describe("checkSecrets", () => {
     expect(checkSecrets(goodEnv).warnings).toEqual([]);
   });
 
+  // Break caught: a function written and never deployed, as invite-client was: a broker's client got no email inviting them to finish their intake.
+  it("deploys every function there is", () => {
+    const written = readdirSync("supabase/functions", { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_")).map((d) => d.name);
+    expect([...FUNCTIONS].sort()).toEqual(written.sort());
+  });
+
   it("lists the webhook function among those it deploys and checks", () => {
     expect(FUNCTIONS).toContain("resend-webhook");
   });

@@ -2,7 +2,11 @@
 // 20261122110000_bundle_links.sql). Nobody signs in: the page /b/<token> posts the token here, and this function, as the service role,
 // hashes it (and the caller's address) and asks the database. The token is never logged and never sent to the database as it is.
 // The database decides everything: whether the link is live, the guessing limit, the PEO's authorization, and where a file is.
+// A PEO's answer (R-1.1) comes as multipart form data and is answer.ts's.
 // index.ts wires in Deno and the real Supabase client; the tests wire in fakes.
+
+import type { ScannerDeps } from "../_shared/malwareScan.ts";
+import { answerLink, answersOn } from "./answer.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,6 +24,7 @@ export interface BundleLinkClient {
   storage: {
     from: (bucket: string) => {
       createSignedUrl: (path: string, seconds: number) => PromiseLike<{ data: { signedUrl: string } | null; error: unknown }>;
+      upload: (path: string, body: Uint8Array, options: { contentType: string; upsert: boolean }) => PromiseLike<{ error: unknown }>;
     };
   };
 }
@@ -27,7 +32,9 @@ export interface BundleLinkClient {
 export interface BundleLinkDeps {
   env: (name: string) => string | undefined;
   createClient: (url: string, key: string) => BundleLinkClient;
-  fetch: (url: string) => Promise<Response>;
+  fetch: typeof fetch;
+  /** What the malware scanner needs, for a file a PEO attaches. */
+  scanner: ScannerDeps;
   log: (line: string) => void;
 }
 
@@ -37,16 +44,19 @@ export async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+export const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 /** The caller's address as the platform's proxy passes it: the first of X-Forwarded-For. */
 const callerAddress = (req: Request) => req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 
 /** A token as the database makes them: 32 random bytes in URL-safe base64, no padding. Anything else is gone without a question. */
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+export const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 
 /** The one answer for every link that does not open: it names nobody. */
-const gone = () => json({ state: "gone" }, 410);
+export const gone = () => json({ state: "gone" }, 410);
+
+/** What the database is given in place of the token and the caller's address. */
+export const linkHashes = async (token: string, req: Request) => ({ p_token_hash: await sha256Hex(token), p_address_hash: await sha256Hex(callerAddress(req)) });
 
 /** Something on our side failed: try again. The log names the step and the database's code, never the token, its hash or the message. */
 function failed(deps: BundleLinkDeps, step: string, code: string | undefined): Response {
@@ -78,6 +88,8 @@ export async function handleBundleLinkRequest(req: Request, deps: BundleLinkDeps
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   // A POST only: a token in a URL would be in the platform's request log.
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const db = deps.createClient(deps.env("SUPABASE_URL") ?? "", deps.env("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+  if (/^multipart\/form-data\b/i.test(req.headers.get("Content-Type") ?? "")) return answerLink(req, db, deps);
   let body: { token?: unknown; file?: unknown };
   try {
     body = ((await req.json()) ?? {}) as typeof body;
@@ -86,12 +98,12 @@ export async function handleBundleLinkRequest(req: Request, deps: BundleLinkDeps
   }
   const token = body.token;
   if (typeof token !== "string" || !TOKEN_SHAPE.test(token)) return gone();
-  const db = deps.createClient(deps.env("SUPABASE_URL") ?? "", deps.env("SUPABASE_SERVICE_ROLE_KEY") ?? "");
-  const hashes = { p_token_hash: await sha256Hex(token), p_address_hash: await sha256Hex(callerAddress(req)) };
+  const hashes = await linkHashes(token, req);
   if (body.file !== undefined) return download(db, deps, hashes, body.file);
   const opened = await db.rpc("bundle_link_open", hashes);
   if (opened.error) return failed(deps, "open", opened.error.code);
   const page = opened.data as { state?: string } | null;
   if (page?.state !== "open") return gone();
-  return json(page);
+  // Whether the page offers to answer: only while PEO mail is received (answer.ts).
+  return json({ ...page, answers: answersOn(deps) });
 }

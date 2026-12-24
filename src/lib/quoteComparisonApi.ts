@@ -64,7 +64,7 @@ export interface QuoteComparison {
 
 // The app is not compiled with strict null checks, so zod infers each key of an object as optional; the shapes below require each one, and the casts say so.
 const text = z.string().nullable();
-const quoteShape = z.object({
+export const quoteShape = z.object({
   id: z.number().int(), kind: z.enum(["estimate", "firm_offer"]), received_on: text, expires_on: text, proposed_start_on: text,
   admin_fee: z.number().nullable(), admin_fee_basis: z.enum(["per_employee_per_month", "percent_of_payroll"]).nullable(),
   one_off_fees: z.array(z.object({ name: z.string(), amount: z.number() })).nullable(),
@@ -88,7 +88,7 @@ const basisShape = z.object({
 });
 
 /** The basis as the screen holds it, or null when the database gave none or gave one this build cannot read: a comparison without a total is still a comparison. */
-function readBasis(raw: unknown): ComparisonBasis | null {
+export function readBasis(raw: unknown): ComparisonBasis | null {
   const parsed = basisShape.safeParse(raw);
   if (!parsed.success) return null;
   const b = parsed.data;
@@ -102,6 +102,15 @@ function readBasis(raw: unknown): ComparisonBasis | null {
     },
   };
 }
+
+/** A quote as a column holds it, from the database's answer: a quote request's current quote, or one the broker already had. */
+export const comparedQuote = (q: z.infer<typeof quoteShape>): ComparedQuote => ({
+  id: q.id as number, kind: q.kind as QuoteKind, receivedOn: q.received_on, expiresOn: q.expires_on, proposedStartOn: q.proposed_start_on,
+  adminFee: q.admin_fee, adminFeeBasis: q.admin_fee_basis, oneOffFees: q.one_off_fees as OneOffFee[] | null,
+  workersComp: q.workers_comp && q.workers_comp.map((w) => ({ state: w.state as string, classCode: w.class_code as string, rate: w.rate as number })),
+  unemployment: q.unemployment as UnemploymentLine[] | null, medical: q.medical as MedicalRate[] | null, note: q.note,
+  annualPremium: q.annual_premium ?? null, experienceMod: q.experience_mod ?? null, minimumPremium: q.minimum_premium ?? null,
+});
 
 const answerShape = z.object({
   basis: z.unknown().optional(),
@@ -142,13 +151,7 @@ export async function getQuoteComparison(firmId: string, opportunityId: string):
     basis: readBasis(a.basis),
     columns: a.columns.map((c) => ({
       quoteRequestId: c.quote_request_id, peoName: c.peo_name, status: c.status,
-      quote: c.quote && {
-        id: c.quote.id, kind: c.quote.kind, receivedOn: c.quote.received_on, expiresOn: c.quote.expires_on, proposedStartOn: c.quote.proposed_start_on,
-        adminFee: c.quote.admin_fee, adminFeeBasis: c.quote.admin_fee_basis, oneOffFees: c.quote.one_off_fees as OneOffFee[] | null,
-        workersComp: c.quote.workers_comp && c.quote.workers_comp.map((w) => ({ state: w.state as string, classCode: w.class_code as string, rate: w.rate as number })),
-        unemployment: c.quote.unemployment as UnemploymentLine[] | null, medical: c.quote.medical as MedicalRate[] | null, note: c.quote.note,
-        annualPremium: c.quote.annual_premium ?? null, experienceMod: c.quote.experience_mod ?? null, minimumPremium: c.quote.minimum_premium ?? null,
-      },
+      quote: c.quote && comparedQuote(c.quote),
     })),
     notes: a.notes.map((n) => ({ id: n.id, quoteRequestId: n.quote_request_id, area: n.area, visibility: n.visibility, body: n.body, author: n.author, createdAt: n.created_at })),
   };

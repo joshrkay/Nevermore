@@ -91,6 +91,7 @@ const MessageEntry = ({ entry, showPeo, onMoved }: { entry: Extract<TimelineEntr
         )}
         <span className="font-medium text-sm">{m.from_name ?? m.from_address}</span>
         {m.from_name && <span className="font-mono text-xs text-muted-foreground">{m.from_address}</span>}
+        {m.via_link && <span className={`${badge} bg-muted text-muted-foreground`}>From the bundle link, address not checked</span>}
         {m.new_sender && <span className={`${badge} bg-warning/15 text-warning font-semibold`}>New sender</span>}
         <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(entry.at)}</span>
       </div>
@@ -172,12 +173,22 @@ const Entry = ({ entry, showPeo, prospectUserId, corrected, onMoved }: { entry: 
       </div>
     );
   }
+  if (entry.kind === "open") {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {peo}
+        <span className={`${badge} bg-muted font-semibold`}>Opened</span>
+        <span>{entry.by ? `${entry.by} opened it in the PEO portal. ${entry.version}.` : `The bundle link was opened. ${entry.version}.`}</span>
+        <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(entry.at)}</span>
+      </div>
+    );
+  }
   if (entry.kind === "download") {
     return (
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {peo}
         <span className={`${badge} bg-muted font-semibold`}>Download</span>
-        <span>{`Downloaded ${entry.file}, by the bundle link.`}</span>
+        <span>{entry.by ? `${entry.by} downloaded ${entry.file} in the PEO portal.` : `Downloaded ${entry.file}, by the bundle link.`}</span>
         <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(entry.at)}</span>
       </div>
     );

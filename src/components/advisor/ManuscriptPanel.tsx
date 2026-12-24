@@ -11,6 +11,7 @@ import { localToday } from "@/data/peoProfiles";
 import type { PeoCatalogStatus } from "@/hooks/usePeoCatalog";
 import { buildManuscriptPdf } from "@/lib/manuscriptPdf";
 import { downloadBlob } from "@/lib/downloadFile";
+import { packetFirm } from "@/lib/packetFirm";
 import { recordSubmissionFileDownload } from "@/lib/activityReports";
 import { manuscriptUrl, recordActivity, saveManuscriptVersion, type ManuscriptVersion, type SubmissionDetail } from "@/lib/advisorApi";
 import { certificationOf } from "@/lib/certificationCheck";
@@ -78,7 +79,7 @@ const ManuscriptPanel = ({ detail, catalog, catalogStatus, onRetryCatalog, onCha
         verified: verifiedFieldsOf(detail.reviews),
         advisor: { version, corrections: packet.corrections, followUps: packet.followUps },
       });
-      const pdf = buildManuscriptPdf(manuscript, { revealSensitive });
+      const pdf = buildManuscriptPdf(manuscript, { revealSensitive, firm: await packetFirm(detail.id) });
       const saved = await saveManuscriptVersion({
         sessionId: detail.id,
         version,

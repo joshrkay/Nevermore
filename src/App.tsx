@@ -30,10 +30,12 @@ import NotFound from "./pages/NotFound";
 const ManuscriptPage = lazy(() => import("./pages/ManuscriptPage"));
 // The firm's console is only for its members; keep it out of the prospect's bundle.
 const PeosPage = lazy(() => import("./pages/PeosPage"));
+const StandardPage = lazy(() => import("./pages/StandardPage"));
 const BrokersPage = lazy(() => import("./pages/BrokersPage"));
 const BrokerSignInPage = lazy(() => import("./pages/BrokerSignInPage"));
 const BrokerCallbackPage = lazy(() => import("./pages/BrokerCallbackPage"));
 const BundleLinkPage = lazy(() => import("./pages/BundleLinkPage"));
+const PeoPortalPage = lazy(() => import("./pages/PeoPortalPage"));
 const FileLinkPage = lazy(() => import("./pages/FileLinkPage"));
 const SecondFactorPage = lazy(() => import("./pages/SecondFactorPage"));
 const AdvisorDashboardPage = lazy(() => import("./pages/advisor/AdvisorDashboardPage"));
@@ -103,11 +105,14 @@ const AppRoutes = () => (
                 {/* The PEO door (W-5, W-6): what a PEO receives and a request that makes no account. Its form posts to the peo-request function. */}
                 <Route path="/brokers" element={<><Navbar /><BrokersPage /></>} />
                 <Route path="/peos" element={<><Navbar /><PeosPage /></>} />
+                <Route path="/standard" element={<><Navbar /><StandardPage /></>} />
                 <Route path="/privacy" element={<PrivacyPage />} />
                 <Route path="/terms" element={<TermsPage />} />
                 {/* The bundle link a PEO opens (ADR 0003): no sign-in, the edge function checks the token. */}
                 <Route path="/b/:token" element={<BundleLinkPage />} />
                 <Route path="/f" element={<FileLinkPage />} />
+                {/* The PEO portal (#87): the page signs an underwriter in with an emailed code; the database decides what they read, and answers nothing while it is off. */}
+                <Route path="/portal" element={<PeoPortalPage />} />
                 <Route path="/manuscript" element={<ManuscriptPage />} />
                 <Route path="/manuscript/demo" element={<ManuscriptPage demo />} />
                 {/* A submission by its File ID; row security decides who may read it. */}

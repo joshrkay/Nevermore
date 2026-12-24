@@ -742,6 +742,25 @@ describe("QuotePage: what was sent", () => {
   });
 });
 
+describe("QuotePage: figures the PEO filled in on its link (R-1.2)", () => {
+  // Catches: figures that must be typed again from the message, an older answer's offered over a newer one's, another PEO's, or any of them recorded unchecked.
+  it("starts the quote form from the latest figures sent, marked as the PEO's, and records nothing by itself", async () => {
+    const answer = (over: object) => message({ direction: "received", via_link: true, ...over });
+    quotes.getQuotePage.mockResolvedValue(quotePage({ detail: threadOf({ quoteRequestMessages: [
+      answer({ id: 1, recorded_at: "2026-11-08T16:00:00Z", quote_draft: { kind: "estimate", adminFee: 110, adminFeeBasis: "per_employee_per_month" } }),
+      answer({ id: 2, recorded_at: "2026-11-10T16:00:00Z", quote_draft: { kind: "firm_offer", adminFee: 95, adminFeeBasis: "per_employee_per_month" } }),
+      answer({ id: 3, quote_request_id: 8, recorded_at: "2026-11-11T16:00:00Z", quote_draft: { kind: "estimate", adminFee: 1, adminFeeBasis: "per_employee_per_month" } }),
+    ] }) }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Check the figures sent Nov 10, 2026" }));
+    const form = screen.getByRole("form", { name: /Record the quote from/ });
+    expect(within(form).getByLabelText("Admin fee")).toHaveValue(95);
+    expect(within(form).getByLabelText("Estimate or firm offer")).toHaveValue("firm_offer");
+    expect(within(form).getByLabelText("Received on")).toHaveValue("2026-11-10");
+    expect(within(form).getAllByText(/Suggested, from .+'s answer/).length).toBeGreaterThan(1);
+  });
+});
+
 describe("QuotePage: the quote's figures", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
