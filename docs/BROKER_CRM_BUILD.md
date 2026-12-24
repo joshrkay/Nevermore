@@ -2037,7 +2037,7 @@ BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 00
 | D-2583 | **A file is read in memory and not kept.** Each is one of the day's document readings. A file that is no quote, or can't be read, is left out and said |
 | D-2584 | **Nothing is saved until the broker has checked it** in the Record the quote form, with each figure's file and page beside it. The form asks for no document |
 | D-2585 | **They are columns of the comparison, marked "Added by you"**. They take no note of their own and can't be marked as the one chosen, because both name a quote request. They can go in the client's copy like any other |
-| D-2586 | **With no certified intake, the company's numbers are typed**: employees, the payroll of each class code a quote prices (or one payroll when none does), and how many are on each medical tier. They are not saved. An area whose numbers are missing is named and not counted |
+| D-2586 | **With no certified intake, the company's numbers are typed**: employees, the payroll of each class code a quote prices (or one payroll when none does), and how many are on each medical tier. They are not saved. An area whose numbers are missing is named and not counted; medical needs every tier, 0 typed where nobody is on it |
 | D-2587 | **Totals that count different costs say so** under the comparison, for every comparison: a fee alone beside a fee and medical is not the cheaper quote |
 | D-2588 | **On a workers' comp search a carrier's quote is typed in.** The reader reads a PEO's quote only |
 | D-2589 | **Closing a firm deletes them** (`firm_closing_plan`) |

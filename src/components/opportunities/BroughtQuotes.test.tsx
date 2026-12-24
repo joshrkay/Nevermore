@@ -62,6 +62,21 @@ describe("BroughtQuotes: files", () => {
     expect(screen.getByRole("region", { name: "Insperity's quote" })).toBeInTheDocument();
   });
 
+  // Catches: a form opened on a PEO's first file and saved without the figures of its second, read meanwhile and then dropped as used.
+  it("opens no quote to check while a file is still being read", async () => {
+    let finish = (_: unknown) => {};
+    api.readQuoteFile.mockImplementation((_f: string, _o: string, file: File) => (file.name === "rates.pdf" ? new Promise((resolve) => { finish = resolve; }) : Promise.resolve(reads("TriNet", fee(95)))));
+    show();
+    await userEvent.upload(screen.getByLabelText("Quote files"), [pdf("trinet.pdf"), pdf("rates.pdf")]);
+    const trinet = await screen.findByRole("region", { name: "TriNet's quote" });
+    expect(screen.queryByRole("button", { name: /Check and save/ })).toBeNull();
+    expect(trinet).toHaveTextContent("once every file is read");
+    finish(reads("TriNet", { medical: [{ plan: "Gold", tier: "family", monthly: 1500 }] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Check and save TriNet's quote" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save the quote" }));
+    await waitFor(() => expect(api.saveBroughtQuote).toHaveBeenCalledWith("f1", "o1", "TriNet", expect.objectContaining({ adminFee: 95, medical: [{ plan: "Gold", tier: "family", monthly: 1500 }] }), ["trinet.pdf", "rates.pdf"]));
+  });
+
   // Catches: a file with no PEO on it saved under nobody, or read again (and paid for again) when the broker names it.
   it("asks who a file is from when it doesn't say, and regroups without reading again", async () => {
     api.readQuoteFile.mockResolvedValue(reads(null, fee(95)));

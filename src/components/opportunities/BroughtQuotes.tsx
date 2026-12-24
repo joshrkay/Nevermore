@@ -104,6 +104,8 @@ export function BroughtQuotes({ firmId, opportunityId, line, brought, error, onR
 
   const readFiles = chosen.filter((c): c is Extract<Chosen, { state: "read" }> => c.state === "read");
   const quotes = quotesFromFiles(readFiles);
+  // The form takes its figures when it opens, so it opens only once no file can still add to them.
+  const reading = chosen.some((c) => c.state === "reading");
   const replaces = (peo: string) => savedFrom(peo) && <p className="text-xs text-muted-foreground">Saving this replaces the quote from {savedFrom(peo)!.peoName} already here.</p>;
 
   return (
@@ -178,7 +180,8 @@ export function BroughtQuotes({ firmId, opportunityId, line, brought, error, onR
                   ) : (
                     <>
                       {q.merged.conflicts.length > 0 && <ul className="list-disc pl-4 text-xs">{q.merged.conflicts.map((c, i) => <li key={i}>{describeQuoteConflict(c)}</li>)}</ul>}
-                      {open === null && <button type="button" onClick={() => setOpen({ kind: "files", peo: q.peo })} className={primary}>Check and save {q.peo}'s quote</button>}
+                      {reading && <p className="text-xs text-muted-foreground">You can check it once every file is read.</p>}
+                      {open === null && !reading && <button type="button" onClick={() => setOpen({ kind: "files", peo: q.peo })} className={primary}>Check and save {q.peo}'s quote</button>}
                     </>
                   )}
                 </section>

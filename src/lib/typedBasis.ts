@@ -47,11 +47,14 @@ export function typedBasis(facts: TypedFacts, classes: readonly PricedClass[]): 
   // Short by a code still empty, a sum of the codes would be a payroll nobody gave.
   const payroll = classes.length === 0 ? typed(facts.payroll) : byClass.length === classes.length ? byClass.reduce((s, c) => s + c.payroll, 0) : null;
   const tier = (t: TypedTier) => whole(facts.tiers[t]);
-  const anyTier = (Object.keys(facts.tiers) as TypedTier[]).some((t) => tier(t) !== null);
+  const all = Object.keys(facts.tiers) as TypedTier[];
+  const anyTier = all.some((t) => tier(t) !== null);
+  // One tier unknown and medical can't be worked out: with none given, annualTotal says so rather than counting the rest as the whole.
+  const on = (t: TypedTier) => (all.every((x) => tier(x) !== null) ? tier(t)! : 0);
   if (employees === null && payroll === null && byClass.length === 0 && !anyTier) return null;
   return {
     typed: true, certifiedAt: "", employees: employees ?? 0, contractors: 0, payroll: payroll ?? 0, withoutSalary: 0, byClass,
-    tiers: { EE: tier("EE") ?? 0, "EE+SP": tier("EE+SP") ?? 0, "EE+CH": tier("EE+CH") ?? 0, FAM: tier("FAM") ?? 0, WAIVE: 0, unknown: 0 },
+    tiers: { EE: on("EE"), "EE+SP": on("EE+SP"), "EE+CH": on("EE+CH"), FAM: on("FAM"), WAIVE: 0, unknown: 0 },
     current: { carrier: null, medicalPlans: [], wcCarrier: null, wcAnnualPremium: null },
   };
 }

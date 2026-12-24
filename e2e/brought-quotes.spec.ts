@@ -84,6 +84,8 @@ test("a broker compares quotes they already have, with no intake and nothing sen
     await page.getByLabel("Yearly payroll, OR 8832 ($)").fill("400,000");
     await page.getByLabel("On medical: employee only").fill("6");
     await page.getByLabel("On medical: family").fill("2");
+    await page.getByLabel("On medical: employee and spouse").fill("0");
+    await page.getByLabel("On medical: employee and children").fill("0");
     // Alder: 100 × 10 × 12, then 400,000 ÷ 100 × 0.5, then 12 × (6 × 600 + 2 × 1,500). Birch: 2.5% of 400,000. Cedar: 80 × 10 × 12.
     await expect(row(page, "Annual total").nth(0)).toContainText("$93,200.00");
     await expect(row(page, "Annual total").nth(1)).toContainText("$10,000.00");

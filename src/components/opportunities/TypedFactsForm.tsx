@@ -20,7 +20,7 @@ export function TypedFactsForm({ facts, classes, medical, onChange }: { facts: T
   return (
     <fieldset className="mb-4 rounded-md border border-border p-3">
       <legend className="px-1 text-sm font-medium">Work out annual totals</legend>
-      <p className="mb-2 text-xs text-muted-foreground">There is no certified intake, so type the company's numbers. Leave out what you don't know. These are not saved.</p>
+      <p className="mb-2 text-xs text-muted-foreground">There is no certified intake, so type the company's numbers. Leave out what you don't know.{medical && " Medical counts once every tier has a number: type 0 where nobody is on it."} These are not saved.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {box("employees", "Employees", facts.employees, (employees) => onChange({ ...facts, employees }), true)}
         {classes.length === 0
