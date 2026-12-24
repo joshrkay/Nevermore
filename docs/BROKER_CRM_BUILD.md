@@ -2041,7 +2041,7 @@ K-5.2, R-4.1, K-2.4, P-3.1, R-1.1 and R-1.2 of `docs/QUOTING_PLATFORM_STORIES.md
 | D-2607 | **Answers follow `PEO_MAIL_RECEIVING`**, the switch for receiving PEO mail. While it is off the page only offers the files. Everything that can refuse an answer is checked before any of it is kept |
 | D-2608 | **The address on an answer was typed, not checked**, and the thread says so beside it |
 | D-2609 | **Figures a PEO fills in are a draft.** They are written out in the message, and "Check the figures sent <day>" starts the quote form from them; nothing is a quote until the broker saves it. A figure that can't be taken is named and nothing is sent |
-| D-2610 | **A quote request takes 20 answers a day from its links**, and guesses count against the same 20 an hour as opening a link |
+| D-2610 | **A quote request takes 20 answers a day from its links**, and guesses count against the same 20 an hour as opening a link. One already recorded can still be sent again, to finish its files; one changed since it was sent is an answer of its own |
 | D-2611 | **Each visit to the link is on the thread** as "Opened"; opens within ten minutes are one visit |
 
 ## The employer sees and chooses their quotes

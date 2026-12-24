@@ -860,7 +860,7 @@ BEGIN
   PERFORM pg_temp.as_user('acme_agent', 'acme-brokers');
   other := public.issue_bundle_link(pg_temp.qr('reyes_justworks'), 1, gen_random_uuid(), pg_temp.files());
   PERFORM pg_temp.as_service();
-  PERFORM pg_temp.is(public.bundle_link_can_answer(live, pg_temp.h('203.0.113.41')), 'open', 'a live link takes an answer');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid()), 'open', 'a live link takes an answer');
   a := public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), one, ' Rep@Insperity.example ', 'Rae Rep', 'What is the renewal date?', '{"kind": "estimate", "adminFee": 95}'::jsonb);
   again := public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), one, 'rep@insperity.example', 'Rae Rep', 'What is the renewal date?', NULL);
   PERFORM pg_temp.is(a ->> 'state' || (a ->> 'duplicate') || (again ->> 'duplicate'), 'recordedfalsetrue', 'recorded once');
@@ -880,9 +880,11 @@ BEGIN
     PERFORM pg_temp.is(public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid(), 'rep@insperity.example', NULL, 'more', NULL) ->> 'state', 'recorded', 'answer ' || i + 1);
   END LOOP;
   PERFORM pg_temp.is(public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid(), 'rep@insperity.example', NULL, 'more', NULL) ->> 'state', 'too_many', 'the 21st');
-  PERFORM pg_temp.is(public.bundle_link_can_answer(live, pg_temp.h('203.0.113.41')), 'too_many', 'and said before a file is scanned');
-  PERFORM pg_temp.is(public.bundle_link_can_answer(pg_temp.h(other ->> 'token'), pg_temp.h('203.0.113.41')), 'open', 'another PEO''s link is its own');
-  PERFORM pg_temp.is(public.bundle_link_can_answer(pg_temp.h('no-such'), pg_temp.h('203.0.113.42')), 'gone', 'an unknown link');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(live, pg_temp.h('203.0.113.41'), gen_random_uuid()), 'too_many', 'and said before a file is scanned');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(live, pg_temp.h('203.0.113.41'), one), 'open', 'but one already recorded can be sent again, to finish its files');
+  PERFORM pg_temp.is(public.bundle_link_answer(live, pg_temp.h('203.0.113.41'), one, 'rep@insperity.example', NULL, 'x', NULL) ->> 'duplicate', 'true', 'and is still the one answer');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(pg_temp.h(other ->> 'token'), pg_temp.h('203.0.113.41'), gen_random_uuid()), 'open', 'another PEO''s link is its own');
+  PERFORM pg_temp.is(public.bundle_link_can_answer(pg_temp.h('no-such'), pg_temp.h('203.0.113.42'), gen_random_uuid()), 'gone', 'an unknown link');
   PERFORM pg_temp.as_owner();
   PERFORM pg_temp.is((SELECT count(*)::int FROM public.bundle_link_misses WHERE address_hash = pg_temp.h('203.0.113.42')), 1, 'which counts as a guess');
   PERFORM pg_temp.authorize('reyes', 'Insperity', false);
@@ -891,7 +893,7 @@ BEGIN
   PERFORM pg_temp.as_owner();
   FOREACH a IN ARRAY ARRAY['"anon"', '"authenticated"']::jsonb[] LOOP
     PERFORM pg_temp.is(has_function_privilege(a #>> '{}', 'public.bundle_link_answer(text, text, uuid, text, text, text, jsonb)', 'EXECUTE')
-      OR has_function_privilege(a #>> '{}', 'public.bundle_link_can_answer(text, text)', 'EXECUTE')
+      OR has_function_privilege(a #>> '{}', 'public.bundle_link_can_answer(text, text, uuid)', 'EXECUTE')
       OR has_function_privilege(a #>> '{}', 'public.bundle_link_for_answer(text, text)', 'EXECUTE'), false, 'only the edge function asks: ' || (a #>> '{}'));
   END LOOP;
 END $$;

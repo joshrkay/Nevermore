@@ -25,8 +25,8 @@ const MAX_TOGETHER = 20 * 1024 * 1024;
  */
 const AnswerForm = ({ withFigures, send, onGone }: AnswerFormProps) => {
   const id = useId();
-  // One id for what is on the form now, so sending it again after a failure records it once.
-  const answerId = useRef(crypto.randomUUID());
+  // What was last sent, and its id: the same content sent again after a failure is recorded once, and content changed since is an answer of its own.
+  const lastSent = useRef<{ id: string; content: string } | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
@@ -65,13 +65,16 @@ const AnswerForm = ({ withFigures, send, onGone }: AnswerFormProps) => {
     setBusy(true);
     try {
       const held = <T,>(l: Lines, read: (l: Lines) => T[]) => (l.length > 0 ? read(l) : null);
-      const result = await send({
-        id: answerId.current, name: name.trim(), email: email.trim(), message: message.trim(), files,
+      const answer = {
+        name: name.trim(), email: email.trim(), message: message.trim(), files,
         offer: figures ? {
           kind, adminFee: fee.trim() === "" ? null : Number(fee), adminFeeBasis: basis || null, expiresOn: expiresOn || null, startOn: startOn || null,
           oneOffFees: held(oneOff, oneOffLines), workersComp: held(workersComp, workersCompLines), unemployment: held(unemployment, unemploymentLines), medical: held(medical, medicalLines),
         } : null,
-      });
+      };
+      const content = JSON.stringify({ ...answer, files: files.map((f) => [f.name, f.size, f.lastModified]) });
+      if (lastSent.current?.content !== content) lastSent.current = { id: crypto.randomUUID(), content };
+      const result = await send({ id: lastSent.current.id, ...answer });
       if (result) setSent(result);
       else onGone();
     } catch (err) {
@@ -82,7 +85,7 @@ const AnswerForm = ({ withFigures, send, onGone }: AnswerFormProps) => {
   };
 
   const another = () => {
-    answerId.current = crypto.randomUUID();
+    lastSent.current = null;
     setMessage("");
     setFiles([]);
     setFigures(false);

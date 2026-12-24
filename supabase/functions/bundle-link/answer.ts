@@ -99,16 +99,16 @@ export async function answerLink(req: Request, db: BundleLinkClient, deps: Bundl
   };
   const token = field("token");
   if (!TOKEN_SHAPE.test(token)) return gone();
+  const answerId = field("answer_id");
+  if (!UUID.test(answerId)) return refuse(400, "The answer couldn't be read. Try again.");
   const hashes = await linkHashes(token, req);
-  const state = await db.rpc("bundle_link_can_answer", hashes);
+  const state = await db.rpc("bundle_link_can_answer", { ...hashes, p_answer_id: answerId });
   if (state.error) return wentWrong("can_answer", codeOf(state.error));
   const tooMany = () => refuse(429, "This link has taken many answers today. Reply to the email the link came in.");
   if (state.data === "too_many") return tooMany();
   if (state.data !== "open") return gone();
 
   // What was given, all of it checked before any of it is kept.
-  const answerId = field("answer_id");
-  if (!UUID.test(answerId)) return refuse(400, "The answer couldn't be read. Try again.");
   const from = parseAddress(field("email"));
   if (!from) return refuse(422, "Give the email address the broker can answer.");
   const text = field("message");
@@ -157,6 +157,18 @@ export async function answerLink(req: Request, db: BundleLinkClient, deps: Bundl
   if (answer?.state !== "recorded" || typeof answer.message_id !== "number") return gone();
   const messageId = answer.message_id;
 
+  // What it means, for the broker to accept or dismiss: figures are a quote; anything else is read as an email's text is. An answer without a suggestion is still an answer.
+  // Asked before the files are kept: a file that fails sends the PEO back to try again, and that attempt is a duplicate, which is not read.
+  if (answer.duplicate !== true) {
+    const read = draft
+      ? { meaning: "quoted" as const }
+      : text === "" ? { meaning: null } : await suggestMeaning({
+        env: deps.env, fetch: deps.fetch, now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        spend: async () => (await db.rpc("consume_global_ai_budget", { max_calls: readBudgetLimits(deps.env).globalPerDay })).data === true,
+      }, text).catch(() => ({ meaning: null }));
+    if (read.meaning) await db.rpc("record_reply_suggestion", { p_message_id: messageId, p_status: read.meaning });
+  }
+
   // The files, as an email's are recorded and kept. Sent again under the same answer, one already settled is left as it is.
   let blocked = 0;
   for (const [i, file] of files.entries()) {
@@ -182,17 +194,6 @@ export async function answerLink(req: Request, db: BundleLinkClient, deps: Bundl
     if (stored.error) return wentWrong("store", codeOf(stored.error));
     const settled = await db.rpc("finish_inbound_attachment", { p_attachment_id: att.id, p_verdict: file.scan.verdict, p_bucket: "peo-mail", p_path: path, p_sha256: await fileSha256(file.bytes) });
     if (settled.error) return wentWrong("settle", codeOf(settled.error));
-  }
-
-  // What it means, for the broker to accept or dismiss: figures are a quote; anything else is read as an email's text is. An answer without a suggestion is still an answer.
-  if (answer.duplicate !== true) {
-    const read = draft
-      ? { meaning: "quoted" as const }
-      : text === "" ? { meaning: null } : await suggestMeaning({
-        env: deps.env, fetch: deps.fetch, now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-        spend: async () => (await db.rpc("consume_global_ai_budget", { max_calls: readBudgetLimits(deps.env).globalPerDay })).data === true,
-      }, text).catch(() => ({ meaning: null }));
-    if (read.meaning) await db.rpc("record_reply_suggestion", { p_message_id: messageId, p_status: read.meaning });
   }
   return json({ state: "received", blocked });
 }

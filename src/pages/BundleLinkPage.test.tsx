@@ -132,6 +132,28 @@ describe("answering on the page", () => {
     expect(answer.mock.calls[1][1].id).toBe(answer.mock.calls[0][1].id);
   });
 
+  // Catches: a correction made before trying again acknowledged as sent while the broker holds the first version (the database keeps the first answer under an id).
+  it("sends an answer changed after a failure under an id of its own", async () => {
+    const answer = answering();
+    answer.mockRejectedValue(new Error("lost"));
+    await userEvent.type(await screen.findByLabelText("Your work email"), "rae@insperity.example");
+    await userEvent.type(screen.getByLabelText("Message"), "Hello");
+    const attach = (text: string, lastModified: number) => userEvent.upload(screen.getByLabelText("Attach files"), new File([text], "quote.pdf", { type: "application/pdf", lastModified }));
+    await attach("%PDF 95", 1);
+    await sendIt();
+    await screen.findByRole("alert");
+    await attach("%PDF 90", 2);
+    await sendIt();
+    await screen.findByRole("alert");
+    await userEvent.type(screen.getByLabelText("Message"), " again");
+    await sendIt();
+    await screen.findByRole("alert");
+    await sendIt();
+    const ids = answer.mock.calls.map(([, a]) => a.id);
+    expect(new Set(ids.slice(0, 3)).size).toBe(3);
+    expect(ids[3]).toBe(ids[2]);
+  });
+
   // Catches: a figure the PEO left out sent as 0, or a half-filled line sent at all.
   it("sends the figures filled in, those left out as not quoted, and names a line with no number", async () => {
     const answer = answering();

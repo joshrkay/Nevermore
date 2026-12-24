@@ -56,7 +56,8 @@ $$;
 REVOKE ALL ON FUNCTION public.bundle_link_answers_today(bigint) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Whether the link takes an answer now: asked before a file is scanned, so a dead link costs no scan.
-CREATE FUNCTION public.bundle_link_can_answer(p_token_hash text, p_address_hash text)
+-- An answer already recorded can always be sent again: a file of the day's last answer that couldn't be stored is still to come.
+CREATE FUNCTION public.bundle_link_can_answer(p_token_hash text, p_address_hash text, p_answer_id uuid)
 RETURNS text
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -65,11 +66,13 @@ AS $$
 DECLARE
   link public.bundle_links := public.bundle_link_for_answer(p_token_hash, p_address_hash);
 BEGIN
-  RETURN CASE WHEN link.id IS NULL THEN 'gone' WHEN public.bundle_link_answers_today(link.quote_request_id) >= 20 THEN 'too_many' ELSE 'open' END;
+  RETURN CASE WHEN link.id IS NULL THEN 'gone'
+    WHEN EXISTS (SELECT 1 FROM public.quote_request_messages m WHERE m.provider_message_id = 'link:' || p_answer_id AND m.quote_request_id = link.quote_request_id) THEN 'open'
+    WHEN public.bundle_link_answers_today(link.quote_request_id) >= 20 THEN 'too_many' ELSE 'open' END;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.bundle_link_can_answer(text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.bundle_link_can_answer(text, text) TO service_role;
+REVOKE ALL ON FUNCTION public.bundle_link_can_answer(text, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.bundle_link_can_answer(text, text, uuid) TO service_role;
 
 -- ---------- 3. Recording the answer ----------
 -- `p_answer_id` is the page's own id for the answer, so sending it again (a file that couldn't be stored the first time) records nothing twice.

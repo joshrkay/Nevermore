@@ -61,6 +61,7 @@ describe("bundle-link: a PEO answers from the page", () => {
   it("records a question on the link's quote request, asking with hashes only", async () => {
     const t = setup();
     expect(await send(t)).toEqual({ status: 200, body: { state: "received", blocked: 0 } });
+    expect(t.calls("bundle_link_can_answer")).toEqual([expect.objectContaining({ p_answer_id: ANSWER })]);
     expect(t.calls("bundle_link_answer")).toEqual([expect.objectContaining({ p_answer_id: ANSWER, p_from_address: "rae@insperity.example", p_from_name: "Rae Rep", p_body: "What is the renewal date?", p_quote_draft: null })]);
     expect(JSON.stringify([t.calls("bundle_link_answer"), t.calls("bundle_link_can_answer")])).not.toContain(TOKEN);
   });
@@ -129,9 +130,11 @@ describe("bundle-link: a PEO answers from the page", () => {
     for (const t of [wrongType, down, none]) expect(t.calls("bundle_link_answer")).toEqual([]);
   });
 
-  // Catches: an answer sent again after a failed store read twice by the AI, or its kept files stored twice.
+  // Catches: an answer sent again after a failed store read twice by the AI or never read, or its kept files stored twice.
   it("finishes an answer sent again without repeating what was done", async () => {
-    expect((await send(setup({ storeFails: true }), {}, [["quote.pdf", PDF]])).status).toBe(500);
+    const first = setup({ storeFails: true });
+    expect((await send(first, { offer: JSON.stringify({ kind: "estimate" }) }, [["quote.pdf", PDF]])).status).toBe(500);
+    expect(first.calls("record_reply_suggestion")).toEqual([{ p_message_id: 17, p_status: "quoted" }]);
     const again = setup({ answer: { state: "recorded", duplicate: true, message_id: 17, session_id: SESSION }, attachment: "stored" });
     expect((await send(again, { offer: JSON.stringify({ kind: "estimate" }) }, [["quote.pdf", PDF]])).status).toBe(200);
     expect(again.upload).not.toHaveBeenCalled();
