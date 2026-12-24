@@ -106,6 +106,10 @@ only through `advisor_add_referral_partner()` and `advisor_update_referral_partn
   never carries the intake's id.
 - Guessing: 20 tokens that open nothing in an hour from one address (its SHA-256, never the address) and that address is
   refused for the hour; a live link's own use never counts (`bundle_links.sql`).
+- **What a PEO answers** (R-1.1, D-2606 on). The page also takes a message, up to five files (20 MB together) and a quote's figures, only while
+  `PEO_MAIL_RECEIVING` is on. The link is checked before a file is read or scanned, with the same limit on guesses, and a quote request takes 20
+  answers a day. Files meet the same type, size and malware rules as an emailed attachment. The address typed is not verified, and the thread says
+  so. What is sent is read by people as text, and figures are a draft until the broker records them (`answer.test.ts`, `bundle_links.sql`).
 - The page is unindexed (`seo.ts` private route, `vercel.json` X-Robots-Tag), sends no Referer and is kept in no cache
   (`vercel.json` and every answer of the function: `Referrer-Policy: no-referrer`, `Cache-Control: no-store`).
 - **Known limit:** the host's request log (Vercel's, for the page) sees the path `/b/<token>`, token included, as it sees

@@ -359,6 +359,7 @@ const LandingPage = () => {
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
             <a href="#how-it-works" className="whitespace-nowrap hover:text-foreground transition-colors">How It Works</a>
             <Link to="/peos" className="whitespace-nowrap hover:text-foreground transition-colors">For PEOs</Link>
+            <Link to="/standard" className="whitespace-nowrap hover:text-foreground transition-colors">The standard</Link>
             <Link to="/start" className="whitespace-nowrap hover:text-foreground transition-colors">Start your intake</Link>
             {firm.status === "none" && (
               <>

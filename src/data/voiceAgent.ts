@@ -24,9 +24,9 @@ const list = (labels: string[]) => (labels.length > 0 ? labels.join("; ") : "non
  * Field labels only, never an answer. It uses chamber-extract's rule for what is unsettled (`unsettledForTurn`), so
  * voice and typed chat never disagree about what to ask next.
  */
-export function voiceContextUpdate(data: ChamberData, provenance: ProvenanceMap, extraQuestions: readonly ExtraQuestionForLenore[] = []): string {
+export function voiceContextUpdate(data: ChamberData, provenance: ProvenanceMap, extraQuestions: readonly ExtraQuestionForLenore[] = [], needed: readonly string[] = []): string {
   const census = censusSummary(data);
-  const unsettled = unsettledForTurn({ context: chatAnswers(data), statuses: statusesOf(provenance), census });
+  const unsettled = unsettledForTurn({ context: chatAnswers(data), statuses: statusesOf(provenance), census, needed });
   const open = new Set(unsettled.map((f) => f.key));
   const next = unsettled.slice(0, NEXT_FIELDS).map((f) => (f.required ? `${f.label} (required)` : f.label));
   // The census is a file, never asked for aloud: it has its own line.

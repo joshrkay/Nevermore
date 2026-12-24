@@ -28,6 +28,7 @@ import LiveWorkspace from "@/components/chamber/workspace/LiveWorkspace";
 import LegalLinks from "@/components/LegalLinks";
 import SignOutButton from "@/components/SignOutButton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import type { ChamberData } from "@/data/chamberTypes";
 import { createChatMessage } from "@/data/chat";
 import { COLUMN_DEFAULT_CSS, COLUMN_MAX_CSS, MIN_COLUMN } from "@/data/columnLayout";
 import { isReadyToCertify, READY_MESSAGE, shouldAnnounceReady } from "@/data/followUp";
@@ -36,6 +37,8 @@ import { DRAFT_RETENTION_DAYS } from "@/data/intakeLifecycle";
 import { applyExtraction, applyFieldAction, transcriptExtraction, type FieldAction } from "@/data/provenance";
 import { voiceContextUpdate } from "@/data/voiceAgent";
 import { applyExtraExtraction, askedPeos, extraQuestionsForLenore } from "@/data/extraAnswers";
+import { localToday } from "@/data/peoProfiles";
+import { neededFirst } from "@/data/relevance";
 import { usePeoCatalog } from "@/hooks/usePeoCatalog";
 import { orbForVoice } from "@/data/voiceSession";
 
@@ -183,6 +186,11 @@ const ChamberPage = ({ intakeId: given, embedded = false }: { intakeId?: string;
     [peoCatalog.peos, chosenPeo, informationRequest],
   );
   const lenoreExtra = useMemo(() => extraQuestionsForLenore(asked, extraAnswers), [asked, extraAnswers]);
+  // What the PEOs in play need to quote is asked first, typed and spoken alike (K-5.2).
+  const needed = useCallback(
+    (data: ChamberData) => neededFirst(data, peoCatalog.peos, chosenPeo, localToday()),
+    [peoCatalog.peos, chosenPeo],
+  );
   const askedRef = useRef(asked);
   askedRef.current = asked;
   const lenoreExtraRef = useRef(lenoreExtra);
@@ -205,6 +213,7 @@ const ChamberPage = ({ intakeId: given, embedded = false }: { intakeId?: string;
     onOrbStateChange: setChatOrbState,
     informationRequest,
     extraQuestions: () => lenoreExtraRef.current,
+    needed,
     // Typed and spoken alike, every value cites the message it came from; a spoken one is never stored as confirmed
     // (transcriptExtraction, D33). A PEO's extra questions are answered the same way (applyExtraExtraction).
     onExtracted: (extracted, response, message) => {
@@ -215,7 +224,7 @@ const ChamberPage = ({ intakeId: given, embedded = false }: { intakeId?: string;
   });
 
   // What Lenore's voice is told is still open, by label only (D24), and the PEOs' extra questions still to ask.
-  const voiceContext = useMemo(() => voiceContextUpdate(chamberData, provenance, lenoreExtra), [chamberData, provenance, lenoreExtra]);
+  const voiceContext = useMemo(() => voiceContextUpdate(chamberData, provenance, lenoreExtra, needed(chamberData)), [chamberData, provenance, lenoreExtra, needed]);
   // A voice call only holds the conversation: what the prospect says goes through chamber-extract like a typed
   // message (US-2.3b, ADR 0001), and Lenore's own answer is the one she speaks.
   const { voice, startVoice, endVoice, dismissFailure: dismissVoiceFailure, isConnected, hasAgentId } = useLenoreVoice({

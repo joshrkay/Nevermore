@@ -31,10 +31,10 @@ function setup(o: Options = {}) {
     return { data: r.data ?? null, error: r.error ?? null };
   });
   const createSignedUrl = vi.fn(async (_path: string, _seconds: number) => o.signed ?? { data: { signedUrl: "https://p.supabase.co/storage/v1/object/sign/x?token=t" }, error: null });
-  const from = vi.fn((_bucket: string) => ({ createSignedUrl }));
+  const from = vi.fn((_bucket: string) => ({ createSignedUrl, upload: vi.fn(async () => ({ error: null })) }));
   const db: BundleLinkClient = { rpc, storage: { from } };
-  const fetchFile = vi.fn(async (_url: string) => o.fetched ?? new Response(new Uint8Array([37, 80, 68, 70]), { status: 200 }));
-  const deps: BundleLinkDeps = { env: (n) => ENV[n as keyof typeof ENV], createClient: () => db, fetch: fetchFile, log: (l) => logs.push(l) };
+  const fetchFile = vi.fn(async (_url: string | URL | Request) => o.fetched ?? new Response(new Uint8Array([37, 80, 68, 70]), { status: 200 }));
+  const deps: BundleLinkDeps = { env: (n) => ENV[n as keyof typeof ENV], createClient: () => db, fetch: fetchFile, scanner: { fetch: fetchFile, connect: vi.fn() } as unknown as BundleLinkDeps["scanner"], log: (l) => logs.push(l) };
   return { deps, rpc, from, createSignedUrl, fetchFile, logs };
 }
 
@@ -51,7 +51,7 @@ describe("bundle-link: opening a link", () => {
     const t = setup({ rpc: { bundle_link_open: { data: OPEN } } });
     const res = await handleBundleLinkRequest(post({ token: TOKEN }), t.deps);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(OPEN);
+    expect(await res.json()).toEqual({ ...OPEN, answers: false });
     expect(t.rpc).toHaveBeenCalledWith("bundle_link_open", { p_token_hash: await sha256(TOKEN), p_address_hash: await sha256("203.0.113.7") });
     expect(JSON.stringify(t.rpc.mock.calls)).not.toContain(TOKEN);
   });

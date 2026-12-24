@@ -1312,3 +1312,10 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 1. `supabase/tests/client_comparison.sql`: who may make one, an owner's logo set, replaced and removed, an agent and another firm refused, and only a small PNG kept. `data_isolation.sql` and `close_a_firm.sql` name the new table and functions.
 2. `clientComparisonPdf.test.ts`: what it holds and never holds, what a total leaves out, an expired quote, and long and many quotes over pages. `ClientComparison.test.tsx`, `FirmLogo.test.tsx`.
 3. `e2e/peo-quote-comparison.spec.ts`: an outside firm is offered nothing; with the switch on, an owner sets a logo and downloads the PDF of the quote picked.
+
+## The stories left open: packet_firm, bundle_link_answers, censusEdit, relevance, publicStandard
+
+1. `relevance.test.ts` and two golden transcripts (low hazard, high hazard); `publicStandard.test.ts` (the public files equal the code).
+2. `censusEdit.test.ts`, `provenance.test.ts`, `CensusWorkspaceTab.test.tsx`: a row corrected, a cell that can't be read named, whose correction it was.
+3. `client_comparison.sql` part 5, `manuscriptPdf.test.ts`, `ManuscriptPage.test.tsx`: who reads the firm on a packet, and what is printed.
+4. `bundle_links.sql` parts 25 and 26, `bundle-link/answer.test.ts`, `BundleLinkPage.test.tsx`, `PeoThreadPanel.test.tsx`, `QuotePage.test.tsx`: a visit, an answer recorded once, nothing kept while the switch is off or a file can't be scanned, figures a draft.

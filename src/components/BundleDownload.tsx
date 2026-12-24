@@ -9,6 +9,7 @@ import { bundleSummary, planBundle, type BundleSource } from "@/data/submissionB
 import type { BuiltBundle } from "@/lib/submissionBundle";
 import { unchangedSinceOpened, type BuiltFrom } from "@/lib/certificationCheck";
 import { downloadBlob } from "@/lib/downloadFile";
+import { packetFirm } from "@/lib/packetFirm";
 
 interface BundleDownloadProps {
   /** The last certified version and the PEO the bundle is for. */
@@ -66,8 +67,9 @@ const BundleDownloadControl = ({ source, builtFrom, label, primary = false, fetc
     setHeld(null);
     try {
       if (!(await unchangedSinceOpened(builtFrom))) return;
-      const { buildBundle } = await import("@/lib/submissionBundle");
+      const [{ buildBundle }, firm] = await Promise.all([import("@/lib/submissionBundle"), packetFirm(builtFrom.sessionId)]);
       const bundle = await buildBundle(plan, {
+        firm,
         readTemplate,
         fetchDocument,
         onProgress: ({ done, total }) => setProgress(done < total ? `Adding documents: ${done + 1} of ${total}…` : "Putting the bundle together…"),

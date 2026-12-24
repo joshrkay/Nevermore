@@ -77,6 +77,8 @@ interface UseLenoreChatOptions {
    * Lenore asks them once the intake's fields are settled. None when it returns none.
    */
   extraQuestions?: () => readonly ExtraQuestionForLenore[];
+  /** The answers the PEOs in play need, most needed first, given the answers so far (neededFirst): asked after the required ones. */
+  needed?: (data: ChamberData) => readonly string[];
   /**
    * Which conversation this is (useChamberSession's `conversationEpoch`). When it changes, an answer still
    * on its way belongs to the old conversation: it is dropped, and so is a failure notice about it.
@@ -88,7 +90,7 @@ interface UseLenoreChatOptions {
  * Sends the prospect's messages to Lenore. When she can't answer we say so and keep the message,
  * rather than replying as though she understood it.
  */
-export function useLenoreChat({ intakeId, ensureIntake, chamberData, provenance, messages, readIntake, addUserMessage, addLenoreMessage, onOrbStateChange, onExtracted, informationRequest = null, extraQuestions, epoch }: UseLenoreChatOptions) {
+export function useLenoreChat({ intakeId, ensureIntake, chamberData, provenance, messages, readIntake, addUserMessage, addLenoreMessage, onOrbStateChange, onExtracted, informationRequest = null, extraQuestions, needed, epoch }: UseLenoreChatOptions) {
   const [failure, setFailure] = useState<ChatFailure | null>(null);
   // How many calls are out: typed and spoken ones can overlap.
   const [inFlight, setInFlight] = useState(0);
@@ -105,6 +107,8 @@ export function useLenoreChat({ intakeId, ensureIntake, chamberData, provenance,
   requestRef.current = informationRequest;
   const extraQuestionsRef = useRef(extraQuestions);
   extraQuestionsRef.current = extraQuestions;
+  const neededRef = useRef(needed);
+  neededRef.current = needed;
   const intakeIdRef = useRef(intakeId);
   intakeIdRef.current = intakeId;
   const ensureIntakeRef = useRef(ensureIntake);
@@ -157,6 +161,8 @@ export function useLenoreChat({ intakeId, ensureIntake, chamberData, provenance,
       };
       const requested = outstandingRequestedFields(requestRef.current, latest ? latest.provenance : provenanceRef.current);
       if (requested.length > 0) body.requested = requested;
+      const first = neededRef.current?.(latest?.data ?? dataRef.current) ?? [];
+      if (first.length > 0) body.needed = first;
       const extra = extraQuestionsRef.current?.() ?? [];
       if (extra.length > 0) body.extra_questions = extra;
       const sessionId = intakeIdRef.current ?? (ensureIntakeRef.current ? await ensureIntakeRef.current() : null);

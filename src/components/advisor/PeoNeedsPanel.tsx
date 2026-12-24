@@ -226,7 +226,7 @@ const PeoCard = ({ entry, certified, chosen, sent, askBlocked, onDraft, today, f
           updateFrom={updateFrom(sent, certified.version)}
           openItems={c.toQuote.map((i) => i.label)}
           returnTo={`/advisor/submissions/${bundle.sessionId}`}
-          issueLink={peoLinkIssuer({
+          issueLink={peoLinkIssuer(bundle.sessionId, {
             audience: "advisor", peo, catalog: bundle.catalog, intake: certified.intake, documents: certified.documents,
             submission: bundle.submission, fileId, version: certified.version, changedSince: certified.changedSince, today,
           })}
@@ -246,7 +246,7 @@ const PeoCard = ({ entry, certified, chosen, sent, askBlocked, onDraft, today, f
           sentOn={sent.sent_on}
           lastSent={{ to: lastSent.to_addresses ?? [], subject: lastSent.subject }}
           returnTo={`/advisor/submissions/${bundle.sessionId}`}
-          issueLink={peoLinkIssuer({
+          issueLink={peoLinkIssuer(bundle.sessionId, {
             audience: "advisor", peo, catalog: bundle.catalog, intake: certified.intake, documents: certified.documents,
             submission: bundle.submission, fileId, version: certified.version, changedSince: certified.changedSince, today,
           })}

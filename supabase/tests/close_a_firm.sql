@@ -245,6 +245,8 @@
 \i supabase/migrations/20261224090000_client_comparison.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
 \i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
+\i supabase/migrations/20261225090000_packet_firm.sql
+\i supabase/migrations/20261225100000_bundle_link_answers.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);

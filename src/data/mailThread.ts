@@ -32,6 +32,10 @@ export interface ThreadMessage {
   /** N-1.1: what the AI suggested a reply means, and what the agent did with it. Never the reply's words. */
   suggested_status?: string | null;
   suggestion_outcome?: string | null;
+  /** R-1.1: it came from the bundle link's page, where the address was typed and not checked. */
+  via_link?: boolean;
+  /** R-1.2: the quote's figures the PEO filled in, for the broker's form to start from. */
+  quote_draft?: unknown;
 }
 
 export interface ThreadAttachment {
@@ -80,7 +84,9 @@ export type TimelineEntry =
   | { kind: "send"; key: string; at: string; requestId: number; peo: string; sentOn: string; version: string | null; by: { id: string | null; email: string | null } }
   | { kind: "status"; key: string; at: string; requestId: number; peo: string; from: string; to: string; by: { id: string | null; email: string | null } }
   // A file downloaded by the bundle link (slice 6.6b): "<what it is> (<file name>)", by no person.
-  | { kind: "download"; key: string; at: string; requestId: number; peo: string; file: string };
+  | { kind: "download"; key: string; at: string; requestId: number; peo: string; file: string }
+  // The bundle link opened (R-1.1), by no person.
+  | { kind: "open"; key: string; at: string; requestId: number; peo: string; version: string };
 
 const time = (iso: string) => {
   const t = Date.parse(iso);
@@ -126,6 +132,8 @@ export function buildTimeline(input: {
       entries.push({ kind: "status", key: `status-${e.id}`, at: e.changed_at, requestId: e.quote_request_id, peo: peo.get(e.quote_request_id)!, from: e.old_value, to: e.new_value, by });
     } else if (e.field === "bundle_download" && e.new_value) {
       entries.push({ kind: "download", key: `download-${e.id}`, at: e.changed_at, requestId: e.quote_request_id, peo: peo.get(e.quote_request_id)!, file: e.new_value });
+    } else if (e.field === "bundle_open" && e.new_value) {
+      entries.push({ kind: "open", key: `open-${e.id}`, at: e.changed_at, requestId: e.quote_request_id, peo: peo.get(e.quote_request_id)!, version: e.new_value });
     }
   }
   return entries.sort((a, b) => time(b.at) - time(a.at) || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
@@ -133,7 +141,7 @@ export function buildTimeline(input: {
 
 /** Whether the thread shows an event, so the change log can leave it out and hold the rest. */
 export const isThreadEvent = (e: { field: string; old_value: string | null; note_id: number | null }) =>
-  e.note_id === null && (e.field === "sent_on" || e.field === "bundle_download" || (e.field === "status" && e.old_value !== null));
+  e.note_id === null && (e.field === "sent_on" || e.field === "bundle_download" || e.field === "bundle_open" || (e.field === "status" && e.old_value !== null));
 
 /**
  * Whether a quote request has mail a person at the PEO wrote that no advisor has opened: a received message that

@@ -2,6 +2,7 @@ import { isRowListField, mergeRows } from "./rowColumns";
 import { z } from "zod";
 import { ACORD_CLOSING_RULES, ACORD_DERIVED } from "./acordRules";
 import type { AcordAnswers, ChamberData } from "./chamberTypes";
+import { censusCorrections } from "./censusEdit";
 import { ACORD_130_QUESTIONS, acordAnswerKey, acordExplainKey } from "../../supabase/functions/_shared/acord130.ts";
 import { sanitizeChamberPatch } from "./chamberValidation";
 import { INTAKE_FIELDS, INTAKE_SCHEMA } from "./intakeSchema";
@@ -745,6 +746,8 @@ export function describeSource(source: FieldSource): string {
     case "prospect_edit":
       return "Entered or confirmed by the prospect";
     case "broker_entry":
+      // Words with no message are a correction to the census (censusCorrections): who, and what about them.
+      if (source.quote && !source.message_id) return `Entered by the firm, which corrected ${source.quote}`;
       return source.quote ? `Told to Lenore by the firm: “${source.quote}”` : "Entered by the firm";
   }
 }
@@ -849,6 +852,14 @@ export function markBrokerEntries(before: IntakeState, after: IntakeState, membe
       const messageId = heard.message_id;
       if (messageId) source.message_id = messageId;
       if (heard.quote) source.quote = heard.quote;
+    }
+    // A row of their census corrected by hand (K-2.4): the client reads who was changed and what, after what was corrected before.
+    if (key === "census" && heard?.kind === "prospect_edit") {
+      const held = before.provenance.census?.source;
+      const earlier = held?.kind === "broker_entry" && !held.message_id ? held.quote : undefined;
+      const corrected = censusCorrections(before.data.census, after.data.census);
+      const said = [corrected, earlier].filter(Boolean).join("; ");
+      if (said) source.quote = clip(said);
     }
     if (isEmpty(data[key])) delete provenance[key];
     else provenance[key] = { status: "inferred", source, updated_at: now.toISOString() };

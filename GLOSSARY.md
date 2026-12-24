@@ -93,8 +93,12 @@ One .zip of what a PEO needs, built from one certified version and named for the
 _Avoid_: package, zip, submission package
 
 **Bundle link** (code: `bundle_links`, `issue_bundle_link`, the edge function `bundle-link`; slice 6.6b, ADR 0003, D-609):
-The link an advisor's send gives a PEO instead of attachments: `/b/<token>`, opened with no sign-in, for 30 days. It shows the employer's company name as certified, the File ID and version, the PEO, the day it stops working, each file with its own Download (the advisor's **Bundle** as separate files, plus the certified answers as JSON) and the open items as they stood when it was issued. One is live per quote request; a newer version sent, a withdrawal, the submission closing, the employer withdrawing the PEO or the advisor revokes it. Each download is on the quote request's timeline as "Downloaded <file>, by the bundle link". A link that no longer works shows one page, "This link no longer works", naming nobody.
+The link an advisor's send gives a PEO instead of attachments: `/b/<token>`, opened with no sign-in, for 30 days. It shows the employer's company name as certified, the File ID and version, the PEO, the day it stops working, each file with its own Download (the advisor's **Bundle** as separate files, plus the certified answers as JSON) and the open items as they stood when it was issued. One is live per quote request; a newer version sent, a withdrawal, the submission closing, the employer withdrawing the PEO or the advisor revokes it. Each visit is on the quote request's timeline, and each download as "Downloaded <file>, by the bundle link". While PEO mail is received, the page also takes a **PEO answer**. A link that no longer works shows one page, "This link no longer works", naming nobody.
 _Avoid_: share link, download link, portal
+
+**PEO answer** (code: `bundle_link_answer`, `via_link`, `quote_draft`; R-1.1, R-1.2, D-2606 on):
+What a PEO sends from its **Bundle link**'s page: a question, files, or a quote's figures. It is a received message on the quote request's thread, as an email is, with an address that was typed and not checked. Its figures are a draft the broker checks and records; they are not a **Quote** until then.
+_Avoid_: submission, portal message
 
 **Send to a PEO** (code: `send_to_peo`, `attach_peo_link`, outbox kind `peo_message`, `SendToPeo`; M-2.1, slice 6.6, D-670 to D-679):
 An advisor's email to people at one PEO, from their own connected mailbox, carrying their cover note and the **Bundle link**, never files. It creates or continues that PEO's quote request and is on its thread as sent. Under the note is the **Fixed block**.

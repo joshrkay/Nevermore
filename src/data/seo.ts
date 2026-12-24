@@ -63,6 +63,13 @@ export const PUBLIC_PAGES: PageMeta[] = [
     index: LEGAL_COPY_APPROVED,
   },
   {
+    path: "/standard",
+    title: titled("The PEO submission standard"),
+    description:
+      "Every answer a PEO submission holds, as JSON Schema, with the employee census template and a filled-in sample. Free to read and download, with no account.",
+    index: true,
+  },
+  {
     path: "/privacy",
     title: titled("Privacy Policy"),
     description: "What Nevermore collects during a PEO underwriting intake, who handles it and how long it's kept.",

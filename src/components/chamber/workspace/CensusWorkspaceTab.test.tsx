@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { EMPTY_CHAMBER_DATA } from "@/data/chamberTypes";
+import type { FieldSource } from "@/data/provenance";
+import { BrokerEntryContext } from "./BrokerEntryContext";
 import CensusWorkspaceTab from "./CensusWorkspaceTab";
 
 const census = [{ id: "e1", first_name: "Ada", last_name: "L", work_state: "NY", compensation_type: "salary" as const, employment_type: "full_time" as const, classification: "w2" as const }];
@@ -26,6 +28,36 @@ describe("CensusWorkspaceTab", () => {
   it("says the roster comes only from an upload when there is none", () => {
     render(<CensusWorkspaceTab data={EMPTY_CHAMBER_DATA} isDemo={false} />);
     expect(screen.getByText(/comes only from a file/)).toBeInTheDocument();
+  });
+
+  // K-2.4. Break caught: a typo in one row can only be fixed by uploading the file again.
+  it("lets one person be corrected, saving the whole census with that row changed", () => {
+    const onAction = vi.fn();
+    render(<CensusWorkspaceTab data={{ ...EMPTY_CHAMBER_DATA, census }} isDemo={false} onAction={onAction} />);
+    fireEvent.click(screen.getByRole("button", { name: "Correct Ada L" }));
+    fireEvent.change(screen.getByLabelText("Work state"), { target: { value: "Narnia" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Work state doesn't look right");
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Work state"), { target: { value: "nj" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onAction).toHaveBeenCalledWith({ type: "edit", field: "census", value: [{ ...census[0], work_state: "NJ" }] });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Break caught: a broker is offered a correction the database will refuse, because the client holds the census.
+  it("offers a broker no correction to a census their client uploaded, and one to a census the firm did", () => {
+    const at = "2026-12-01T00:00:00Z";
+    const show = (source: FieldSource) => (
+      <BrokerEntryContext.Provider value={true}>
+        <CensusWorkspaceTab data={{ ...EMPTY_CHAMBER_DATA, census }} isDemo={false} onAction={vi.fn()} provenance={{ census: { status: "inferred", source, updated_at: at } }} />
+      </BrokerEntryContext.Provider>
+    );
+    const { rerender } = render(show({ kind: "document", document_id: "d1" }));
+    expect(screen.queryByRole("button", { name: "Correct Ada L" })).toBeNull();
+    rerender(show({ kind: "broker_entry", member_id: "m1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Correct Ada L" }));
+    expect(screen.getByText(/Your client sees what you corrected/)).toBeInTheDocument();
   });
 
   // K-2.1: what a health underwriter rates the group on, shown per person.

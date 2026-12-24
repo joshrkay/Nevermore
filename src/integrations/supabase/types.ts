@@ -428,6 +428,9 @@ export type Database = {
           suggestion_outcome?: "accepted" | "dismissed" | null
           suggestion_decided_by?: string | null
           suggestion_decided_at?: string | null
+          // R-1.1, R-1.2 (20261225100000): it came from the bundle link's page, and the figures the PEO filled in there.
+          via_link?: boolean
+          quote_draft?: Json | null
         }
         Insert: never
         Update: never
@@ -1404,6 +1407,7 @@ export type Database = {
       firm_reports: { Args: { p_firm_id: string; p_from: string; p_to: string; p_whose?: string; p_line?: string | null; p_time_zone?: string }; Returns: Json }
       // The client's copy of a comparison (20261224090000, BR-4.2, BR-4.3): whether the firm may make one, with its logo, and an owner's change to the logo.
       firm_client_comparison: { Args: { p_firm_id: string }; Returns: Json }
+      packet_firm: { Args: { p_session_id: string }; Returns: Json }
       set_firm_logo: { Args: { p_firm_id: string; p_logo: string | null }; Returns: undefined }
       // Templates and replies (20261203090000, BR-3.5, BR-3.4): a firm's own opening text by kind, an owner's change to one, and a plain reply on a thread.
       firm_message_templates: { Args: { p_firm_id: string | null }; Returns: Json }

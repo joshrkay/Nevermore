@@ -2017,10 +2017,29 @@ BR-4.2 (the PDF) and BR-4.3 (the logo on it), the broker's half of N-3.3; ADR 00
 | Decision | What was decided |
 | --- | --- |
 | D-2542 | **"Make the client's copy"** under the comparison opens a choice of quotes and downloads a PDF. It amends D-2473, which held the PDF for counsel: the broker hands it over, the product shows the employer nothing |
-| D-2543 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section. A support session gets neither |
+| D-2543 | **Only Nevermore's own firm may make one until counsel answers QP-D2** (`client_comparison_allowed`). Any other firm sees neither the button nor the Logo section (the section since: D-2605). A support session gets neither |
 | D-2544 | **Quotes that still stand start ticked**: quoted and not expired. Any other PEO with a quote can be ticked; an expired one says Expired in the PDF, and one whose PEO has since declined or been closed says so. PEOs stay in alphabetical order, unranked |
 | D-2545 | **"The total leaves out"** names every cost area not in a total, those not quoted among them, so a quote that says little does not read as the cheapest |
 | D-2546 | **The words under the figures** are `CLIENT_COMPARISON_NOTICE`, a draft, and the PDF says so |
 | D-2547 | **The logo** is one PNG for a firm (`firm_logos`, up to 720 by 240 pixels), an owner's to set in Settings. With none, the firm's name stands alone |
 | D-2548 | **A download is recorded** as a document downloaded from the submission, with no word on which quotes it held |
 | D-2549 | **Not built:** an expiring link, emailing it, the employer's own view (N-3.3), choosing in the product (N-3.4), the logo on the intake and invitations, editing or deleting a comparison note |
+
+## The stories left open: asking by relevance, a census typo, the firm on the packet, the PEO's answer
+
+K-5.2, R-4.1, K-2.4, P-3.1, R-1.1 and R-1.2 of `docs/QUOTING_PLATFORM_STORIES.md`. Migrations `20261225090000_packet_firm.sql` and `20261225100000_bundle_link_answers.sql`; tests `supabase/tests/client_comparison.sql` and `bundle_links.sql`.
+
+| Decision | What was decided |
+| --- | --- |
+| D-2600 | **Lenore asks for what the candidate PEOs need** after the required answers: the PEOs whose published rules the employer hasn't already missed, or the one chosen, each field ranked by how many of them ask for it. The list goes with each turn; a list that can't be read is ignored |
+| D-2601 | **The intake standard is public** at `/standard`, with the v3 schema, the census template and a filled-in sample as files the site serves. `npm run schema:public` writes them from the code, and a test fails when they differ from it |
+| D-2602 | **One person on the census can be corrected by hand**, by the client or by the broker while the census is the firm's. Each cell is read by a file's own rules, and one that can't be read is named, never dropped. Dependents are not edited here |
+| D-2603 | **A broker's correction names who was changed and what about them, never the values** (at most 200 characters, newest first), and the client reads it in Review before certifying. A client's own correction confirms the census as a whole |
+| D-2604 | **The firm's name and logo are on its packets**: the cover, "Prepared By" and the page. "Prepared with Nevermore" is the footer. Nevermore's own firm's packets are unchanged. If the firm can't be read, the packet is made as before |
+| D-2605 | **Every owner now sees the Logo section** (it amends D-2543): an outside firm's logo has a place to be printed. Contact details are not printed, because a firm has none on record |
+| D-2606 | **A PEO answers on its bundle link's page**: a question, up to five files (20 MB together), or the quote's figures. It is a received message on that quote request's thread, with an email's alert, scan and suggestion |
+| D-2607 | **Answers follow `PEO_MAIL_RECEIVING`**, the switch for receiving PEO mail. While it is off the page only offers the files. Everything that can refuse an answer is checked before any of it is kept |
+| D-2608 | **The address on an answer was typed, not checked**, and the thread says so beside it |
+| D-2609 | **Figures a PEO fills in are a draft.** They are written out in the message, and "Check the figures sent <day>" starts the quote form from them; nothing is a quote until the broker saves it. A figure that can't be taken is named and nothing is sent |
+| D-2610 | **A quote request takes 20 answers a day from its links**, and guesses count against the same 20 an hour as opening a link |
+| D-2611 | **Each visit to the link is on the thread** as "Opened"; opens within ten minutes are one visit |

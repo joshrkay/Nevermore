@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "setup:supabase": "node scripts/supabase-setup.mjs",
     "schema:intake": "node scripts/intake-schema.mjs",
+    "schema:public": "vite-node scripts/public-standard.ts",
     "test:e2e": "playwright test",
     "eval:extraction": "vite-node scripts/extraction-eval/run.ts"
   },

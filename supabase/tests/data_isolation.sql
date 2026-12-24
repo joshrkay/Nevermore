@@ -296,6 +296,8 @@
 \i supabase/migrations/20261224090000_client_comparison.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
 \i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
+\i supabase/migrations/20261225090000_packet_firm.sql
+\i supabase/migrations/20261225100000_bundle_link_answers.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1881,6 +1883,7 @@ INSERT INTO callable VALUES
   ('set_firm_message_template(p_firm_id uuid, p_kind text, p_body text)', 'own', NULL, 'a current owner of the firm sets or clears its opening text for one kind of message; 42501 for every other caller');
 -- The client's comparison (BR-4.2, BR-4.3, 20261224090000): each asks the firm itself; probed with two firms below (4e).
 INSERT INTO callable VALUES
+  ('packet_firm(p_session_id uuid)', 'own', NULL, 'the name and logo of the firm an intake is with, for its employer or a current member of that firm; 42501 for anyone else (P-3.1)'),
   ('firm_client_comparison(p_firm_id uuid)', 'own', NULL, 'a current member of the firm the call acts for reads whether that firm may make a client''s copy, and its logo; 42501 for anyone else'),
   ('set_firm_logo(p_firm_id uuid, p_logo text)', 'own', NULL, 'a current owner of the firm sets or removes its logo; 42501 for every other caller');
 -- Email settings (CRM-X2.1, 20261208090000): a person's own signature, and an owner's view of the firm's mailboxes with a reminder for the rest.
@@ -2886,6 +2889,7 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
 
 -- ---- The client's comparison (BR-4.2, BR-4.3, 20261224090000): any member reads the firm's logo, an owner sets it (to the same picture each time).
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
+  ('packet_firm', 'advisor', 'by_id', $$SELECT COALESCE(jsonb_typeof(public.packet_firm({sid})), 'none')$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:(object|none)$'),
   ('firm_client_comparison', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_client_comparison({firm}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$');
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
   ('set_firm_logo', 'admin', 'by_id', $$SELECT 'set' || public.set_firm_logo({firm}, 'data:image/png;base64,iVBORw0KGgoAAAA')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$', ARRAY['admin', 'owner_b']);
@@ -4753,6 +4757,10 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('bundle_link_folder_read_only', 'own', 'storage policy helper: whether that quote request''s firm is closing'),
   ('bundle_link_open', 'service_only', 'the bundle-link edge function opens a link by its token''s hash: no API role but the service role can call it (supabase/tests/bundle_links.sql)'),
   ('bundle_link_file', 'service_only', 'the bundle-link edge function finds a live link''s file and logs the download: the service role only'),
+  ('bundle_link_can_answer', 'service_only', 'the bundle-link edge function asks whether a live link takes an answer: the service role only (R-1.1)'),
+  ('bundle_link_answer', 'service_only', 'the bundle-link edge function records a PEO''s answer on its own quote request''s thread: the service role only (R-1.1)'),
+  ('bundle_link_for_answer', 'service_only', 'the live link behind a token''s hash, for the two functions above; no API role can call it'),
+  ('bundle_link_answers_today', 'service_only', 'the day''s count of answers, for the two functions above; no API role can call it'),
   ('bundle_link_revoke', 'service_only', 'what M-1.1, M-2.3 and M-2.4 call inside their own guarded write: no API role can call it'),
   ('bundle_link_address_refused', 'service_only', 'the guessing limit, asked by the two functions above; no API role can call it'),
   ('bundle_link_miss', 'service_only', 'counts a guess that missed, for the two functions above; no API role can call it'),
@@ -5137,6 +5145,7 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('firm_reports', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s reports, each record counted by the level rule and commission for an owner only; refused for anyone else');
 -- Templates and replies (20261203090000).
 INSERT INTO fn_class (fn, class, why) VALUES
+  ('packet_firm', 'firm_scoped', 'the employer whose intake it is, or a current member of the firm it is with, reads that firm''s name and logo; refused for anyone else (P-3.1)'),
   ('firm_client_comparison', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s logo and whether it may make a client''s copy; refused for anyone else'),
   ('set_firm_logo', 'firm_scoped', 'a current owner of the firm named sets that firm''s logo; refused for anyone else'),
   ('firm_message_templates', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s templates; refused for anyone else'),

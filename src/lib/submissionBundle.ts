@@ -4,7 +4,7 @@ import type { ReviewedDocument } from "@/data/advisor";
 import { categoryInfo } from "@/data/documentCategories";
 import { bundleContents, CONTENTS_NAME, type BundleOutcome, type BundlePlan } from "@/data/submissionBundle";
 import { censusFile } from "@/lib/censusWorkbook";
-import { buildManuscriptPdf } from "@/lib/manuscriptPdf";
+import { buildManuscriptPdf, type PacketFirm } from "@/lib/manuscriptPdf";
 import { storedZip, type ZipEntry } from "@/lib/storedZip";
 import { buildSupplementPdf } from "@/lib/supplementPdf";
 import { readBytes } from "@/lib/uploadCheck";
@@ -16,6 +16,8 @@ export const BUNDLE_MAX_BYTES = 100 * 1024 * 1024;
 export interface BundleDeps {
   /** Reads a clean PEO template workbook (src/lib/templateWorkbooks.ts); null when it can't be read. */
   readTemplate: (peoId: number, templateId: number) => Promise<Uint8Array | null>;
+  /** The firm printed on the packet's cover (src/lib/packetFirm.ts); none is Nevermore's own. */
+  firm?: PacketFirm | null;
   /** Fetches one uploaded document's file the way the page already opens it (a signed link). */
   fetchDocument: (doc: ReviewedDocument) => Promise<Blob>;
   /** Called before each document is fetched and once all are: done of total. */
@@ -79,11 +81,11 @@ export interface MadeFile {
  * The files a bundle makes from the certified version, in order: the packet, the census file, the workers' comp application data and the
  * PEO's supplement, and what couldn't be made. The zip (buildBundle) and the bundle link (src/lib/bundleLink.ts) both start here.
  */
-export async function madeBundleFiles(plan: BundlePlan, deps: Pick<BundleDeps, "readTemplate">): Promise<{ files: MadeFile[]; notIncluded: BundleOutcome["notIncluded"] }> {
+export async function madeBundleFiles(plan: BundlePlan, deps: Pick<BundleDeps, "readTemplate" | "firm">): Promise<{ files: MadeFile[]; notIncluded: BundleOutcome["notIncluded"] }> {
   const files: MadeFile[] = [];
   const notIncluded: BundleOutcome["notIncluded"] = [];
 
-  const packet = buildManuscriptPdf(plan.manuscript, { revealSensitive: false });
+  const packet = buildManuscriptPdf(plan.manuscript, { revealSensitive: false, firm: deps.firm });
   files.push({ name: packet.filename, blob: packet.blob, what: "the packet, as certified, dates of birth masked" });
 
   if (plan.census) {

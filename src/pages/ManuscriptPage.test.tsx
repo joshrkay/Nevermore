@@ -20,6 +20,8 @@ let verifiedFields: string[] = [];
 let peoCatalogRows: unknown[] = [];
 // Set to make the next catalog reads hang ("pending") or fail ("error"); each read takes the next one.
 const peoCatalogReads: ("pending" | "error")[] = [];
+// The firm the intake is with (packet_firm): null for Nevermore's own.
+let packetFirm: { name: string; logo: string | null } | null = null;
 const createSignedUrl = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -29,7 +31,7 @@ vi.mock("@/integrations/supabase/client", () => ({
       if (read === "error") return { data: null, error: { message: "network down" } };
       return {
         data: fn === "prospect_final_manuscript" ? finalVersions : fn === "session_verified_fields" ? verifiedFields
-          : fn === "peo_catalog" ? peoCatalogRows : sharedStatus,
+          : fn === "peo_catalog" ? peoCatalogRows : fn === "packet_firm" ? packetFirm : sharedStatus,
         error: null,
       };
     },
@@ -625,6 +627,17 @@ describe("ManuscriptPage", () => {
       const packet = vi.mocked(buildManuscriptPdf).mock.calls[0][0];
       expect(packet).toMatchObject({ fileId: "EAA-2026-0042", version: 2, dataVersion: 17, companyName: "Signed & Co." });
       expect(screen.getByText("Version").parentElement).toHaveTextContent("v2 · data version 17");
+    });
+
+    // P-3.1. Break caught: the page names one firm and the PDF another, or an outside firm's client reads that Nevermore prepared it.
+    it("names the firm the intake is with, on the page and in the PDF", async () => {
+      packetFirm = { name: "Acme Brokers", logo: null };
+      renderAt("/manuscript/EAA-2026-0042");
+      await waitFor(() => expect(screen.getByText("Prepared by").parentElement).toHaveTextContent("Prepared byAcme Brokers"));
+      fireEvent.click((await screen.findAllByRole("button", { name: /Download the packet \(PDF\)/ }))[0]);
+      await waitFor(() => expect(buildManuscriptPdf).toHaveBeenCalled());
+      expect(vi.mocked(buildManuscriptPdf).mock.calls[0][1]).toMatchObject({ firm: packetFirm });
+      packetFirm = null;
     });
 
     it("won't download while the PEOs are loading: the eligibility checks would all read can't tell", async () => {
