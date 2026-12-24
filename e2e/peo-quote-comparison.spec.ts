@@ -268,6 +268,12 @@ test("a PEO search is sent to two PEOs, both quotes are recorded and compared wi
         await page.goto(`${firmUrl(ADDRESS)}/opportunities/${opportunityId}`);
         await page.getByRole("button", { name: "Make the client's copy" }).click();
         const dialog = page.getByRole("dialog", { name: "The client's copy" });
+        // Catches: the Download button below the foot of a short screen, with no way to scroll to it.
+        const size = page.viewportSize()!;
+        await page.setViewportSize({ width: 390, height: 320 });
+        await dialog.getByRole("button", { name: "Download PDF" }).scrollIntoViewIfNeeded();
+        await expect(dialog.getByRole("button", { name: "Download PDF" })).toBeInViewport({ ratio: 1 });
+        await page.setViewportSize(size);
         await expect(dialog).toContainText("your firm's logo");
         await dialog.getByRole("checkbox", { name: new RegExp(ALDER) }).setChecked(false);
         await dialog.getByRole("checkbox", { name: new RegExp(BIRCH) }).setChecked(true);

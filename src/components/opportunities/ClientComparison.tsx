@@ -52,7 +52,7 @@ export function ClientComparison({ firmId, firmName, employer, submissionId, com
     <div className="mt-4">
       <Button type="button" variant="outline" onClick={() => { setChosen(standing(comparison.columns)); setProblem(false); setOpen(true); }}>Make the client's copy</Button>
       <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>The client's copy</DialogTitle>
             <DialogDescription>A PDF for {employer} with {logo ? "your firm's logo" : "your firm's name"} and the quotes you choose. Nothing is sent: you download it and share it yourself.</DialogDescription>
