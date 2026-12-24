@@ -1,8 +1,13 @@
 // The columns of a quote's cost areas and what their boxes hold (N-2.1), for the broker's form (RecordQuoteForm) and the one a PEO fills on its bundle link (R-1.2).
 import type { LineColumn } from "@/components/quotes/QuoteLinesField";
-import { QUOTE_TIERS, type QuoteAdminFeeBasis, type QuoteTier } from "@/data/quoteRequests";
+import { QUOTE_TIERS, type QuoteAdminFeeBasis, type QuoteFeeIncludes, type QuoteMedicalRatesAre, type QuoteTier } from "@/data/quoteRequests";
 
 export const FEE_BASIS_LABELS: Record<QuoteAdminFeeBasis, string> = { per_employee_per_month: "Per employee per month ($)", percent_of_payroll: "Percent of payroll (%)" };
+
+export const FEE_INCLUDES_LABELS: Record<QuoteFeeIncludes, string> = {
+  payroll_taxes: "Payroll taxes (Social Security, Medicare, federal unemployment)", unemployment: "State unemployment tax", workers_comp: "Workers' comp", medical: "The employer's share of medical",
+};
+export const MEDICAL_RATES_ARE_LABELS: Record<QuoteMedicalRatesAre, string> = { full_premium: "The full premium", employee_share: "Only what the employee pays" };
 
 export type Lines = Record<string, string>[];
 export const ONE_OFF_COLUMNS: LineColumn[] = [{ key: "name", label: "Name" }, { key: "amount", label: "Amount", type: "number" }];

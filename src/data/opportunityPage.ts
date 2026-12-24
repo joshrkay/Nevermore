@@ -5,7 +5,7 @@ import type { OpportunityStage } from "@/lib/accountPageApi";
 import type { OpportunityChangeRow, OpportunityEdit, OpportunityEditable, OpportunityFields, OpportunityIntakeEvent, OpportunityQuoteEvent } from "@/lib/opportunityPageApi";
 import { formatDay, STAGE_LABELS, valueWords } from "./accountPage";
 import { MARKET_WORDS, type QuoteLine } from "./lines";
-import { DECLINE_REASON_LABELS, isOpenQuoteRequest, type DeclineReason } from "./quoteRequests";
+import { DECLINE_REASON_LABELS, feeIncludesWords, isOpenQuoteRequest, type DeclineReason, type QuoteFeeIncludes } from "./quoteRequests";
 
 // The words the opportunity's page says (story CRM-O1.1b, screen 19): the stage bar, what would move the stage on, how a quote request's row reads, and the form's
 // two conversions between what a person types and what the database holds. Words only: who may see or change an opportunity, and the stage itself, are the
@@ -207,8 +207,9 @@ export const dollarsWords = (n: number): string =>
 
 export const adminFeeWords = (pepm: number): string => `${dollarsWords(pepm)} per employee per month`;
 
-/** An administrative fee with the basis it was quoted on (D-723): "2.375% of payroll", "$85 per employee per month". */
-export const quotedFeeWords = (fee: number, basis: string | null): string => (basis === "percent_of_payroll" ? `${fee}% of payroll` : adminFeeWords(fee));
+/** An administrative fee with the basis it was quoted on (D-723): "2.375% of payroll", "$85 per employee per month", with what it already holds when the quote says (ADR 0038). */
+export const quotedFeeWords = (fee: number, basis: string | null, includes?: readonly string[] | null): string =>
+  `${basis === "percent_of_payroll" ? `${fee}% of payroll` : adminFeeWords(fee)}${includes?.length ? `, which includes ${feeIncludesWords(includes as QuoteFeeIncludes[])}` : ""}`;
 
 /**
  * What a quote request's status reads (D-424): "Sent", "Acknowledged" or "Question open" with "· N days" while it is open (CRM-Q3.1: the wait keeps counting;

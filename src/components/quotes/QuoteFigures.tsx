@@ -32,7 +32,7 @@ export function QuoteFigures({ request, line = "peo", current, quotes }: {
     // from there: "Not yet" would say the PEO gave no fee when it did.
     : [["Admin fee", request.admin_fee_pepm !== null ? adminFeeWords(request.admin_fee_pepm)
         : request.status !== "quoted" ? null
-        : ofCurrent(current?.admin_fee != null ? quotedFeeWords(current.admin_fee, current.admin_fee_basis) : null)]];
+        : ofCurrent(current?.admin_fee != null ? quotedFeeWords(current.admin_fee, current.admin_fee_basis, current.fee_includes) : null)]];
   const rows: [string, React.ReactNode | null][] = [
     ...figures,
     ["Received", request.quote_received_on ? formatDay(request.quote_received_on) : null],

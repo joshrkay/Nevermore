@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { QuoteDraft, QuoteProposal } from "../../supabase/functions/read-quote-document/proposal.ts";
-import type { QuoteOffer } from "@/lib/advisorApi";
+import { feeAndRateFacts, type QuoteOffer } from "@/lib/advisorApi";
 import { functionErrorReply } from "@/lib/functionError";
 import { OPPORTUNITY_WORDS } from "@/lib/opportunityPageApi";
 import { comparedQuote, quoteShape, type ComparedQuote, type ComparisonColumn } from "@/lib/quoteComparisonApi";
@@ -54,6 +54,7 @@ export const offerOf = (q: ComparedQuote): Partial<QuoteOffer> => ({
   workersComp: q.workersComp && q.workersComp.map((w) => ({ state: w.state, class_code: w.classCode, rate: w.rate })),
   unemployment: q.unemployment as QuoteOffer["unemployment"], medical: q.medical as QuoteOffer["medical"], note: q.note,
   annualPremium: q.annualPremium, experienceMod: q.experienceMod, minimumPremium: q.minimumPremium,
+  feeIncludes: q.feeIncludes, medicalRatesAre: q.medicalRatesAre,
 });
 
 /** Keeps a quote on the opportunity, in place of the one from the same PEO if there is one. */
@@ -64,6 +65,7 @@ export async function saveBroughtQuote(firmId: string, opportunityId: string, pe
     p_admin_fee: offer.adminFee ?? null, p_admin_fee_basis: offer.adminFeeBasis ?? null, p_one_off_fees: offer.oneOffFees ?? null, p_workers_comp: offer.workersComp ?? null,
     p_unemployment: offer.unemployment ?? null, p_medical: offer.medical ?? null, p_note: offer.note ?? null,
     p_annual_premium: offer.annualPremium ?? null, p_experience_mod: offer.experienceMod ?? null, p_minimum_premium: offer.minimumPremium ?? null, p_file_names: [...fileNames],
+    ...feeAndRateFacts(offer),
   });
   if (error) throw refusal(error, "The quote wasn't saved. Try again.");
 }

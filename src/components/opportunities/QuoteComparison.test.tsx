@@ -453,4 +453,20 @@ describe("quotes the broker already had (ADR 0037)", () => {
     await userEvent.type(screen.getByLabelText("Employees"), "10");
     expect(screen.queryByRole("note")).toBeNull();
   });
+  // Catches: a bundled quote drawn as if it left out what its fee holds, and beside it a total that is lower only by the payroll taxes (ADR 0038).
+  it("says what a bundled fee holds, adds payroll taxes to the others, and names what still differs", async () => {
+    draw(comparison({ columns: [
+      brought(5, "Alder", { adminFee: 20, adminFeeBasis: "percent_of_payroll", feeIncludes: ["payroll_taxes", "workers_comp"] }),
+      brought(6, "Birch", { adminFee: 5, adminFeeBasis: "percent_of_payroll" }),
+    ] }));
+    await userEvent.type(screen.getByLabelText("Employees"), "10");
+    await userEvent.type(screen.getByLabelText("Yearly payroll ($)"), "400000");
+    expect(cells("Administrative fee")[0]).toHaveTextContent("20% of payroll, which includes payroll taxes and workers' comp");
+    expect(cells("Workers' comp").map((c) => c.textContent)).toEqual(["In the administrative fee", "Not quoted"]);
+    // Birch: 5% of 400,000, then 7.65% of it and 10 × 42.
+    expect(cells("Annual total").map((c) => c.textContent)).toEqual([
+      "$80,000.00Counts: Administrative feeIn the fee: Employer payroll taxes, Workers' comp", "$51,020.00Counts: Administrative fee, Employer payroll taxes",
+    ]);
+    expect(screen.getByRole("note")).toHaveTextContent("Not in every total: workers' comp.");
+  });
 });

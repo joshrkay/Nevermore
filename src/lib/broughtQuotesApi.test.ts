@@ -22,6 +22,19 @@ describe("broughtQuotesApi", () => {
     expect(offerOf(quotes[0].quote)).toMatchObject({ kind: "estimate", adminFee: 0, expiresOn: "2027-02-01", medical: null, workersComp: row.workers_comp });
   });
 
+  // Catches: a bundled fee read back as a plain one, or an argument named to a database that has none (ADR 0038).
+  it("keeps what the fee includes and what the medical rates are, and names neither when the quote doesn't say", async () => {
+    rpc.mockResolvedValue({ data: { can_change: true, quotes: [{ ...row, fee_includes: ["medical"], medical_rates_are: "employee_share" }] }, error: null });
+    const { quotes } = await getBroughtQuotes("f1", "o1");
+    const offer = { ...offerOf(quotes[0].quote), kind: "estimate" as const };
+    expect(offer).toMatchObject({ feeIncludes: ["medical"], medicalRatesAre: "employee_share" });
+    rpc.mockResolvedValue({ data: 3, error: null });
+    await saveBroughtQuote("f1", "o1", "TriNet", offer);
+    expect(rpc.mock.lastCall![1]).toMatchObject({ p_fee_includes: ["medical"], p_medical_rates_are: "employee_share" });
+    await saveBroughtQuote("f1", "o1", "TriNet", { kind: "estimate" });
+    expect(Object.keys(rpc.mock.lastCall![1])).not.toEqual(expect.arrayContaining(["p_fee_includes"]));
+  });
+
   it("refuses in the database's words, and in its own when the answer is no answer", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "Name who the quote is from, in up to 80 characters" } });
     await expect(saveBroughtQuote("f1", "o1", "", { kind: "estimate" })).rejects.toThrow("Name who the quote is from, in up to 80 characters");

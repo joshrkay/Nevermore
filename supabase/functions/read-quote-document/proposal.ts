@@ -14,7 +14,13 @@ export interface QuoteDraft {
   workersComp?: { state: string; class_code: string; rate: number }[];
   unemployment?: UnemploymentLine[];
   medical?: { plan: string; tier: (typeof TIERS)[number]; monthly: number }[];
+  /** The costs the fee already holds, in FEE_INCLUDES' order, and what the medical rates are (ADR 0038). */
+  feeIncludes?: (typeof FEE_INCLUDES)[number][];
+  medicalRatesAre?: "full_premium" | "employee_share";
 }
+
+/** QUOTE_FEE_INCLUDES in src/data/quoteRequests.ts. */
+const FEE_INCLUDES = ["payroll_taxes", "unemployment", "workers_comp", "medical"] as const;
 
 /** QUOTE_TIERS in src/data/quoteRequests.ts. */
 const TIERS = ["employee_only", "employee_spouse", "employee_children", "family"] as const;
@@ -125,6 +131,13 @@ export function shapeQuoteProposal(args: unknown, sections: readonly string[]): 
     }, (l) => `${l.plan.toLowerCase()}|${l.tier}`);
     return medical && { medical };
   });
+  // Kept without a fee: a PEO can state the fee on one file and what it holds on another (ADR 0030).
+  take("fee_includes", "feeIncludes", (v) => {
+    const feeIncludes = Array.isArray(v) ? FEE_INCLUDES.filter((i) => v.includes(i)) : [];
+    return feeIncludes.length > 0 ? { feeIncludes } : null;
+  });
+  // Said of the rates beside it, so it goes with them or not at all.
+  if (draft.medical) take("medical_rates_are", "medicalRatesAre", (v) => (v === "full_premium" || v === "employee_share" ? { medicalRatesAre: v } : null));
   return { draft, sources };
 }
 

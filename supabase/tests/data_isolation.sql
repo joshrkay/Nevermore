@@ -303,6 +303,7 @@
 \i supabase/migrations/20261226090000_client_quotes.sql
 \i supabase/migrations/20261226100000_peo_portal.sql
 \i supabase/migrations/20261226110000_closing_plan_brought_quotes.sql
+\i supabase/migrations/20261227090000_quote_fee_includes.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1604,7 +1605,7 @@ INSERT INTO callable VALUES
                                                                      'SELECT public.advisor_record_quote_send(%1$L, ''Justworks'', NULL)', 'recording a send to a PEO'),
   ('advisor_update_quote_request(p_quote_request_id bigint, p_status text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee_pepm numeric, p_note text, p_decline_reason text, p_decline_words text)', 'advisor',
                                                                      'SELECT public.advisor_update_quote_request(0, ''declined'')', 'recording a PEO''s answer'),
-  ('record_quote(p_quote_request_id bigint, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric)', 'advisor',
+  ('record_quote(p_quote_request_id bigint, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric, p_fee_includes text[], p_medical_rates_are text)', 'advisor',
                                                                      'SELECT public.record_quote(0, ''estimate'')', 'recording a quote a PEO or a carrier returned, with its whole offer, of the shape its line''s quotes have (ADR 0029)'),
   ('attach_quote_document(p_quote_id bigint, p_attachment_id bigint)', 'advisor',
                                                                      'SELECT public.attach_quote_document(0, 0)', 'naming a stored mail file as a quote''s document (N-2.2)'),
@@ -1874,7 +1875,7 @@ INSERT INTO callable VALUES
    'a current member of the firm (or a support session at its address) who may see the opportunity''s account, by level, reads one column for each of its quote requests, alphabetical, with the PEO''s current quote (the newest) and the notes on the comparison; PT404, one answer, for an opportunity that is not there, is another firm''s or may not be seen'),
   ('brought_quotes_list(p_firm_id uuid, p_opportunity_id uuid)', 'own', NULL,
    'a current member of the firm (or a support session at its address) who may see the opportunity''s account, by level, reads the quotes the firm already had and put on it; PT404 for an opportunity that is not there, is another firm''s or may not be seen'),
-  ('save_brought_quote(p_firm_id uuid, p_opportunity_id uuid, p_peo_name text, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric, p_file_names text[])', 'own', NULL,
+  ('save_brought_quote(p_firm_id uuid, p_opportunity_id uuid, p_peo_name text, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric, p_file_names text[], p_fee_includes text[], p_medical_rates_are text)', 'own', NULL,
    'a current member of the firm the call acts for puts a quote the firm already had on an open opportunity they may see, replacing that PEO''s; 42501 for anyone who is no member of that firm, PT404 for another firm''s opportunity as for one that is not there'),
   ('remove_brought_quote(p_firm_id uuid, p_opportunity_id uuid, p_id bigint)', 'own', NULL,
    'a current member of the firm the call acts for takes one of those quotes off an open opportunity they may see; refused as save_brought_quote is'),

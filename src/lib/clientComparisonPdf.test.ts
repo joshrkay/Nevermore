@@ -54,6 +54,17 @@ describe("what the client's copy holds", () => {
     for (const words of ["One-off fees", "Workers' comp", "Unemployment tax", "Medical"]) expect(t.split(words).length).toBeGreaterThan(2);
   });
 
+  // Catches: the client told a bundled fee leaves out what it holds, or a total that differs from the broker's screen because the bundled quote was not picked (ADR 0038).
+  it("says what a bundled fee holds, and gives the totals the broker's screen has", async () => {
+    const columns = comparison().columns.map((c) => (c.quoteRequestId === 1 ? { ...c, quote: quote({ adminFee: 20, adminFeeBasis: "percent_of_payroll", feeIncludes: ["payroll_taxes", "workers_comp"] }) } : c));
+    const both = await text({ comparison: comparison({ columns }) });
+    expect(both).toContain("In the fee: Employer payroll");
+    expect(both).toContain("In the administrative fee");
+    // Birch: 50 × 10 × 12, then 7.65% of 500,000 and 10 × 42.
+    expect(both).toContain("$44,670.00");
+    expect(await text({ chosen: [2], comparison: comparison({ columns }) })).toContain("$44,670.00");
+  });
+
   it("marks an expired quote, and gives no total before the intake is certified", async () => {
     const t = await text({ chosen: [1], comparison: comparison({ basis: null, columns: [{ quoteRequestId: 1, peoName: "Alder PEO", status: "quoted", quote: quote({ expiresOn: "2026-12-23" }) }] }) });
     expect(t).toContain("Expired Dec 23, 2026");

@@ -67,6 +67,8 @@ const toRevise = (q: QuoteRecord): Partial<QuoteOffer> => ({
   annualPremium: q.annual_premium,
   experienceMod: q.experience_mod,
   minimumPremium: q.minimum_premium,
+  feeIncludes: q.fee_includes as QuoteOffer["feeIncludes"],
+  medicalRatesAre: q.medical_rates_are as QuoteOffer["medicalRatesAre"],
 });
 
 /** Every figure the PEO filled in says it is theirs, as a figure read from a document says its page. */

@@ -15,7 +15,7 @@ import { contactsOf, EMPTY_PROFILE, parseProfileVersion, profilePayload, type Dr
 import { parsePeoCatalog } from "@/data/peoProfiles";
 import type { ProfilePart, ProfileSource } from "@/data/peoProfiles";
 import { parseCertifiedExtraAnswers, parseExtraAnswers, type ExtraAnswers, type ExtraQuestionRef } from "@/data/extraAnswers";
-import type { QuoteAdminFeeBasis, QuoteKind, QuoteNoteKind, QuoteTier } from "@/data/quoteRequests";
+import type { QuoteAdminFeeBasis, QuoteFeeIncludes, QuoteKind, QuoteNoteKind, QuoteTier, QuoteMedicalRatesAre } from "@/data/quoteRequests";
 import type { QuoteConflict } from "@/data/quoteConflicts";
 import {
   isPipelineStatus,
@@ -626,7 +626,19 @@ export interface QuoteOffer {
   annualPremium?: number | null;
   experienceMod?: number | null;
   minimumPremium?: number | null;
+  /** The costs the fee already holds, and whether the medical rates are the full premium or what the employee pays (ADR 0038). Left out when the quote doesn't say. */
+  feeIncludes?: QuoteFeeIncludes[] | null;
+  medicalRatesAre?: QuoteMedicalRatesAre | null;
 }
+
+/**
+ * The two facts of ADR 0038 as record_quote and save_brought_quote take them, each named only when the quote says it: a database that has no such arguments yet would refuse
+ * every quote that named them.
+ */
+export const feeAndRateFacts = (offer: QuoteOffer) => ({
+  ...(offer.feeIncludes && offer.feeIncludes.length > 0 ? { p_fee_includes: offer.feeIncludes } : {}),
+  ...(offer.medicalRatesAre ? { p_medical_rates_are: offer.medicalRatesAre } : {}),
+});
 
 /** A cost area's lines, or null when there are none: an empty list would read as quoted, and the database refuses it. */
 const lines = <T extends Json>(l: T[] | null | undefined): Json | null => (l && l.length > 0 ? l : null);
@@ -651,6 +663,7 @@ export async function recordQuote(quoteRequestId: number, offer: QuoteOffer): Pr
     ...(offer.annualPremium != null || offer.experienceMod != null || offer.minimumPremium != null
       ? { p_annual_premium: offer.annualPremium ?? null, p_experience_mod: offer.experienceMod ?? null, p_minimum_premium: offer.minimumPremium ?? null }
       : {}),
+    ...feeAndRateFacts(offer),
   });
   if (error) fail(error, "Couldn't record the quote.");
   return data;
@@ -715,7 +728,7 @@ export async function uploadQuoteDocument(quoteId: number, file: File): Promise<
 }
 
 /** Which figure of a quote a page reference is for: a key of QuoteOffer (the administrative fee and its basis are one figure, `adminFee`). */
-export type QuoteFigure = "kind" | "receivedOn" | "expiresOn" | "startOn" | "adminFee" | "oneOffFees" | "workersComp" | "unemployment" | "medical";
+export type QuoteFigure = "kind" | "receivedOn" | "expiresOn" | "startOn" | "adminFee" | "oneOffFees" | "workersComp" | "unemployment" | "medical" | "feeIncludes" | "medicalRatesAre";
 
 /**
  * What reading a quote's document came to (N-2.3, D-760). `proposed`: `draft` holds the figures found, `sources` the page each was read on. `nothing_found`: it was read and no

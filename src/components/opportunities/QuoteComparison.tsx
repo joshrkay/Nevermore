@@ -5,7 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { quoteKindLabel } from "@/data/quoteRequests";
 import { formatDay, quoteStatusLabel, today } from "@/data/accountPage";
 import { AREA_LABELS, lineOf, MARKET_WORDS, QUOTE_LINE_AREAS, type QuoteLine } from "@/data/lines";
-import { annualTotal, currentCosts, dollars, type AnnualTotal } from "@/lib/annualTotal";
+import { annualTotal, areasIn, currentCosts, dollars, showsPayrollTaxes, TOTAL_LABELS, type AnnualTotal, type TotalArea } from "@/lib/annualTotal";
 import { areaWords, columnKey } from "@/lib/comparisonWords";
 import { NO_FACTS, pricedClasses, typedBasis, type TypedFacts } from "@/lib/typedBasis";
 import { TypedFactsForm } from "./TypedFactsForm";
@@ -65,8 +65,9 @@ function TotalCell({ result }: { result: AnnualTotal }) {
   return (
     <div>
       <p className="font-medium">{result.total === null ? NOT_WORKED_OUT : dollars(result.total)}</p>
-      {result.counted.length > 0 && <p className="text-xs text-muted-foreground">Counts: {result.counted.map((p) => AREA_LABELS[p.area]).join(", ")}</p>}
-      {result.uncounted.length > 0 && <p className="text-xs text-muted-foreground">Not counted: {result.uncounted.map((p) => AREA_LABELS[p.area]).join(", ")}</p>}
+      {result.counted.length > 0 && <p className="text-xs text-muted-foreground">Counts: {result.counted.map((p) => TOTAL_LABELS[p.area]).join(", ")}</p>}
+      {result.covered.length > 0 && <p className="text-xs text-muted-foreground">In the fee: {result.covered.map((a) => TOTAL_LABELS[a]).join(", ")}</p>}
+      {result.uncounted.length > 0 && <p className="text-xs text-muted-foreground">Not counted: {result.uncounted.map((p) => TOTAL_LABELS[p.area]).join(", ")}</p>}
     </div>
   );
 }
@@ -78,8 +79,8 @@ function Arithmetic({ result }: { result: AnnualTotal }) {
     <details>
       <summary className="cursor-pointer text-muted-foreground">Show the arithmetic</summary>
       <ul className="mt-1 space-y-1">
-        {result.counted.map((p) => <li key={p.area}><span className="font-medium">{AREA_LABELS[p.area]}:</span> {p.working}</li>)}
-        {result.uncounted.map((p) => <li key={p.area} className="text-muted-foreground"><span className="font-medium">{AREA_LABELS[p.area]}</span> is not counted: {p.why}.</li>)}
+        {result.counted.map((p) => <li key={p.area}><span className="font-medium">{TOTAL_LABELS[p.area]}:</span> {p.working}</li>)}
+        {result.uncounted.map((p) => <li key={p.area} className="text-muted-foreground"><span className="font-medium">{TOTAL_LABELS[p.area]}</span> is not counted: {p.why}.</li>)}
       </ul>
     </details>
   );
@@ -157,11 +158,13 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
   const [facts, setFacts] = useState<TypedFacts>({ ...NO_FACTS, employees: employees === null ? "" : String(employees) });
   const classes = pricedClasses(comparison.columns.map((c) => c.quote));
   const basis = typing ? typedBasis(facts, classes) : comparison.basis;
-  const current = basis ? currentCosts(basis, line) : null;
-  const totalOf = (c: ComparisonColumn) => (c.quote && basis ? annualTotal(c.quote, line, basis) : null);
+  // One PEO's fee can hold the payroll taxes the others leave to the employer: then every total shows them (ADR 0038).
+  const options = { payrollTaxes: showsPayrollTaxes(comparison.columns.map((c) => c.quote)) };
+  const current = basis ? currentCosts(basis, line, options) : null;
+  const totalOf = (c: ComparisonColumn) => (c.quote && basis ? annualTotal(c.quote, line, basis, options) : null);
   // One quote's fee beside another's fee and medical looks far cheaper than it is, so totals that count different costs are said to be no like-for-like.
-  const counts = comparison.columns.map(totalOf).filter((t) => t !== null && t.total !== null).map((t) => t!.counted.map((p) => p.area).join());
-  const unlike = new Set(counts).size > 1;
+  const held = comparison.columns.map(totalOf).filter((t): t is AnnualTotal => t !== null && t.total !== null).map(areasIn);
+  const unlike = (Object.keys(TOTAL_LABELS) as TotalArea[]).filter((a) => held.some((h) => h.has(a)) && !held.every((h) => h.has(a)));
   return (
     <ListPanel id="quote-comparison" heading="Compare quotes">
       {comparison.columns.length === 0 ? (
@@ -228,7 +231,7 @@ export function QuoteComparison({ comparison, onAddNote, noNotesBecause, onChoos
       {clientCopy}
       </>
       )}
-      {unlike && <p role="note" className="mt-3 text-sm font-medium">These totals don't count the same costs, so don't compare them as they stand. Each says what it counts.</p>}
+      {unlike.length > 0 && <p role="note" className="mt-3 text-sm font-medium">These totals don't count the same costs, so don't compare them as they stand. Not in every total: {unlike.map((a) => TOTAL_LABELS[a].toLowerCase()).join(", ")}.</p>}
       <section aria-labelledby="comparison-notes" className="mt-5">
         <h3 id="comparison-notes" className="mb-2 text-sm font-medium">Notes</h3>
         <ul className="space-y-2 text-sm">

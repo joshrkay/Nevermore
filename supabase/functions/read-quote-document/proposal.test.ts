@@ -155,3 +155,16 @@ describe("shapeQuoteProposal: the section the model cites", () => {
     expect(sources).toEqual({ receivedOn: "Page 1", expiresOn: "Page 3" });
   });
 });
+
+describe("shapeQuoteProposal: what the fee includes and what the medical rates are (ADR 0038)", () => {
+  const medical = { value: [{ plan: "Gold", tier: "family", monthly: 530 }], source: "Page 2" };
+  it("keeps the costs it knows, each once and in one order, with the page, and leaves out an empty or unknown list", () => {
+    expect(shapeQuoteProposal({ fee_includes: { value: ["medical", "payroll_taxes", "lunch", "medical"], source: "Page 1" } }, PAGES)).toEqual({ draft: { feeIncludes: ["payroll_taxes", "medical"] }, sources: { feeIncludes: "Page 1" } });
+    for (const value of [[], ["lunch"], "medical", null]) expect(shapeQuoteProposal({ fee_includes: { value, source: "Page 1" } }, PAGES).draft).toEqual({});
+  });
+  it("says what medical rates are only beside medical rates (the database refuses it alone)", () => {
+    expect(shapeQuoteProposal({ medical, medical_rates_are: { value: "employee_share", source: "Page 2" } }, PAGES).draft.medicalRatesAre).toBe("employee_share");
+    expect(shapeQuoteProposal({ medical, medical_rates_are: { value: "half", source: "Page 2" } }, PAGES).draft).not.toHaveProperty("medicalRatesAre");
+    expect(shapeQuoteProposal({ medical_rates_are: { value: "employee_share", source: "Page 2" } }, PAGES).draft).toEqual({});
+  });
+});

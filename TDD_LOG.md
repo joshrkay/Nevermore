@@ -1340,3 +1340,10 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 3. `e2e/brought-quotes.spec.ts`: files of two PEOs sorted, saved and compared with a third typed in, one removed, and another firm refused. The reader's answers are stood in for: the stack has no model.
 4. `clientComparisonPdf.test.ts`: a quote the broker already had goes in the client's copy, and a note about the whole comparison carries no PEO's name.
 5. `close_a_firm.sql` on the merged main: `20261226090000` and `20261226100000` restate `firm_closing_plan` without `brought_quotes`, so a firm that had one couldn't be closed cleanly; `20261226110000_closing_plan_brought_quotes.sql` holds every line.
+
+## A fee that holds other costs (ADR 0038): annualTotal.ts, 20261227090000_quote_fee_includes.sql
+
+1. `annualTotal.test.ts`: one bakery quoted three ways. The bundled fee is set beside the itemized one with the payroll taxes on both, nothing is counted twice, medical counts only when it is whole, and no other comparison changes.
+2. `brought_quotes.sql` part 3b and `client_quotes.sql` part 3: both facts kept, replaced, refused in words and by the table, and read the same by the broker and the employer. `data_isolation.sql` has the two functions' new arguments.
+3. `proposal.test.ts`, `merge.test.ts`, `RecordQuoteForm.test.tsx`, `broughtQuotesApi.test.ts`, `QuoteComparison.test.tsx`, `clientComparisonPdf.test.ts`, `schemaSync.test.ts`. Written after the code, not before.
+4. `e2e/brought-quotes.spec.ts`: a saved quote is marked as holding the payroll taxes, and the others' totals show theirs. No model has read a bundled quote yet.

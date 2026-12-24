@@ -2096,3 +2096,16 @@ joshrkay/Nevermore#87. Migration `20261226100000_peo_portal.sql`, the edge funct
 | D-2587 | **Totals that count different costs say so** under the comparison, for every comparison: a fee alone beside a fee and medical is not the cheaper quote |
 | D-2588 | **On a workers' comp search a carrier's quote is typed in.** The reader reads a PEO's quote only |
 | D-2589 | **Closing a firm deletes them** (`firm_closing_plan`) |
+
+## A fee that holds other costs
+
+`docs/adr/0038`. Migration `20261227090000_quote_fee_includes.sql`; tests `supabase/tests/brought_quotes.sql` (3b), `supabase/tests/client_quotes.sql` (3) and `src/lib/annualTotal.test.ts`. `read-quote-document` is redeployed with it, after the migration.
+
+| Decision | What was decided |
+| --- | --- |
+| D-2660 | **A quote says what its fee already includes** (`fee_includes`: payroll taxes, state unemployment tax, workers' comp, the employer's share of medical). Nothing said is null, and the quote reads as before. It goes only with a fee |
+| D-2661 | **A quote says what its medical rates are** (`medical_rates_are`: the full premium, or only what the employee pays). Nothing said is read as the full premium, as before. It goes only with medical rates |
+| D-2662 | **A cost the fee holds is never added again**, whatever rates the quote lists for it. It reads "In the administrative fee", and the total says "In the fee" |
+| D-2663 | **Payroll taxes are in every total or in none.** When one compared quote's fee holds them, they are worked out for the others and for the current costs: 7.65% of payroll, and $42 an employee. It is an estimate and says so. The client's PDF goes by every quote on the broker's screen, so its totals are the ones the broker saw |
+| D-2664 | **Medical counts only when the fee and the rates make up all of it.** Otherwise it is named as not counted, with the reason |
+| D-2665 | **The note under totals that differ names the costs that are not in every one** (adds to D-2587) |

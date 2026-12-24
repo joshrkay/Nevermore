@@ -93,6 +93,17 @@ test("a broker compares quotes they already have, with no intake and nothing sen
     await expect(page.getByText(/These totals don't count the same costs/)).toBeVisible();
   });
 
+  await test.step("a fee that holds the payroll taxes is marked, and the others' totals show theirs", async () => {
+    await panel.getByRole("button", { name: "Change Cedar PEO's quote" }).click();
+    const form = page.getByRole("form", { name: "Record the quote from Cedar PEO" });
+    await form.getByLabel(/^Payroll taxes/).check();
+    await form.getByRole("button", { name: "Save the quote" }).click();
+    await expect(row(page, "Administrative fee").nth(2)).toHaveText("$80.00 per employee per month, which includes payroll taxes");
+    // Cedar's own is unchanged. Birch: 10,000, then 7.65% of 400,000 and 10 × 42.
+    await expect(row(page, "Annual total").nth(2)).toContainText("$9,600.00");
+    await expect(row(page, "Annual total").nth(1)).toContainText("$41,020.00");
+  });
+
   await test.step("one is removed, and what is left is there after a reload", async () => {
     await panel.getByRole("button", { name: "Remove Cedar PEO's quote…" }).click();
     await panel.getByRole("button", { name: "Remove Cedar PEO's quote", exact: true }).click();
