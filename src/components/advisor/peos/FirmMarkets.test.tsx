@@ -8,12 +8,14 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { email: "gus@example.com" }, signOut: vi.fn() }) }));
 const api = {
   loadFirmMarketContacts: vi.fn(), addFirmMarketContact: vi.fn(), removeFirmMarketContact: vi.fn(),
+  loadFirmMarketContracts: vi.fn(), setFirmMarketContract: vi.fn(),
   loadFirmMarketRequests: vi.fn(), requestMarket: vi.fn(), loadAdminMarketRequests: vi.fn(), answerMarketRequest: vi.fn(),
 };
 vi.mock("@/lib/marketApi", () => api);
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
-const { AdminMarketRequests, AskForMarket, FirmMarketContacts } = await import("./FirmMarkets");
+const { AdvisorApiError } = await import("@/lib/advisorApi");
+const { AdminMarketRequests, AskForMarket, FirmMarketContacts, FirmMarketContractSection } = await import("./FirmMarkets");
 
 const contact = (over: Partial<FirmMarketContact>): FirmMarketContact => ({ id: 1, peoId: 2, peoName: "Harbor PEO", name: "Lee Ortiz", role: "Underwriting", email: "lee@harbor.example", phone: null, addedBy: "Gus", ...over });
 const request = (over: Partial<MarketRequest>): MarketRequest => ({
@@ -155,5 +157,51 @@ describe("a platform admin's answers", () => {
     fireEvent.change(screen.getByLabelText("What the firm is told"), { target: { value: "It left the market." } });
     fireEvent.click(decline);
     await waitFor(() => expect(api.answerMarketRequest).toHaveBeenCalledWith(1, { listed: false, peoId: null, answer: "It left the market." }));
+  });
+});
+
+describe("a firm's contract with a market (Q-1.3)", () => {
+  const harbor = { peoId: 2, peoName: "Harbor PEO", contracted: true, partnerCode: "V-1", referralTool: "Partner portal" };
+  const show = () => render(<FirmMarketContractSection firmId="f1" peoId={2} peoName="Harbor PEO" />);
+
+  // Break caught: the form not started from what is saved, so saving a new tool silently drops the code.
+  it("lets an owner say it, starting from what is saved, and reads it again", async () => {
+    api.loadFirmMarketContracts.mockResolvedValue({ canChange: true, contracts: [harbor] });
+    api.setFirmMarketContract.mockResolvedValue(undefined);
+    show();
+    expect(await screen.findByRole("radio", { name: "Contracted" })).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Its own referral tool, if it asks you to use one"), { target: { value: "New portal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.setFirmMarketContract).toHaveBeenCalledWith("f1", 2, { contracted: true, partnerCode: "V-1", referralTool: "New portal" }));
+    await waitFor(() => expect(api.loadFirmMarketContracts).toHaveBeenCalledTimes(2));
+  });
+
+  it("starts at Not said, and saves taking it back as nothing said", async () => {
+    api.loadFirmMarketContracts.mockResolvedValue({ canChange: true, contracts: [{ ...harbor, peoId: 3, peoName: "Oasis" }] });
+    api.setFirmMarketContract.mockResolvedValue(undefined);
+    show();
+    expect(await screen.findByRole("radio", { name: "Not said" })).toBeChecked();
+    expect(screen.queryByLabelText("The code Harbor PEO gave your firm")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.setFirmMarketContract).toHaveBeenCalledWith("f1", 2, { contracted: null, partnerCode: "", referralTool: "" }));
+  });
+
+  // Break caught: an agent offered a form the database refuses, or shown nothing.
+  it("shows an agent what was said, with no form", async () => {
+    api.loadFirmMarketContracts.mockResolvedValue({ canChange: false, contracts: [harbor] });
+    show();
+    expect(await screen.findByText("Contracted · your code V-1")).toBeInTheDocument();
+    expect(screen.getByText("Its referral tool: Partner portal")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("says a refusal in its own words and keeps what was typed", async () => {
+    api.loadFirmMarketContracts.mockResolvedValue({ canChange: true, contracts: [harbor] });
+    api.setFirmMarketContract.mockRejectedValue(new AdvisorApiError("This firm is closing and can't be changed", "PT423"));
+    show();
+    fireEvent.click(await screen.findByRole("radio", { name: "Not contracted" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This firm is closing and can't be changed");
+    expect(screen.getByRole("radio", { name: "Not contracted" })).toBeChecked();
   });
 });

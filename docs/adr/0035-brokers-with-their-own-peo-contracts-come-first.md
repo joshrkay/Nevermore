@@ -1,6 +1,6 @@
 # Brokers with their own PEO contracts come first
 
-Status: accepted for who comes first (founder, 2026-12-23). The two stories under "What it means" are proposed, for the founder to review.
+Status: accepted for who comes first (founder, 2026-12-23). The two stories under "What it means" are built (founder, 2026-12-24; D-2530 to D-2541 in `docs/BROKER_CRM_BUILD.md`).
 
 ## Context
 
@@ -19,9 +19,9 @@ their commission. A broker with no contracts is not turned away, but nothing is 
 ## What it means
 
 - **The firm says which PEOs it is contracted with** (Q-1.3). A firm can already add its own contact at a PEO (BR-1.3), but a contact is not a contract,
-  and nothing records one.
+  so a contract is recorded on its own.
 - **A pre-check answers "who might take this employer" before an intake** (L-2.4), starting with those PEOs. The rules and the checks exist (ADR 0010, ADR 0031);
-  today they are read only once there is an intake.
+  until this they were read only once there was an intake.
 - **Published profiles matter most.** A PEO with no published profile answers "can't tell yet" to every check and can't be sent to (D-2103).
 
 ## Consequences

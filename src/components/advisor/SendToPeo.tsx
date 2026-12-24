@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import MailboxForWriting from "@/components/mailbox/MailboxForWriting";
 import { useFirstSend } from "@/components/mailbox/useFirstSend";
 import { failureWords } from "@/components/workspace/form";
+import { WorkspaceContext } from "@/components/workspace/workspaceContext";
+import { contractWith, notContractedWords, referralToolWords, type FirmMarketContract } from "@/data/firmContracts";
 import { DRAFT_WORDING_NOTICE } from "@/data/legalWording";
 import { MARKET_WORDS, type QuoteLine } from "@/data/lines";
 import { fillTemplate } from "@/data/messageTemplates";
@@ -10,6 +12,7 @@ import { peoSendBlockPreview, peoSendSubject } from "@/data/peoSend";
 import { quoteReplyDomain, replyAddress } from "@/data/quoteRequests";
 import { loadPeoSendContext, sendToPeo, type PeoSend, type PeoSendContext } from "@/lib/peoSendApi";
 import { loadRegisteredElsewhere } from "@/lib/peoRegistrationsApi";
+import { loadFirmMarketContracts } from "@/lib/marketApi";
 import { firmTemplatesOrNone } from "@/lib/templatesApi";
 import { registeredElsewhereWords } from "@/data/peoRegistrations";
 
@@ -63,6 +66,10 @@ const SendToPeo = (p: SendToPeoProps) => {
   const [queued, setQueued] = useState<string | null>(null);
   // Q-2.2 (D-604): another firm registered this employer with this PEO, and when; never who. It warns and never blocks the send.
   const [elsewhere, setElsewhere] = useState<string | null>(null);
+  // Q-1.3: what the firm said of its contract with this PEO; it warns and never blocks the send.
+  const firmId = useContext(WorkspaceContext)?.firm?.id ?? null;
+  const [contract, setContract] = useState<FirmMarketContract | undefined>();
+  const contractNotes = [referralToolWords(contract, p.peo), notContractedWords(contract, p.peo)].filter((w): w is string => w !== null);
   const replyDomain = quoteReplyDomain();
   const { beforeSend, choice } = useFirstSend({
     returnTo: p.returnTo,
@@ -85,12 +92,13 @@ const SendToPeo = (p: SendToPeoProps) => {
         setNote((now) => (now === "" ? text : now));
       });
     }
-    // Unread, there is simply no warning: the send never waits on it.
+    // Unread, there is simply no warning: the send never waits on either.
+    if (firmId) loadFirmMarketContracts(firmId).then(({ contracts }) => !cancelled && setContract(contractWith(contracts, { name: p.peo })), () => undefined);
     loadRegisteredElsewhere(p.sessionId).then((rows) => !cancelled && setElsewhere(registeredElsewhereWords(rows, p.peo, p.line)), () => undefined);
     return () => {
       cancelled = true;
     };
-  }, [open, update, p.sessionId, p.peo, p.line, p.companyName, p.fileId, p.version]);
+  }, [open, update, firmId, p.sessionId, p.peo, p.line, p.companyName, p.fileId, p.version]);
 
   const send = async () => {
     setBusy(true);
@@ -130,6 +138,7 @@ const SendToPeo = (p: SendToPeoProps) => {
           }}
         >
           <MailboxForWriting returnTo={p.returnTo} />
+          {contractNotes.map((w) => <p key={w} role="note" className="text-xs text-warning">{w}</p>)}
           {elsewhere && <p role="note" className="text-xs text-warning">{elsewhere}</p>}
           {context && context.contacts.length > 0 && (
             <fieldset className="space-y-1">

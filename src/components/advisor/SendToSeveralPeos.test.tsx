@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_CHAMBER_DATA } from "@/data/chamberTypes";
 import type { CertifiedVersion } from "@/data/peoCompleteness";
@@ -25,6 +25,8 @@ const loadRegisteredElsewhere = vi.fn();
 vi.mock("@/lib/peoRegistrationsApi", () => ({ loadRegisteredElsewhere: (...a: unknown[]) => loadRegisteredElsewhere(...a) }));
 const fetchFirmApprovedToSend = vi.fn();
 vi.mock("@/lib/firmApi", async () => ({ ...(await vi.importActual<object>("@/lib/firmApi")), fetchFirmApprovedToSend: (...a: unknown[]) => fetchFirmApprovedToSend(...a) }));
+const loadFirmMarketContracts = vi.fn();
+vi.mock("@/lib/marketApi", () => ({ loadFirmMarketContracts: (...a: unknown[]) => loadFirmMarketContracts(...a) }));
 const issueBundleLink = vi.fn();
 vi.mock("@/lib/bundleLink", () => ({ issueBundleLink: (...a: unknown[]) => issueBundleLink(...a), supabaseBundleLinkDeps: async () => ({}) }));
 
@@ -92,9 +94,58 @@ describe("SendToSeveralPeos", () => {
     }));
     loadPeoAuthorizations.mockReset().mockResolvedValue(authorized("Justworks", "Oasis", "TriNet"));
     loadRegisteredElsewhere.mockReset().mockResolvedValue([]);
+    loadFirmMarketContracts.mockReset().mockResolvedValue({ canChange: false, contracts: [] });
     fetchFirmApprovedToSend.mockReset().mockResolvedValue(true);
     sendToPeo.mockReset().mockImplementation(async (s: { peo: string }) => ({ quoteRequestId: s.peo.length, messageId: 40 + s.peo.length }));
     issueBundleLink.mockReset().mockResolvedValue({ id: 9, token: "t", url: "https://app.example/b/t", expiresAt: "2026-12-16T00:00:00Z", version: 3, notIncluded: [] });
+  });
+
+  const acme = { id: "f1", name: "Acme", address: "acme" };
+  const boxes = (region: HTMLElement) => within(region).getAllByRole("checkbox").map((b) => [b.closest("label")?.textContent, (b as HTMLInputElement).checked]);
+
+  // Break caught (Q-1.3): a contracted broker's own PEOs lost among the rest, one that isn't ready ticked for being contracted, or one with no contract sent to by default.
+  it("lists the firm's contracted PEOs first and starts with only those ticked", async () => {
+    loadFirmMarketContracts.mockResolvedValue({ canChange: false, contracts: [
+      { peoId: 4, peoName: "Oasis", contracted: true, partnerCode: "V-1", referralTool: "Partner portal" },
+      { peoId: 5, peoName: "TriNet", contracted: true, partnerCode: null, referralTool: null },
+    ] });
+    const region = await openWith({}, acme);
+    expect(await within(region).findByText("Contracted · your code V-1")).toBeInTheDocument();
+    expect(boxes(region)).toEqual([["Oasis", true], ["TriNet", false], ["Justworks", false]]);
+    expect(loadFirmMarketContracts).toHaveBeenCalledWith("f1");
+    expect(loadPeoSendContext).toHaveBeenCalledTimes(3);
+    expect(await peoRow(region, "Oasis")).toHaveTextContent("Register the referral with Oasis first: Partner portal.");
+  });
+
+  // Break caught: a PEO the firm has no contract with sent with no warning, or refused: it is the broker's choice.
+  it("warns in the review about one the firm has no contract with, and still sends it", async () => {
+    loadFirmMarketContracts.mockResolvedValue({ canChange: false, contracts: [{ peoId: 4, peoName: "Oasis", contracted: false, partnerCode: null, referralTool: null }] });
+    const region = await openWith({}, acme);
+    await within(region).findByText("Not contracted");
+    expect(boxes(region)).toEqual([["Justworks", true], ["Oasis", false], ["TriNet", false]]);
+    fireEvent.click(within(region).getByRole("checkbox", { name: "Oasis" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Review" }));
+    expect(await within(region).findByRole("article", { name: "Oasis" })).toHaveTextContent("Your firm says it has no contract with Oasis, so the firm may not be paid for it. You can still send.");
+    expect(within(region).getByRole("article", { name: "Justworks" })).not.toHaveTextContent("no contract");
+    fireEvent.click(within(region).getByRole("button", { name: "Send to 2 PEOs" }));
+    await waitFor(() => expect(sendToPeo).toHaveBeenCalledTimes(2));
+  });
+
+  // Break caught: the list waiting on, or broken by, a read of the contracts that failed; or a slow one undoing the agent's own ticks.
+  it("is as before when the contracts can't be read, and a late read moves no tick made by hand", async () => {
+    loadFirmMarketContracts.mockRejectedValue(new Error("down"));
+    const first = await openWith({}, acme);
+    await waitFor(() => expect(loadFirmMarketContracts).toHaveBeenCalled());
+    expect(boxes(first)).toEqual([["Justworks", true], ["Oasis", true], ["TriNet", false]]);
+    cleanup();
+    let answer: (v: unknown) => void = () => undefined;
+    loadFirmMarketContracts.mockReturnValue(new Promise((r) => { answer = r; }));
+    const region = await openWith({}, acme);
+    await waitFor(() => expect(within(region).getByRole("checkbox", { name: "TriNet" })).toBeEnabled());
+    fireEvent.click(within(region).getByRole("checkbox", { name: "TriNet" }));
+    answer({ canChange: false, contracts: [{ peoId: 4, peoName: "Oasis", contracted: true, partnerCode: null, referralTool: null }] });
+    await within(region).findByText("Contracted");
+    expect(boxes(region)).toEqual([["Oasis", true], ["Justworks", true], ["TriNet", true]]);
   });
 
   // Break caught (Q-2.2, D-604): a PEO another firm already registered this employer with is sent without the advisor being told, the review names

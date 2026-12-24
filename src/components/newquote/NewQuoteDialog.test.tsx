@@ -15,7 +15,12 @@ vi.mock("@/lib/searchApi", async () => ({ ...(await vi.importActual<object>("@/l
 
 const getNewOpportunityContext = vi.fn();
 const listAccountTab = vi.fn();
-vi.mock("@/lib/accountPageApi", async () => ({ ...(await vi.importActual<object>("@/lib/accountPageApi")), listAccountTab: (...a: unknown[]) => listAccountTab(...a) }));
+const updateAccount = vi.fn();
+vi.mock("@/lib/accountPageApi", async () => ({
+  ...(await vi.importActual<object>("@/lib/accountPageApi")),
+  listAccountTab: (...a: unknown[]) => listAccountTab(...a),
+  updateAccount: (...a: unknown[]) => updateAccount(...a),
+}));
 
 const createAccount = vi.fn();
 vi.mock("@/lib/accountCreateApi", async () => ({ ...(await vi.importActual<object>("@/lib/accountCreateApi")), createAccount: (...a: unknown[]) => createAccount(...a) }));
@@ -79,7 +84,7 @@ const open = async (props: Record<string, unknown> = {}) => {
 };
 
 beforeEach(() => {
-  for (const m of [searchRecords, getNewOpportunityContext, listAccountTab, createAccount, addContact, createOpportunity, checkAccountDuplicates, getOpportunityPage, onClose, onContinue, startBrokerIntake, toast.success, toast.error]) m.mockReset();
+  for (const m of [searchRecords, getNewOpportunityContext, listAccountTab, updateAccount, createAccount, addContact, createOpportunity, checkAccountDuplicates, getOpportunityPage, onClose, onContinue, startBrokerIntake, toast.success, toast.error]) m.mockReset();
   searchRecords.mockResolvedValue(found([]));
   getNewOpportunityContext.mockResolvedValue(context());
   listAccountTab.mockResolvedValue({ count: 0, rows: [] });
@@ -180,6 +185,33 @@ describe("New quote step 1, the account (CRM-Q2.1)", () => {
     expect(createOpportunity).toHaveBeenCalledWith("f1", "a9", expect.objectContaining({ name: "PEO search", mainContactId: "c9", employees: 12 }));
     expect(createAccount.mock.invocationCallOrder[0]).toBeLessThan(addContact.mock.invocationCallOrder[0]);
     expect(addContact.mock.invocationCallOrder[0]).toBeLessThan(createOpportunity.mock.invocationCallOrder[0]);
+  });
+
+  // Catches (L-2.4): the pre-check's answers typed again, its industry kept without its NAICS code (so the intake's NAICS check can't be made), or a retry after
+  // the code was refused making a second account.
+  it("puts the pre-check's answers on a new account, with the industry's code, and goes on from a refusal without a second account", async () => {
+    const saved = { id: "a9", version: 1, name: "Acme Bakery", tradeName: null, website: null, phone: null, street: null, city: null, state: "OR", postalCode: null, industry: "Retail Bakeries", employees: 45, statesOfOperation: ["OR"], currentProvider: null };
+    createAccount.mockResolvedValue(saved);
+    updateAccount.mockRejectedValueOnce(new Refusal("failed", "Couldn't save.")).mockResolvedValue({ conflict: false, account: { ...saved, version: 2 } });
+    addContact.mockResolvedValue({ contact: { id: "c9", firstName: "Lucia", lastName: "Ortega", isMain: true }, previousMain: null });
+    createOpportunity.mockResolvedValue({ id: "o9", version: 1, stage: "qualifying" });
+    const { user, dialog } = await open({ preCheck: { employees: "45", states: ["OR"], naicsCode: "311811", industry: "Retail Bakeries" } });
+    expect(within(dialog).getByRole("note")).toHaveTextContent("From your pre-check: 45 employees · OR · 311811 Retail Bakeries. These go on a new account; an account you already have keeps its own.");
+    await user.type(within(dialog).getByLabelText("Business name"), "Acme Bakery");
+    await user.click(within(dialog).getByRole("button", { name: "New account" }));
+    expect(within(dialog).getByLabelText("Employees")).toHaveValue("45");
+    expect(within(dialog).getByLabelText("State")).toHaveValue("OR");
+    await user.type(within(dialog).getByLabelText("Contact name"), "Lucia Ortega");
+    await user.type(within(dialog).getByLabelText("Contact email"), "lucia@acme.example");
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Start the quote" }));
+    await vi.waitFor(() => expect(onContinue).toHaveBeenCalledWith("o9"));
+    expect(createAccount).toHaveBeenCalledTimes(1);
+    expect(createAccount).toHaveBeenCalledWith("f1", expect.objectContaining({ employees: 45, industry: "Retail Bakeries", statesOfOperation: ["OR"] }));
+    expect(updateAccount).toHaveBeenLastCalledWith("f1", "a9", expect.objectContaining({ name: "Acme Bakery", state: "OR", employees: 45, industry: "Retail Bakeries", naicsCode: "311811", statesOfOperation: ["OR"] }), 1);
+    // The intake copies the account, so the code is on it before the intake starts.
+    expect(updateAccount.mock.invocationCallOrder[1]).toBeLessThan(startBrokerIntake.mock.invocationCallOrder[0]);
   });
 
   // Catches: Start the quote saving step 1 and stopping there, so the agent still has to find and press Start the intake on another screen (the extra hop this button removes).

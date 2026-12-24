@@ -235,11 +235,12 @@ As a broker, I want a PEO's unusual questions asked only when that PEO is chosen
 As a broker, I want to answer a few questions about an employer and see which of my PEOs' rules it meets, so that I know
 in two minutes whether a search is worth starting.
 - AC: it asks for headcount, states, industry (picked from the NAICS list), workers' comp class codes and the current experience mod. Each may be left blank, and a rule that needs a blank answer says "can't tell yet".
-- AC: the checks are `peoFit`'s, with the same wording and dates as after an intake, so the two never disagree on the same facts. Today `peoFit` reads class codes only from the census; it must take them from either.
+- AC: the checks are `peoFit`'s, with the same wording and dates as after an intake, so the two never disagree on the same facts. `peoFit` takes class codes from the census or, here, as typed.
 - AC: the firm's contracted PEOs come first, then the other listed ones; within each group PEOs are alphabetical. Nothing is ranked, and a PEO with no published profile says its rules aren't checked yet.
 - AC: it says it is a check against each PEO's published rules, not an answer from the PEO. It never says a PEO will quote.
-- AC: nothing is stored until the broker chooses "Start a quote", which carries the answers into New quote as the broker's own entries, for the employer to confirm.
+- AC: nothing is stored until the broker chooses "Start a quote", which carries the answers into New quote as the broker's own entries, for the employer to confirm. Built for headcount, states and industry; class codes and the mod have no place on an account, so the intake asks for them again (D-2541).
 - AC: only signed-in members of a firm can open it; the public site is unchanged.
+- Built: D-2536 to D-2541 (`docs/BROKER_CRM_BUILD.md`).
 
 **L-2.5 Cost estimates in the pre-check.** M · FS · needs L-2.4, QP-D12
 - AC: written once QP-D12 is decided. Health is never estimated.
@@ -533,6 +534,7 @@ certify.
 - AC: an owner marks each listed PEO as contracted or not contracted; until then it reads "Not said". Only the firm's members see it, never another firm, the PEO or the employer.
 - AC: Choose PEOs lists contracted PEOs first and starts with only those ticked, where they can be sent to; a firm that has said nothing sees today's behaviour.
 - AC: a send to a PEO marked not contracted warns that the firm may not be paid for it, and is never blocked.
+- Built: D-2530 to D-2535 (`docs/BROKER_CRM_BUILD.md`).
 
 **Q-2.1 The registration record.** M · BE · needs M-2.1
 As a broker, I want proof of when I submitted an employer to a PEO.

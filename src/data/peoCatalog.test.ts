@@ -265,3 +265,19 @@ describe("cleanPeoName", () => {
   });
 });
 
+
+describe("peoFit for the pre-check (L-2.4), with typed class codes in place of a census", () => {
+  const p = withRules("Example PEO", { excludedClassCodes: ["5551"], excludedIndustries: ["roofing"], excludedIndustryCodes: { roofing: ["5551"] }, minEnrolmentPercent: 60 } as Partial<EligibilityRules>);
+  const typed = (...classCodes: string[]) => Object.fromEntries(peoFit(withCount(null), p, TODAY, { classCodes }).map((c) => [c.rule, brief(c)]));
+
+  // Catches: a check with no intake speaking of a census or an intake the employer doesn't have, or a typed code not compared.
+  it("compares the typed codes, and speaks of the employer", () => {
+    const hit = typed("5551", "8810");
+    expect(hit.excluded_class_codes).toEqual(["does_not_meet", "Example PEO excludes class code 5551, which this employer has."]);
+    expect(hit.excluded_industries).toEqual(["does_not_meet", "Example PEO won't take roofing (class code 5551); this employer has 5551."]);
+    expect(typed("8810").excluded_class_codes).toEqual(["meets", "Example PEO excludes class code 5551; none is one of this employer's (8810)."]);
+    expect(typed().excluded_class_codes).toEqual(["unknown", "Example PEO excludes class code 5551; this employer's class codes aren't given yet."]);
+    expect(typed().min_enrolment_percent[1]).toContain("this check doesn't ask how many are eligible or how many will enrol.");
+    expect(JSON.stringify([hit, typed("8810"), typed()])).not.toMatch(/census|intake/);
+  });
+});

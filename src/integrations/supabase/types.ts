@@ -1438,6 +1438,12 @@ export type Database = {
         Returns: Json
       }
       remove_firm_market_contact: { Args: { p_firm_id: string; p_contact_id: number }; Returns: undefined }
+      // Contracts (20261224090000, Q-1.3): which PEOs and carriers a firm has a contract with. A null p_contracted takes back what was said.
+      firm_market_contracts_list: { Args: { p_firm_id: string }; Returns: Json }
+      set_firm_market_contract: {
+        Args: { p_firm_id: string; p_peo_id: number; p_contracted: boolean | null; p_partner_code: string | null; p_referral_tool: string | null }
+        Returns: undefined
+      }
       request_market: {
         Args: { p_firm_id: string; p_name: string; p_line: string; p_contact_name: string | null; p_contact_email: string | null; p_note: string | null }
         Returns: Json

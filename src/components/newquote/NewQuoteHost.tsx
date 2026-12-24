@@ -6,6 +6,7 @@ import { useWorkspace } from "@/components/workspace/useWorkspace";
 import { NewQuoteDialog } from "./NewQuoteDialog";
 import { backgroundOf, useRealLocation } from "./BackgroundRoutes";
 import { useNavigate } from "react-router-dom";
+import { carriedIn } from "@/data/preCheck";
 
 // Draws New quote when the browser's address is its own (D-1709). It sits in the workspace shell, beside the page, so it has the firm; the page beneath is whatever
 // the routes were matched with (BackgroundRoutes).
@@ -29,7 +30,7 @@ export function NewQuoteHost() {
   if (opportunity === undefined || !firm) return null;
   // Start the quote: the address moves to the opportunity step 1 made, keeping the page beneath, so Save and close on step 2 still returns to it.
   const onContinue = (opportunityId: string) => navigate(`${NEW_QUOTE_PATH}/${opportunityId}`, { replace: true, state: real.state });
-  return <NewQuoteDialog firmId={firm.id} person={person} opportunityId={opportunity ?? undefined} onContinue={onContinue} onClose={(closed) => {
+  return <NewQuoteDialog firmId={firm.id} person={person} opportunityId={opportunity ?? undefined} preCheck={carriedIn(real.state)} onContinue={onContinue} onClose={(closed) => {
     // The dialog reads the opportunity under its own query keys, so what it did to it (an intake started, PEOs chosen) isn't on the page beneath until that page asks again: closed without a reload,
     // the opportunity's page would still say "No intake yet" and offer Start the quote. The opportunity is the one step 1 made, else the one the address names.
     const touched = closed?.opportunityId ?? opportunity;

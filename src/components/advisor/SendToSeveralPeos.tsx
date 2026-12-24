@@ -1,10 +1,11 @@
-import { useContext, useEffect, useId, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import MailboxForWriting from "@/components/mailbox/MailboxForWriting";
 import { useFirstSend } from "@/components/mailbox/useFirstSend";
 import { failureWords } from "@/components/workspace/form";
 import { WorkspaceContext } from "@/components/workspace/workspaceContext";
 import { MARKET_WORDS, type QuoteLine } from "@/data/lines";
+import { contractedFirst, contractLine, contractWith, notContractedWords, referralToolWords, startTicked, type FirmMarketContract } from "@/data/firmContracts";
 import { fillTemplate } from "@/data/messageTemplates";
 import { FIT_WORDS, NOT_MET_NOTE, fitOutcome, peoFit, type FitStatus, type PeoRecord } from "@/data/peoCatalog";
 import { groupByCompleteness, type CertifiedVersion, type PeoCompletenessEntry } from "@/data/peoCompleteness";
@@ -17,6 +18,7 @@ import { bundleSummary, planBundle, type BundleSource } from "@/data/submissionB
 import { peoLinkIssuer } from "@/lib/peoLinkIssuer";
 import { loadPeoSendContext, sendToPeo, type PeoSendContext } from "@/lib/peoSendApi";
 import { fetchFirmApprovedToSend } from "@/lib/firmApi";
+import { loadFirmMarketContracts } from "@/lib/marketApi";
 import { firmTemplatesOrNone } from "@/lib/templatesApi";
 import { loadPeoAuthorizations, type PeoAuthorizationState } from "@/lib/peoAuthorizationsApi";
 import { loadRegisteredElsewhere, type RegisteredElsewhere } from "@/lib/peoRegistrationsApi";
@@ -113,20 +115,31 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
   const { beforeSend, choice } = useFirstSend({ returnTo: p.returnTo });
   const today = localToday();
   const groups = groupByCompleteness(p.certified.intake, p.certified.documents, p.catalog);
-  const choices: Choice[] = [...groups.complete, ...groups.missing]
+  // Q-1.3: what the firm said of its own contracts; none until read, or when they can't be, which changes nothing.
+  const [contracts, setContracts] = useState<FirmMarketContract[]>([]);
+  // Once the agent ticks for themselves, what is read later about contracts moves no tick.
+  const tickedByHand = useRef(false);
+  const unordered: Choice[] = [...groups.complete, ...groups.missing]
     .map((entry) => {
       const missing = entry.completeness.toQuote.map((i) => i.label);
       const checks = peoFit(p.certified.intake.data, entry.peo, today);
       const notMet = checks.filter((c) => c.status === "does_not_meet").map((c) => `${FIT_WORDS[c.status]} · ${c.label}`);
       const outcome = fitOutcome(checks);
       return { peo: entry.peo.name, entry, missing, notMet, ready: missing.length + notMet.length === 0, fit: { outcome, reason: checks.find((c) => c.status === outcome)?.sentence ?? null } };
-    })
-    .sort((a, b) => a.peo.localeCompare(b.peo));
+    });
+  const choices = contractedFirst(unordered, (c) => c.entry.peo, contracts);
+  const contractOf = (c: Choice) => contractWith(contracts, c.entry.peo);
   const [ticked, setTicked] = useState<string[]>(() => choices.filter((c) => c.ready).map((c) => c.peo));
   const sentOn = (peo: string): string | undefined => Object.entries(p.alreadySent ?? {}).find(([name]) => name.toLowerCase() === peo.toLowerCase())?.[1];
-  const toggle = (peo: string) => setTicked((now) => (now.includes(peo) ? now.filter((x) => x !== peo) : [...now, peo]));
+  const toggle = (peo: string) => {
+    tickedByHand.current = true;
+    setTicked((now) => (now.includes(peo) ? now.filter((x) => x !== peo) : [...now, peo]));
+  };
   const chosen = choices.filter((c) => ticked.includes(c.peo));
-  const peoNames = choices.map((c) => c.peo).join("\n");
+  // Of the unordered list, so that reading the contracts (which only reorders) reads nothing again.
+  const peoNames = unordered.map((c) => c.peo).join("\n");
+  const offered = useRef<{ id?: number; name: string }[]>([]);
+  offered.current = unordered.map((c) => ({ id: c.entry.peo.id, name: c.peo }));
 
   useEffect(() => {
     if (!open) return;
@@ -140,6 +153,14 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
     }, () => undefined);
     // Unread, nothing is said and nothing waits on it: the database refuses a send from a firm that isn't approved.
     if (firmId) fetchFirmApprovedToSend(firmId).then((yes) => !cancelled && setFirmApproved(yes), () => undefined);
+    // Q-1.3: those the firm has a contract with come first, and it starts with only those ticked. Unread, the list is as it was before there were contracts.
+    if (firmId) {
+      loadFirmMarketContracts(firmId).then(({ contracts: said }) => {
+        if (cancelled) return;
+        setContracts(said);
+        if (!tickedByHand.current) setTicked((now) => startTicked(now, offered.current, said));
+      }, () => undefined);
+    }
     // BR-3.5: the one note opens with the firm's own text when it has any, never over words already typed. It goes to several, so it names no one market.
     void firmTemplatesOrNone(firmId ?? null).then((t) => {
       if (cancelled || !t.send) return;
@@ -274,6 +295,8 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
                   <input type="checkbox" checked={ticked.includes(c.peo)} disabled={!!authorizations && stateOf(c) !== "authorized"} onChange={() => toggle(c.peo)} />
                   <span className="font-medium">{c.peo}</span>
                 </label>
+                {contractLine(contractOf(c)) && <p className="text-xs">{contractLine(contractOf(c))}</p>}
+                {referralToolWords(contractOf(c), c.peo) && <p className="text-xs">{referralToolWords(contractOf(c), c.peo)}</p>}
                 {sentOn(c.peo) && <p className="text-xs">{alreadySentWords(formatDay(sentOn(c.peo)!))}</p>}
                 <p className="text-xs">{`${FIT_WORDS[c.fit.outcome]}${c.fit.reason ? ` · ${c.fit.reason}` : ""}`}</p>
                 {stateOf(c) && <p className="text-xs">{STATE_WORDS[stateOf(c)!]}</p>}
@@ -324,6 +347,8 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
               const plan = planBundle(sourceOf(c));
               const items = plan.missing.map((m) => m.label);
               const stop = stopOf(c);
+              const notContracted = notContractedWords(contractOf(c), c.peo);
+              const tool = referralToolWords(contractOf(c), c.peo);
               const registered = registeredElsewhereWords(elsewhere, c.peo, p.line);
               return (
                 <li key={c.peo}>
@@ -334,6 +359,9 @@ const SendToSeveralPeos = (p: SendToSeveralPeosProps) => {
                     <p className="text-xs">{bundleSummary(plan)}</p>
                     <p className="text-xs">{`Open items: ${items.length > 0 ? items.join("; ") : "none"}`}</p>
                     {c.notMet.length > 0 && <p className="text-xs text-warning">{`${c.notMet.join("; ")}. ${NOT_MET_NOTE}`}</p>}
+                    {contractOf(c)?.partnerCode && <p className="text-xs">{`Your firm's code there: ${contractOf(c)?.partnerCode}`}</p>}
+                    {tool && <p role="note" className="text-xs text-warning">{tool}</p>}
+                    {notContracted && <p role="note" className="text-xs text-warning">{notContracted}</p>}
                     {registered && <p role="note" className="text-xs text-warning">{registered}</p>}
                     {stop && <p className="text-xs text-destructive">{`Won't be sent: ${stop}`}</p>}
                   </article>
