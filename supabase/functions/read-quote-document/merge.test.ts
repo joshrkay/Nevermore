@@ -146,3 +146,15 @@ describe("mergeQuoteProposals: naming the file", () => {
     expect(merged.sources).toEqual({ startOn: "a.pdf, Page 1" });
   });
 });
+
+describe("mergeQuoteProposals: what a fee includes (ADR 0038)", () => {
+  it("is taken from the file that says it, and left out with both said when two files differ", () => {
+    const fee = reading("fee.pdf", { draft: { adminFee: 24, adminFeeBasis: "percent_of_payroll" }, sources: { adminFee: "Page 1" } });
+    const terms = reading("terms.pdf", { draft: { feeIncludes: ["payroll_taxes", "medical"] }, sources: { feeIncludes: "Page 4" } });
+    const other = reading("letter.pdf", { draft: { feeIncludes: ["payroll_taxes"] }, sources: {} });
+    expect(mergeQuoteProposals([fee, terms])).toMatchObject({ draft: { adminFee: 24, feeIncludes: ["payroll_taxes", "medical"] }, sources: { feeIncludes: "terms.pdf, Page 4" }, conflicts: [] });
+    const differ = mergeQuoteProposals([fee, terms, other]);
+    expect(differ.draft).not.toHaveProperty("feeIncludes");
+    expect(differ.conflicts).toEqual([{ figure: "feeIncludes", line: null, values: [{ value: { feeIncludes: ["payroll_taxes", "medical"] }, source: "terms.pdf, Page 4" }, { value: { feeIncludes: ["payroll_taxes"] }, source: "letter.pdf" }] }]);
+  });
+});

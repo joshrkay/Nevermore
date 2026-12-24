@@ -334,6 +334,10 @@ _Avoid_: imported quote, external quote, manual quote
 A broker's note on a **Comparison**, kept with the opportunity: about the whole comparison, one PEO's column, or one cost area of it, marked **internal** or **for the client**. Written through one function, by anyone who may see the account, never on an archived account or in a closing firm's read-only days; never edited or deleted. Showing a note marked for the client to the prospect is N-3.3, not built.
 _Avoid_: quote note (a **Quote request note** is the record of a call or an email with a PEO), comment
 
+**Bundled fee** (code: `fee_includes`, `QUOTE_FEE_INCLUDES`; ADR 0038, D-2660 to D-2665):
+An administrative fee that already holds other costs: the employer's payroll taxes, state unemployment tax, workers' comp or the employer's share of medical. The quote says which. A cost it holds is never counted again in the **Annual total**.
+_Avoid_: all-in rate, composite rate (a composite is one overall percentage worked out from several groups' percentages)
+
 **Annual total** (code: `annualTotal`, `QuoteComparison`; N-3.1, D-2450 to D-2458):
 What a quote costs the employer in a year, worked out from the intake's **certification** in force and the quote, with the arithmetic in words. It counts only the cost areas that can be worked out, says which it counts and which it does not, and is never 0 for a quote that gives nothing to work out. Not a price the PEO has committed to.
 

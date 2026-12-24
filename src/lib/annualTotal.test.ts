@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { annualTotal, currentCosts, type ComparisonBasis } from "./annualTotal";
+import { annualTotal, areasIn, currentCosts, showsPayrollTaxes, type ComparisonBasis } from "./annualTotal";
 import type { ComparedQuote } from "@/lib/quoteComparisonApi";
 
 // The annual total of a quote and the current costs (N-3.1, D-778 built). Each figure is worked out from the certified intake's sums and the quote, shown with its
@@ -225,5 +225,87 @@ describe("the same class code or plan in another letter case", () => {
       basis({ tiers: { EE: 10, "EE+SP": 0, "EE+CH": 0, FAM: 1, WAIVE: 0, unknown: 0 } }));
     expect(r.total).toBe((10 * 600 + 1800) * 12);
     expect(r.counted[0].working).toBe("Gold PPO: 12 months × (10 × $600.00 employee only + 1 × $1,800.00 family) = $93,600.00");
+  });
+});
+
+// Three quotes for one bakery of 24, laid out as PEOs lay them out: one bundled percentage, one itemized, one fee per employee (ADR 0038). The figures are made up.
+describe("a fee that already holds other costs", () => {
+  const bakery = basis({
+    employees: 24, contractors: 0, payroll: 1_320_000,
+    byClass: [{ state: "AZ", classCode: "2003", employees: 15, payroll: 870_000 }, { state: "AZ", classCode: "8810", employees: 9, payroll: 450_000 }],
+    tiers: { EE: 11, "EE+SP": 4, "EE+CH": 3, FAM: 4, WAIVE: 2, unknown: 0 },
+  });
+  const plan = (name: string, [ee, sp, ch, fam]: number[]) => [
+    { plan: name, tier: "employee_only", monthly: ee }, { plan: name, tier: "employee_spouse", monthly: sp }, { plan: name, tier: "employee_children", monthly: ch }, { plan: name, tier: "family", monthly: fam },
+  ];
+  const comp = (bake: number, office: number) => [{ state: "AZ", classCode: "2003", rate: bake }, { state: "AZ", classCode: "8810", rate: office }];
+  const bundled = quote({
+    adminFee: 24.04, adminFeeBasis: "percent_of_payroll", feeIncludes: ["payroll_taxes", "unemployment", "workers_comp", "medical"], medicalRatesAre: "employee_share",
+    oneOffFees: [{ name: "Enrollment", amount: 1_500 }], medical: plan("Choice PPO", [183, 366, 329.4, 530.7]),
+  });
+  const itemized = quote({ adminFee: 2.9, adminFeeBasis: "percent_of_payroll", workersComp: comp(2.8, 0.2), unemployment: [{ state: "AZ", charge: "peo_rate", rate: 2.1 }], medical: plan("Gold PPO", [600, 1200, 1080, 1740]) });
+  const all = { payrollTaxes: true };
+
+  // Catches: the bundled quote standing $106,000 above the itemized one because it alone counts the payroll taxes.
+  it("is set beside quotes that count the same costs: the payroll taxes are added to the ones that leave them out", () => {
+    expect(showsPayrollTaxes([bundled, itemized, null])).toBe(true);
+    const a = annualTotal(bundled, "peo", bakery, all);
+    // 24.04% of 1,320,000, the enrollment fee, and 12 × (11 × 183 + 4 × 366 + 3 × 329.40 + 4 × 530.70) from the employees.
+    expect(a.counted.map((p) => [p.area, p.amount])).toEqual([["admin_fee", 317_328], ["one_off_fees", 1_500], ["medical", 79_056]]);
+    expect(a.total).toBe(397_884);
+    expect(a.covered).toEqual(["payroll_taxes", "unemployment", "workers_comp", "medical"]);
+    const b = annualTotal(itemized, "peo", bakery, all);
+    const taxes = b.counted.find((p) => p.area === "payroll_taxes")!;
+    // 7.65% of 1,320,000 = 100,980, and 24 × 42 = 1,008.
+    expect(taxes.amount).toBe(101_988);
+    expect(taxes.working).toContain("An estimate");
+    expect(b.total! - annualTotal(itemized, "peo", bakery).total!).toBeCloseTo(101_988, 2);
+    // State unemployment tax is in one fee and can't be worked out for the other, so it is what still differs.
+    const [inA, inB] = [areasIn(a), areasIn(b)];
+    expect([...inA].filter((x) => !inB.has(x)).sort()).toEqual(["one_off_fees", "unemployment"]);
+  });
+
+  // Catches: every comparison made before this one changing its totals.
+  it("changes nothing where no quote's fee holds the payroll taxes", () => {
+    expect(showsPayrollTaxes([itemized, quote()])).toBe(false);
+    expect(annualTotal(itemized, "peo", bakery).counted.map((p) => p.area)).toEqual(["admin_fee", "workers_comp", "medical"]);
+    expect(annualTotal(itemized, "peo", bakery).covered).toEqual([]);
+  });
+
+  // Catches: a cost paid once in the fee and once again from the rates the PEO lists for information.
+  it("never adds workers' comp or unemployment the fee holds, though the quote lists their rates", () => {
+    const r = annualTotal({ ...bundled, workersComp: comp(2.8, 0.2), unemployment: [{ state: "AZ", charge: "peo_rate", rate: 2.1 }] }, "peo", bakery, all);
+    expect(r.total).toBe(397_884);
+    expect(r.uncounted).toEqual([]);
+  });
+
+  // Catches: the employer's share counted twice, or a total that leaves out one side of the premium and says nothing.
+  it("counts medical only when the fee and the rates add up to all of it", () => {
+    const medical = (over: Partial<ComparedQuote>) => annualTotal({ ...bundled, ...over }, "peo", bakery, all);
+    for (const [over, why] of [
+      [{ medicalRatesAre: "full_premium" }, /count it twice/], [{ medicalRatesAre: null }, /count it twice/], [{ medical: null, medicalRatesAre: null }, /doesn't say what employees pay/],
+      [{ feeIncludes: ["payroll_taxes"] }, /doesn't give the employer's share/],
+    ] as [Partial<ComparedQuote>, RegExp][]) {
+      const r = medical(over);
+      expect(areas(r)).not.toContain("medical");
+      expect(r.uncounted.find((p) => p.area === "medical")!.why).toMatch(why);
+      expect(areasIn(r).has("medical")).toBe(false);
+    }
+  });
+
+  // Catches: costs said to be in a fee that itself could not be worked out, or taxes worked out on a payroll that is short.
+  it("says nothing is held by a fee it can't count, and doesn't work out taxes without a whole payroll", () => {
+    const short = { ...bakery, withoutSalary: 2 };
+    expect(annualTotal(bundled, "peo", short, all).covered).toEqual([]);
+    expect(annualTotal(bundled, "peo", short, all).uncounted.map((p) => p.area)).toEqual(["admin_fee"]);
+    expect(annualTotal(itemized, "peo", short, all).uncounted.map((p) => p.area)).toContain("payroll_taxes");
+  });
+
+  // Catches: today's costs left without the taxes the quotes beside them show, so staying put looks cheaper.
+  it("adds the payroll taxes to the current costs too, on a PEO search only", () => {
+    const now = { ...bakery, current: { ...bakery.current, wcAnnualPremium: 20_000 } };
+    expect(currentCosts(now, "peo", all)!.total).toBe(121_988);
+    expect(currentCosts(now, "peo")!.total).toBe(20_000);
+    expect(currentCosts(now, "workers_comp", all)!.total).toBe(20_000);
   });
 });

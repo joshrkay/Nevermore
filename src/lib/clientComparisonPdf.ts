@@ -3,7 +3,7 @@ import { formatDay, quoteStatusLabel, today } from "@/data/accountPage";
 import { CLIENT_COMPARISON_NOTICE, DRAFT_WORDING_NOTICE, WORDING_IS_DRAFT } from "@/data/legalWording";
 import { AREA_LABELS, QUOTE_LINE_AREAS } from "@/data/lines";
 import { quoteKindLabel } from "@/data/quoteRequests";
-import { annualTotal, currentCosts, dollars, type AnnualTotal } from "@/lib/annualTotal";
+import { annualTotal, areasIn, currentCosts, dollars, showsPayrollTaxes, TOTAL_LABELS, type AnnualTotal } from "@/lib/annualTotal";
 import { areaWords, columnKey, type ColumnKey } from "@/lib/comparisonWords";
 import { PACKET_STYLE, pdfSafe } from "@/lib/manuscriptPdf";
 import type { ComparedQuote, ComparisonColumn, ComparisonNote, QuoteComparison } from "@/lib/quoteComparisonApi";
@@ -50,9 +50,11 @@ export function buildClientComparisonPdf(input: ClientComparisonInput, opts: { g
   const on = opts.generatedOn ?? new Date();
   const quoted = comparison.columns.filter((c): c is Quoted => c.quote !== null && chosen.includes(columnKey(c)));
   if (quoted.length === 0) throw new Error("Choose at least one quote.");
-  const now = basis ? currentCosts(basis, line) : null;
+  // Of every quote on the broker's screen, so a total here is the one they saw there, whichever quotes go in.
+  const options = { payrollTaxes: showsPayrollTaxes(comparison.columns.map((c) => c.quote)) };
+  const now = basis ? currentCosts(basis, line, options) : null;
   const current: Column | null = now && { name: "Current costs", sub: "From your certified intake", status: null, total: now, quote: null };
-  const columns: Column[] = quoted.map((c) => ({ name: c.peoName, sub: null, status: c.status === "quoted" ? null : quoteStatusLabel(c.status), quote: c.quote, total: basis ? annualTotal(c.quote, line, basis) : null }));
+  const columns: Column[] = quoted.map((c) => ({ name: c.peoName, sub: null, status: c.status === "quoted" ? null : quoteStatusLabel(c.status), quote: c.quote, total: basis ? annualTotal(c.quote, line, basis, options) : null }));
 
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter", compress: opts.compress !== false });
   pdf.setProperties({ title: pdfSafe(`Quote comparison — ${employer}`), author: pdfSafe(firmName), creator: "Nevermore" });
@@ -119,13 +121,13 @@ export function buildClientComparisonPdf(input: ClientComparisonInput, opts: { g
     { label: "Proposed start", cell: (c) => [!c.quote ? "—" : c.quote.proposedStartOn ? formatDay(c.quote.proposedStartOn) : "Not given"] },
     // The totals lead the cost areas, so the first page answers the first question however long the medical rates run.
     { label: "Annual total", bold: true, cell: (c) => [c.total?.total == null ? "Not worked out" : dollars(c.total.total)] },
-    { label: "The total counts", cell: (c) => [c.total?.counted.map((p) => AREA_LABELS[p.area]).join(", ") || "—"] },
+    { label: "The total counts", cell: (c) => [c.total?.counted.map((p) => TOTAL_LABELS[p.area]).join(", ") || "—", ...(c.total?.covered.length ? [`In the fee: ${c.total.covered.map((a) => TOTAL_LABELS[a]).join(", ")}`] : [])] },
     {
       // Every area the total leaves out, the ones the quote does not give among them: a low total from a quote that says little must not read as a cheap one.
       label: "The total leaves out",
       cell: (c) => {
         if (!c.total) return ["—"];
-        const counted = new Set(c.total.counted.map((p) => p.area));
+        const counted = areasIn(c.total);
         const money = QUOTE_LINE_AREAS[line].filter((a) => a !== "experience_mod" && a !== "minimum_premium");
         // On a carrier's quote the premium and its rates are one cost, so either stands for both.
         const has = (a: (typeof money)[number]) => counted.has(a) || (line === "workers_comp" && ((a === "workers_comp" && counted.has("annual_premium")) || (a === "annual_premium" && counted.has("workers_comp"))));
@@ -204,8 +206,8 @@ export function buildClientComparisonPdf(input: ClientComparisonInput, opts: { g
     heading("How the annual totals are worked out");
     for (const c of worked) {
       paragraph(c.name, 9, "bold");
-      for (const p of c.total!.counted) paragraph(`${AREA_LABELS[p.area]}: ${p.working}`, SIZE);
-      for (const p of c.total!.uncounted) paragraph(`${AREA_LABELS[p.area]} is not counted: ${p.why}.`, SIZE, "normal", MUTED);
+      for (const p of c.total!.counted) paragraph(`${TOTAL_LABELS[p.area]}: ${p.working}`, SIZE);
+      for (const p of c.total!.uncounted) paragraph(`${TOTAL_LABELS[p.area]} is not counted: ${p.why}.`, SIZE, "normal", MUTED);
       y += 2;
     }
   }

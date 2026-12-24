@@ -6,7 +6,7 @@ import { formatDay, today } from "@/data/accountPage";
 import { CLIENT_COMPARISON_NOTICE, DRAFT_WORDING_NOTICE, QUOTE_PAY_DISCLOSURE, quoteChoiceText, WORDING_IS_DRAFT } from "@/data/legalWording";
 import { AREA_LABELS, MARKET_WORDS, QUOTE_LINE_AREAS, type QuoteLine } from "@/data/lines";
 import { quoteKindLabel } from "@/data/quoteRequests";
-import { annualTotal, dollars } from "@/lib/annualTotal";
+import { annualTotal, areasIn, dollars, showsPayrollTaxes } from "@/lib/annualTotal";
 import { chooseQuote, getMyQuotes, type MyPeoState, type MyQuotes as Quotes, type SharedQuote } from "@/lib/clientQuotesApi";
 import { areaWords } from "@/lib/comparisonWords";
 
@@ -30,6 +30,7 @@ function SharedQuotes({ line, comparison, choose }: {
   choose: ((c: SharedQuote) => React.ReactNode) | null;
 }) {
   const { basis, columns, notes } = comparison;
+  const options = { payrollTaxes: showsPayrollTaxes(columns.map((c) => c.quote)) };
   const rows: { label: string; cell: (c: SharedQuote) => React.ReactNode }[] = [
     { label: "What it is", cell: (c) => quoteKindLabel(c.quote.kind) },
     { label: "Expires", cell: (c) => (!c.quote.expiresOn ? "Not given" : expired(c) ? <span className="text-destructive">Expired {formatDay(c.quote.expiresOn)}</span> : formatDay(c.quote.expiresOn)) },
@@ -45,13 +46,14 @@ function SharedQuotes({ line, comparison, choose }: {
     {
       label: "Annual total",
       cell: (c) => {
-        const t = basis && annualTotal(c.quote, line, basis);
+        const t = basis && annualTotal(c.quote, line, basis, options);
         if (!t || t.total === null) return <span className="text-muted-foreground">Not worked out</span>;
-        const counted = new Set(t.counted.map((p) => p.area));
+        const counted = areasIn(t);
         const left = QUOTE_LINE_AREAS[line].filter((a) => !counted.has(a));
         return (
           <>
             <span className="font-medium">{dollars(t.total)}</span>
+            {counted.has("payroll_taxes") && <span className="block text-xs text-muted-foreground">Includes your employer payroll taxes</span>}
             {left.length > 0 && <span className="block text-xs text-muted-foreground">Leaves out: {left.map((a) => AREA_LABELS[a].toLowerCase()).join(", ")}</span>}
           </>
         );

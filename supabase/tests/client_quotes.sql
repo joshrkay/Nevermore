@@ -241,9 +241,13 @@
 \i supabase/migrations/20261224090000_client_comparison.sql
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
 \i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
+\i supabase/migrations/20261224120000_brought_quotes.sql
 \i supabase/migrations/20261225090000_packet_firm.sql
 \i supabase/migrations/20261225100000_bundle_link_answers.sql
 \i supabase/migrations/20261226090000_client_quotes.sql
+\i supabase/migrations/20261226100000_peo_portal.sql
+\i supabase/migrations/20261226110000_closing_plan_brought_quotes.sql
+\i supabase/migrations/20261227090000_quote_fee_includes.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -411,7 +415,8 @@ DECLARE made bigint;
 BEGIN
   PERFORM pg_temp.as_user('acme_agent', 'acme-brokers');
   made := (public.record_quote(p_quote_request_id => pg_temp.qr(peo), p_kind => 'firm_offer', p_received_on => current_date, p_expires_on => expires,
-    p_admin_fee => fee, p_admin_fee_basis => 'per_employee_per_month', p_note => 'Secret note') ->> 'id')::bigint;
+    p_admin_fee => fee, p_admin_fee_basis => 'per_employee_per_month', p_note => 'Secret note',
+    p_medical => '[{"plan": "Gold", "tier": "family", "monthly": 530}]', p_fee_includes => ARRAY['payroll_taxes', 'medical'], p_medical_rates_are => 'employee_share') ->> 'id')::bigint;
   PERFORM pg_temp.as_owner();
   RETURN made;
 END $$;
@@ -487,6 +492,15 @@ BEGIN
   r := pg_temp.seen();
   PERFORM pg_temp.is(jsonb_array_length(r -> 'comparison' -> 'columns'), 1, 'only the quote picked');
   PERFORM pg_temp.is((r #>> '{comparison,columns,0,quote,admin_fee}')::numeric, 40::numeric, 'with its figures');
+  -- Catches: the employer's or the broker's total counting costs the other's leaves out, because one read drops what the fee includes (ADR 0038).
+  PERFORM pg_temp.is(r #> '{comparison,columns,0,quote,fee_includes}', '["payroll_taxes", "medical"]'::jsonb, 'what its fee includes');
+  PERFORM pg_temp.is(r #>> '{comparison,columns,0,quote,medical_rates_are}', 'employee_share', 'and what its medical rates are');
+  PERFORM pg_temp.as_user('acme_agent', 'acme-brokers');
+  PERFORM pg_temp.is((SELECT (c #> '{quote,fee_includes}')::text || (c #>> '{quote,medical_rates_are}') FROM jsonb_array_elements(public.opportunity_quote_comparison(pg_temp.id('acme'), pg_temp.opp('reyes')) -> 'columns') c
+    WHERE c ->> 'peo_name' = 'TriNet'), '["payroll_taxes", "medical"]employee_share', 'the broker reads the same');
+  PERFORM pg_temp.is(left(pg_temp.refusal(format('SELECT public.record_quote(p_quote_request_id => %s, p_kind => %L, p_fee_includes => %L)', pg_temp.qr('TriNet'), 'estimate', '{medical}')), 6), '22023:', 'nothing is included in no fee');
+  PERFORM pg_temp.is(left(pg_temp.refusal(format('SELECT public.record_quote(p_quote_request_id => %s, p_kind => %L, p_medical_rates_are => %L)', pg_temp.qr('TriNet'), 'estimate', 'full_premium')), 6), '22023:', 'nothing is said of no rates');
+  PERFORM pg_temp.as_owner();
   PERFORM pg_temp.is((SELECT jsonb_agg(n ->> 'body') FROM jsonb_array_elements(r -> 'comparison' -> 'notes') n), '["Includes safety visits"]'::jsonb, 'its client note alone');
   PERFORM pg_temp.is(r::text LIKE '%Secret note%' OR r::text LIKE '%Pays us more%' OR r::text LIKE '%About Justworks%', false, 'nothing internal');
   PERFORM pg_temp.is(r #> '{comparison,basis}' <> 'null'::jsonb, true, 'and what the totals are worked out from');

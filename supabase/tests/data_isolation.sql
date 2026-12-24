@@ -302,6 +302,8 @@
 \i supabase/migrations/20261225100000_bundle_link_answers.sql
 \i supabase/migrations/20261226090000_client_quotes.sql
 \i supabase/migrations/20261226100000_peo_portal.sql
+\i supabase/migrations/20261226110000_closing_plan_brought_quotes.sql
+\i supabase/migrations/20261227090000_quote_fee_includes.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1603,7 +1605,7 @@ INSERT INTO callable VALUES
                                                                      'SELECT public.advisor_record_quote_send(%1$L, ''Justworks'', NULL)', 'recording a send to a PEO'),
   ('advisor_update_quote_request(p_quote_request_id bigint, p_status text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee_pepm numeric, p_note text, p_decline_reason text, p_decline_words text)', 'advisor',
                                                                      'SELECT public.advisor_update_quote_request(0, ''declined'')', 'recording a PEO''s answer'),
-  ('record_quote(p_quote_request_id bigint, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric)', 'advisor',
+  ('record_quote(p_quote_request_id bigint, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric, p_fee_includes text[], p_medical_rates_are text)', 'advisor',
                                                                      'SELECT public.record_quote(0, ''estimate'')', 'recording a quote a PEO or a carrier returned, with its whole offer, of the shape its line''s quotes have (ADR 0029)'),
   ('attach_quote_document(p_quote_id bigint, p_attachment_id bigint)', 'advisor',
                                                                      'SELECT public.attach_quote_document(0, 0)', 'naming a stored mail file as a quote''s document (N-2.2)'),
@@ -1873,7 +1875,7 @@ INSERT INTO callable VALUES
    'a current member of the firm (or a support session at its address) who may see the opportunity''s account, by level, reads one column for each of its quote requests, alphabetical, with the PEO''s current quote (the newest) and the notes on the comparison; PT404, one answer, for an opportunity that is not there, is another firm''s or may not be seen'),
   ('brought_quotes_list(p_firm_id uuid, p_opportunity_id uuid)', 'own', NULL,
    'a current member of the firm (or a support session at its address) who may see the opportunity''s account, by level, reads the quotes the firm already had and put on it; PT404 for an opportunity that is not there, is another firm''s or may not be seen'),
-  ('save_brought_quote(p_firm_id uuid, p_opportunity_id uuid, p_peo_name text, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric, p_file_names text[])', 'own', NULL,
+  ('save_brought_quote(p_firm_id uuid, p_opportunity_id uuid, p_peo_name text, p_kind text, p_received_on date, p_expires_on date, p_start_on date, p_admin_fee numeric, p_admin_fee_basis text, p_one_off_fees jsonb, p_workers_comp jsonb, p_unemployment jsonb, p_medical jsonb, p_note text, p_annual_premium numeric, p_experience_mod numeric, p_minimum_premium numeric, p_file_names text[], p_fee_includes text[], p_medical_rates_are text)', 'own', NULL,
    'a current member of the firm the call acts for puts a quote the firm already had on an open opportunity they may see, replacing that PEO''s; 42501 for anyone who is no member of that firm, PT404 for another firm''s opportunity as for one that is not there'),
   ('remove_brought_quote(p_firm_id uuid, p_opportunity_id uuid, p_id bigint)', 'own', NULL,
    'a current member of the firm the call acts for takes one of those quotes off an open opportunity they may see; refused as save_brought_quote is'),
@@ -2753,11 +2755,11 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
    $$SELECT jsonb_typeof(public.opportunity_create_context({firm}, {acct}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
   ('opportunity_outcome', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.opportunity_outcome({firm}, {opp}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
   ('opportunity_quote_comparison', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.opportunity_quote_comparison({firm}, {opp}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
+  ('client_quotes_state', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.client_quotes_state({firm}, {opp}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
+  ('share_quotes_with_client', 'advisor', 'by_id', $$SELECT 'set' || public.share_quotes_with_client({firm}, {opp}, '{}')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$'),
   ('brought_quotes_list', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.brought_quotes_list({firm}, {opp}) -> 'quotes')$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:array$'),
   ('save_brought_quote', 'advisor', 'by_id', $$SELECT 'saved' || (public.save_brought_quote({firm}, {opp}, 'Probe PEO', 'estimate') > 0)::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:savedtrue$'),
   ('remove_brought_quote', 'advisor', 'by_id', $$SELECT 'removed' || public.remove_brought_quote({firm}, {opp}, 0)::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:removed$'),
-  ('client_quotes_state', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.client_quotes_state({firm}, {opp}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$'),
-  ('share_quotes_with_client', 'advisor', 'by_id', $$SELECT 'set' || public.share_quotes_with_client({firm}, {opp}, '{}')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$'),
   ('add_comparison_note', 'advisor', 'by_id',
    $$SELECT public.add_comparison_note({firm}, {opp}, NULL, NULL, 'internal', 'Probe note')::text$$, ARRAY['42501', 'PT404', 'P0002'], '"body": "Probe note"');
 
@@ -4949,9 +4951,6 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('opportunity_page', 'firm_scoped', 'a current member of the firm who may see the opportunity''s account (by level) reads its page; the one refusal, PT404, for another firm''s opportunity as for one that is not there (4e)'),
   ('opportunity_activity', 'firm_scoped', 'the same for a page of its calls, notes, tasks, quote requests'' events and record history (4e)'),
   ('opportunity_quote_comparison', 'firm_scoped', 'a current member of the firm who may see the opportunity''s account (by level) reads the comparison of its quotes and the notes on it; the one refusal, PT404, for another firm''s opportunity as for one that is not there (4e)'),
-  ('brought_quotes_list', 'firm_scoped', 'a current member of the firm who may see the opportunity''s account reads the quotes the firm already had and put on it; PT404 for another firm''s opportunity as for one that is not there (4e)'),
-  ('save_brought_quote', 'firm_scoped', 'a current member of the firm the call acts for puts such a quote on an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
-  ('remove_brought_quote', 'firm_scoped', 'a current member of the firm the call acts for takes such a quote off an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
   ('my_quotes', 'own', 'where the caller''s own intake''s quotes stand; null for everyone else, the intake''s firm included (supabase/tests/client_quotes.sql)'),
   ('choose_quote', 'own', 'the employer says which quote they want; refused for everyone else, the intake''s firm included (supabase/tests/client_quotes.sql)'),
   ('client_quotes_state', 'firm_scoped', 'a current member of the firm the call acts for reads what the employer of an opportunity they may see is shown; refused for another firm''s as for one that is not there (4e)'),
@@ -4970,6 +4969,9 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('client_quotes_opportunity', 'service_only', 'the check that the caller sees an opportunity, for the functions beside it; no API role can call it'),
   ('queue_client_quote_email', 'service_only', 'queues an email to an intake''s own employer, for the functions beside it; no API role can call it'),
   ('queue_client_quote_expiries', 'service_only', 'the daily job: warns an employer before a shared quote expires; only the service role can call it'),
+  ('brought_quotes_list', 'firm_scoped', 'a current member of the firm who may see the opportunity''s account reads the quotes the firm already had and put on it; PT404 for another firm''s opportunity as for one that is not there (4e)'),
+  ('save_brought_quote', 'firm_scoped', 'a current member of the firm the call acts for puts such a quote on an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
+  ('remove_brought_quote', 'firm_scoped', 'a current member of the firm the call acts for takes such a quote off an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
   ('add_comparison_note', 'firm_scoped', 'a current member of the firm the call acts for adds a note to the comparison of an opportunity they may see; refused for another firm''s opportunity as for one that is not there (4e)'),
   ('update_opportunity', 'firm_scoped', 'a current member of the firm the call acts for saves an opportunity''s own fields from a version, when the level rule gives it them; refused for another firm''s opportunity as for one that is not there (4e)');
 INSERT INTO fn_class (fn, class, why) VALUES

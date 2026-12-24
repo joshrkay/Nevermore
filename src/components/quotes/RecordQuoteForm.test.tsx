@@ -216,3 +216,37 @@ describe("RecordQuoteForm: one document (D-730)", () => {
     expect(advisor.uploadQuoteDocument).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("RecordQuoteForm: a fee that includes other costs (ADR 0038)", () => {
+  const open = (initial: object, more: object = {}) => render(<RecordQuoteForm request={request} mailFiles={[]} onRecorded={() => {}} onCancel={() => {}} initial={initial} {...more} />);
+  const save = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Save the quote" }));
+    await waitFor(() => expect(advisor.recordQuote).toHaveBeenCalledTimes(1));
+    return advisor.recordQuote.mock.calls[0][1];
+  };
+  const read = { kind: "estimate", adminFee: 24.04, adminFeeBasis: "percent_of_payroll", feeIncludes: ["payroll_taxes", "medical"], medical: [{ plan: "Gold", tier: "family", monthly: 530 }], medicalRatesAre: "employee_share" };
+
+  // Catches: what the reader found dropped by the form, unmarked, or not the broker's to change.
+  it("is filled from what was read, marked with its page, and saves what the broker leaves ticked", async () => {
+    open(read, { sources: { feeIncludes: "Page 2", medicalRatesAre: "Page 3" } });
+    expect(screen.getByRole("group", { name: "What this fee already includes" })).toHaveTextContent("Suggested, from Page 2");
+    expect(screen.getByLabelText("What the medical rates are")).toHaveAccessibleDescription("Suggested, from Page 3");
+    await userEvent.click(screen.getByLabelText("Workers' comp"));
+    await userEvent.click(screen.getByLabelText("The employer's share of medical"));
+    await userEvent.selectOptions(screen.getByLabelText("What the medical rates are"), "The full premium");
+    expect(await save()).toMatchObject({ feeIncludes: ["payroll_taxes", "workers_comp"], medicalRatesAre: "full_premium" });
+  });
+
+  // Catches: either fact sent without the figure it is about, which the database refuses.
+  it("asks for neither, and sends neither, without a fee and medical rates", async () => {
+    open(read);
+    await userEvent.clear(screen.getByLabelText("Admin fee"));
+    await userEvent.selectOptions(screen.getByLabelText("Admin fee basis"), "");
+    await userEvent.click(screen.getByRole("button", { name: /^Remove medical rate 1/ }));
+    expect(screen.queryByRole("group", { name: "What this fee already includes" })).toBeNull();
+    expect(screen.queryByLabelText("What the medical rates are")).toBeNull();
+    const offer = await save();
+    expect(offer).not.toHaveProperty("feeIncludes");
+    expect(offer).not.toHaveProperty("medicalRatesAre");
+  });
+});

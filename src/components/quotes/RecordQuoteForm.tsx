@@ -2,10 +2,10 @@ import { Fragment, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { QuoteLinesField } from "@/components/quotes/QuoteLinesField";
-import { asLines, blankNumberIn, FEE_BASIS_LABELS, MEDICAL_COLUMNS, medicalLines, ONE_OFF_COLUMNS, oneOffLines, UNEMPLOYMENT_COLUMNS, unemploymentLines, WORKERS_COMP_COLUMNS, workersCompLines, type Lines } from "@/components/quotes/quoteColumns";
+import { asLines, blankNumberIn, FEE_BASIS_LABELS, FEE_INCLUDES_LABELS, MEDICAL_RATES_ARE_LABELS, MEDICAL_COLUMNS, medicalLines, ONE_OFF_COLUMNS, oneOffLines, UNEMPLOYMENT_COLUMNS, unemploymentLines, WORKERS_COMP_COLUMNS, workersCompLines, type Lines } from "@/components/quotes/quoteColumns";
 import { DID_NOT_GO_THROUGH, failureWords, SaveFailed, useOfflineSave, useSaveFailure } from "@/components/workspace/form";
 import { QUOTE_EXPERIENCE_MOD_MAX, QUOTE_LINE_AREAS, QUOTE_PREMIUM_MAX, type QuoteArea, type QuoteLine } from "@/data/lines";
-import { QUOTE_ADMIN_FEE_BASES, QUOTE_KINDS, QUOTE_KIND_LABELS, QUOTE_NOTE_MAX, type QuoteAdminFeeBasis, type QuoteKind } from "@/data/quoteRequests";
+import { QUOTE_ADMIN_FEE_BASES, QUOTE_FEE_INCLUDES, QUOTE_KINDS, QUOTE_KIND_LABELS, QUOTE_MEDICAL_RATES_ARE, QUOTE_NOTE_MAX, type QuoteAdminFeeBasis, type QuoteFeeIncludes, type QuoteKind, type QuoteMedicalRatesAre } from "@/data/quoteRequests";
 import { describeQuoteConflict, notReadWords, type QuoteConflict } from "@/data/quoteConflicts";
 import { attachQuoteDocument, recordQuote, uploadQuoteDocument, type QuoteFigure, type QuoteFileOutcome, type QuoteOffer, type QuoteRequestRow } from "@/lib/advisorApi";
 
@@ -48,12 +48,16 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
   });
   const kindMark = mark("kind", "kind");
   const feeMark = mark("adminFee", "fee");
+  const includesMark = mark("feeIncludes", "includes");
+  const ratesAreMark = mark("medicalRatesAre", "rates-are");
   const receivedMark = mark("receivedOn", "received");
   const expiresMark = mark("expiresOn", "expires");
   const startMark = mark("startOn", "start");
   const [kind, setKind] = useState<QuoteKind | "">(initial?.kind ?? "");
   const [fee, setFee] = useState(initial?.adminFee != null ? String(initial.adminFee) : "");
   const [basis, setBasis] = useState<QuoteAdminFeeBasis | "">(initial?.adminFeeBasis ?? "");
+  const [includes, setIncludes] = useState<QuoteFeeIncludes[]>(initial?.feeIncludes ?? []);
+  const [ratesAre, setRatesAre] = useState<QuoteMedicalRatesAre | "">(initial?.medicalRatesAre ?? "");
   const [receivedOn, setReceivedOn] = useState(initial?.receivedOn ?? "");
   const [expiresOn, setExpiresOn] = useState(initial?.expiresOn ?? "");
   const [startOn, setStartOn] = useState(initial?.startOn ?? "");
@@ -104,6 +108,9 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
         workersComp: holds("workers_comp") && workersComp.length > 0 ? workersCompLines(workersComp) : null,
         unemployment: holds("unemployment") && unemployment.length > 0 ? unemploymentLines(unemployment) : null,
         medical: holds("medical") && medical.length > 0 ? medicalLines(medical) : null,
+        // Each is said of a figure, so it goes only with that figure, and only when it is said.
+        ...(holds("admin_fee") && fee.trim() !== "" && includes.length > 0 ? { feeIncludes: QUOTE_FEE_INCLUDES.filter((i) => includes.includes(i)) } : {}),
+        ...(holds("medical") && medical.length > 0 && ratesAre ? { medicalRatesAre: ratesAre } : {}),
         note: note.trim() || null,
         ...(holds("annual_premium") || holds("experience_mod") || holds("minimum_premium")
           ? { annualPremium: holds("annual_premium") ? figure(premium) : null, experienceMod: holds("experience_mod") ? figure(experienceMod) : null, minimumPremium: holds("minimum_premium") ? figure(minimum) : null }
@@ -177,6 +184,19 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
                   <option value="">Not quoted</option>
                   {QUOTE_ADMIN_FEE_BASES.map((b) => <option key={b} value={b}>{FEE_BASIS_LABELS[b]}</option>)}
                 </select>
+                {fee.trim() !== "" && (
+                  <fieldset aria-describedby={`${id}-includes-hint${includesMark.describedBy ? ` ${includesMark.describedBy}` : ""}`} className="rounded-md border border-border px-3 pb-1">
+                    <legend className="px-1 text-xs text-muted-foreground">What this fee already includes</legend>
+                    <p id={`${id}-includes-hint`} className="text-xs text-muted-foreground">Tick what the quote says is inside this one rate, so it isn't counted twice. Leave out what is charged on its own.</p>
+                    {QUOTE_FEE_INCLUDES.map((i) => (
+                      <label key={i} className="flex min-h-11 items-center gap-2">
+                        <input type="checkbox" checked={includes.includes(i)} onChange={(e) => setIncludes((now) => (e.target.checked ? [...now, i] : now.filter((x) => x !== i)))} />
+                        <span>{FEE_INCLUDES_LABELS[i]}</span>
+                      </label>
+                    ))}
+                    {includesMark.note}
+                  </fieldset>
+                )}
               </Fragment>
             );
           case "one_off_fees":
@@ -186,7 +206,21 @@ export function RecordQuoteForm({ request, line = "peo", mailFiles, initial, sou
           case "unemployment":
             return <QuoteLinesField key={area} hint={suggestion("unemployment")} title="Unemployment tax" noun="unemployment line" article="an" columns={UNEMPLOYMENT_COLUMNS} lines={unemployment} onChange={setUnemployment} />;
           case "medical":
-            return <QuoteLinesField key={area} hint={suggestion("medical")} title="Medical rates" noun="medical rate" columns={MEDICAL_COLUMNS} lines={medical} onChange={setMedical} />;
+            return (
+              <Fragment key={area}>
+                <QuoteLinesField hint={suggestion("medical")} title="Medical rates" noun="medical rate" columns={MEDICAL_COLUMNS} lines={medical} onChange={setMedical} />
+                {medical.length > 0 && (
+                  <>
+                    <label htmlFor={`${id}-rates-are`} className="block text-xs text-muted-foreground">What the medical rates are</label>
+                    <select id={`${id}-rates-are`} value={ratesAre} onChange={(e) => setRatesAre(e.target.value as QuoteMedicalRatesAre | "")} aria-describedby={ratesAreMark.describedBy} className={inputClass}>
+                      <option value="">The quote doesn't say</option>
+                      {QUOTE_MEDICAL_RATES_ARE.map((r) => <option key={r} value={r}>{MEDICAL_RATES_ARE_LABELS[r]}</option>)}
+                    </select>
+                    {ratesAreMark.note}
+                  </>
+                )}
+              </Fragment>
+            );
           case "annual_premium":
             return (
               <Fragment key={area}>

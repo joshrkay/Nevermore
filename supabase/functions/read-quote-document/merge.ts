@@ -33,6 +33,8 @@ const SINGLE: { figure: Exclude<FigureKey, LineArea>; keys: (keyof QuoteDraft)[]
   { figure: "expiresOn", keys: ["expiresOn"] },
   { figure: "startOn", keys: ["startOn"] },
   { figure: "adminFee", keys: ["adminFee", "adminFeeBasis"] },
+  { figure: "feeIncludes", keys: ["feeIncludes"] },
+  { figure: "medicalRatesAre", keys: ["medicalRatesAre"] },
 ];
 
 /** The cost areas that are lists: what makes two lines the same line (shapeQuoteProposal's rule), how the line is named, and at most how many lines the database takes. */

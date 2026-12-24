@@ -1313,9 +1313,37 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 2. `clientComparisonPdf.test.ts`: what it holds and never holds, what a total leaves out, an expired quote, and long and many quotes over pages. `ClientComparison.test.tsx`, `FirmLogo.test.tsx`.
 3. `e2e/peo-quote-comparison.spec.ts`: an outside firm is offered nothing; with the switch on, an owner sets a logo and downloads the PDF of the quote picked.
 
+## The stories left open: packet_firm, bundle_link_answers, censusEdit, relevance, publicStandard
+
+1. `relevance.test.ts` and two golden transcripts (low hazard, high hazard); `publicStandard.test.ts` (the public files equal the code).
+2. `censusEdit.test.ts`, `provenance.test.ts`, `CensusWorkspaceTab.test.tsx`: a row corrected, a cell that can't be read named, whose correction it was.
+3. `client_comparison.sql` part 5, `manuscriptPdf.test.ts`, `ManuscriptPage.test.tsx`: who reads the firm on a packet, and what is printed.
+4. `bundle_links.sql` parts 25 and 26, `bundle-link/answer.test.ts`, `BundleLinkPage.test.tsx`, `PeoThreadPanel.test.tsx`, `QuotePage.test.tsx`: a visit, an answer recorded once, nothing kept while the switch is off or a file can't be scanned, figures a draft.
+
+## The employer sees and chooses their quotes (#85): client_quotes.sql, 20261226090000_client_quotes.sql
+
+1. `client_quotes.sql`: off, nothing is seen, shared, chosen or queued; on, each PEO's standing, what a share holds and never holds, who may share and choose, the emails, and what withdrawing, winning and leaving the firm do.
+2. `MyQuotes.test.tsx`, `ShareWithClient.test.tsx`, `dispatch.test.ts` (no price or PEO's name in the emails).
+3. `e2e/peo-quote-comparison.spec.ts`: a broker shares one quote, the employer reads it and says they want it, and the broker is told.
+
+## The PEO portal (#87): peo_portal.sql, 20261226100000_peo_portal.sql
+
+1. `peo_portal.sql`: off, nobody is let in and nothing is read; on, who may invite, one account at one PEO, the terms before anything, exactly what each person reads (every quote request in the database is tried by id, to open and to download), what is logged, and each way it ends: closed, declined, withdrawn by the employer, lost, archived, won with another PEO, files revoked, the firm's access ended, the person removed, the firm suspended.
+2. `data_isolation.sql`: `peo_underwriter` is a caller of the matrix and one of the outsiders.
+3. `peo-portal/handler.test.ts`, `PeoPortalPage.test.tsx`, `PortalAccess.test.tsx`, `PeoThreadPanel.test.tsx`.
+4. `e2e/peo-quote-comparison.spec.ts`: an underwriter agrees to the terms, reads what was sent to their PEO, is refused the other PEO's, and the broker sees it and removes them. The email, the code and the file's bytes are not in that stack.
+
 ## Quotes a broker already has (ADR 0037): brought_quotes.sql, 20261224120000_brought_quotes.sql, BroughtQuotes.tsx
 
 1. `supabase/tests/brought_quotes.sql`, 4 groups: kept with no intake and read back as given; who may; what a quote of each line holds, refused in words; closed to changes. `close_a_firm.sql` and `data_isolation.sql` place the table and probe the three functions with two firms.
 2. `handler.test.ts` (a file sent with the request), `broughtQuotes.test.ts`, `typedBasis.test.ts`, `broughtQuotesApi.test.ts`, `BroughtQuotes.test.tsx`, `QuoteComparison.test.tsx`, `OpportunityPage.test.tsx`. Written after the code, not before.
 3. `e2e/brought-quotes.spec.ts`: files of two PEOs sorted, saved and compared with a third typed in, one removed, and another firm refused. The reader's answers are stood in for: the stack has no model.
 4. `clientComparisonPdf.test.ts`: a quote the broker already had goes in the client's copy, and a note about the whole comparison carries no PEO's name.
+5. `close_a_firm.sql` on the merged main: `20261226090000` and `20261226100000` restate `firm_closing_plan` without `brought_quotes`, so a firm that had one couldn't be closed cleanly; `20261226110000_closing_plan_brought_quotes.sql` holds every line.
+
+## A fee that holds other costs (ADR 0038): annualTotal.ts, 20261227090000_quote_fee_includes.sql
+
+1. `annualTotal.test.ts`: one bakery quoted three ways. The bundled fee is set beside the itemized one with the payroll taxes on both, nothing is counted twice, medical counts only when it is whole, and no other comparison changes.
+2. `brought_quotes.sql` part 3b and `client_quotes.sql` part 3: both facts kept, replaced, refused in words and by the table, and read the same by the broker and the employer. `data_isolation.sql` has the two functions' new arguments.
+3. `proposal.test.ts`, `merge.test.ts`, `RecordQuoteForm.test.tsx`, `broughtQuotesApi.test.ts`, `QuoteComparison.test.tsx`, `clientComparisonPdf.test.ts`, `schemaSync.test.ts`. Written after the code, not before.
+4. `e2e/brought-quotes.spec.ts`: a saved quote is marked as holding the payroll taxes, and the others' totals show theirs. No model has read a bundled quote yet.

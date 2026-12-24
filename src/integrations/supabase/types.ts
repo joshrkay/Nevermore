@@ -564,11 +564,15 @@ export type Database = {
           // The experience modification a carrier applied, a factor from 0 to 10, or null (20261126090000).
           experience_mod: number | null
           expires_on: string | null
+          // The costs the fee already holds, each one of QUOTE_FEE_INCLUDES, or null when the quote doesn't say (20261227090000, ADR 0038).
+          fee_includes: string[] | null
           id: number
           // One of QUOTE_KINDS: an estimate or a firm offer.
           kind: string
           // Each { plan, tier, monthly }, or null.
           medical: Json | null
+          // One of QUOTE_MEDICAL_RATES_ARE, or null when the quote doesn't say (20261227090000).
+          medical_rates_are: string | null
           // A workers' comp quote's minimum premium in dollars, or null (20261126090000). 0 is a figure, not a blank.
           minimum_premium: number | null
           note: string | null
@@ -1402,6 +1406,7 @@ export type Database = {
           p_firm_id: string; p_opportunity_id: string; p_peo_name: string; p_kind: string; p_received_on?: string | null; p_expires_on?: string | null; p_start_on?: string | null
           p_admin_fee?: number | null; p_admin_fee_basis?: string | null; p_one_off_fees?: Json | null; p_workers_comp?: Json | null; p_unemployment?: Json | null
           p_medical?: Json | null; p_note?: string | null; p_annual_premium?: number | null; p_experience_mod?: number | null; p_minimum_premium?: number | null; p_file_names?: string[] | null
+          p_fee_includes?: string[] | null; p_medical_rates_are?: string | null
         }
         Returns: number
       }
@@ -1719,8 +1724,11 @@ export type Database = {
           p_annual_premium?: number | null
           p_experience_mod?: number | null
           p_expires_on?: string | null
+          // What the fee already holds and what the medical rates are (20261227090000, ADR 0038).
+          p_fee_includes?: string[] | null
           p_kind: string
           p_medical?: Json | null
+          p_medical_rates_are?: string | null
           p_minimum_premium?: number | null
           p_note?: string | null
           p_one_off_fees?: Json | null

@@ -1,10 +1,10 @@
 // Where the files of one quote disagree (ADR 0030): read-quote-document leaves such a figure out of the proposal and says what each file gave. This words one disagreement
 // for the Record the quote form, so the broker can see both values and where each was read, and type the right one.
 
-import { formatDay } from "./quoteRequests";
+import { feeIncludesWords, formatDay, type QuoteFeeIncludes } from "./quoteRequests";
 
 /** A figure of a quote, as the reader names it (src/lib/advisorApi.ts QuoteFigure). */
-export type ConflictFigure = "kind" | "receivedOn" | "expiresOn" | "startOn" | "adminFee" | "oneOffFees" | "workersComp" | "unemployment" | "medical";
+export type ConflictFigure = "kind" | "receivedOn" | "expiresOn" | "startOn" | "adminFee" | "oneOffFees" | "workersComp" | "unemployment" | "medical" | "feeIncludes" | "medicalRatesAre";
 
 /** What read-quote-document answers for each disagreement: the figure, the line of a cost area when it is one, and each different value with where it was read. */
 export interface QuoteConflict {
@@ -23,6 +23,8 @@ const LABELS: Record<ConflictFigure, string> = {
   workersComp: "Workers' comp",
   unemployment: "Unemployment tax",
   medical: "Medical",
+  feeIncludes: "What the fee includes",
+  medicalRatesAre: "What the medical rates are",
 };
 
 const money = (n: unknown) => Number(n).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -39,6 +41,8 @@ const WORDS: Record<ConflictFigure, (v: Value) => string> = {
   workersComp: (v) => `${v.rate} per $100 of payroll`,
   unemployment: (v) => (v.charge === "peo_rate" ? `the PEO's rate of ${v.rate}%` : "the employer's own rate"),
   medical: (v) => `${money(v.monthly)} a month`,
+  feeIncludes: (v) => feeIncludesWords(v.feeIncludes as QuoteFeeIncludes[]),
+  medicalRatesAre: (v) => (v.medicalRatesAre === "employee_share" ? "what the employee pays" : "the full premium"),
 };
 
 /** "Proposed start: Jan 1, 2027 (a.pdf, Page 1) or Feb 1, 2027 (b.pdf, Page 2)". */

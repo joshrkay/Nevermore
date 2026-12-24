@@ -242,6 +242,12 @@
 \i supabase/migrations/20261224100000_firm_market_contracts.sql
 \i supabase/migrations/20261224110000_closing_plan_logos_and_contracts.sql
 \i supabase/migrations/20261224120000_brought_quotes.sql
+\i supabase/migrations/20261225090000_packet_firm.sql
+\i supabase/migrations/20261225100000_bundle_link_answers.sql
+\i supabase/migrations/20261226090000_client_quotes.sql
+\i supabase/migrations/20261226100000_peo_portal.sql
+\i supabase/migrations/20261226110000_closing_plan_brought_quotes.sql
+\i supabase/migrations/20261227090000_quote_fee_includes.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -389,6 +395,40 @@ BEGIN
   PERFORM pg_temp.is(left(pg_temp.save('ada', 'acme-brokers', 'search', 'PEO 21'), 6), '22023:', 'not a twenty-first');
   PERFORM pg_temp.is(pg_temp.save('ada', 'acme-brokers', 'search', 'PEO 20'), 'saved', 'one of the twenty can still be replaced');
   RAISE NOTICE 'brought_quotes: 3 passed';
+END $$;
+
+-- ---------- 3b. What the fee includes, and what the medical rates are (ADR 0038) ----------
+-- Catches: either fact dropped on the way in or out, left behind when a quote is replaced, said of a figure the quote doesn't give, or a cost nobody knows stored.
+CREATE FUNCTION pg_temp.refused(stmt text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE stmt;
+  RETURN 'ok';
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLSTATE;
+END $$;
+DO $$
+DECLARE
+  fee text := $q$p_admin_fee => 24.04, p_admin_fee_basis => 'percent_of_payroll'$q$;
+  med text := $q$p_medical => '[{"plan": "Gold", "tier": "family", "monthly": 530.7}]'$q$;
+  v text;
+  r jsonb;
+BEGIN
+  PERFORM pg_temp.is(pg_temp.save('ada', 'acme-brokers', 'search', 'PEO 1', concat_ws(', ', fee, med, $q$p_fee_includes => ARRAY['payroll_taxes', 'medical'], p_medical_rates_are => 'employee_share'$q$)), 'saved', 'a bundled fee');
+  SELECT q INTO r FROM jsonb_array_elements(pg_temp.reads('ada', 'acme-brokers', 'search')::jsonb -> 'quotes') q WHERE q ->> 'peo_name' = 'PEO 1';
+  PERFORM pg_temp.is(r -> 'fee_includes', '["payroll_taxes", "medical"]'::jsonb, 'what it includes is read back');
+  PERFORM pg_temp.is(r ->> 'medical_rates_are', 'employee_share', 'and what its medical rates are');
+  FOREACH v IN ARRAY ARRAY['ARRAY[]::text[]', $q$ARRAY['payroll_taxes', NULL]$q$, $q$ARRAY['medical', 'medical']$q$, $q$ARRAY['lunch']$q$] LOOP
+    PERFORM pg_temp.is(left(pg_temp.save('ada', 'acme-brokers', 'search', 'PEO 1', fee || ', p_fee_includes => ' || v), 33), '22023: What a fee includes goes w', 'refused: ' || v);
+  END LOOP;
+  PERFORM pg_temp.is(left(pg_temp.save('ada', 'acme-brokers', 'search', 'PEO 1', $q$p_fee_includes => ARRAY['medical']$q$), 6), '22023:', 'nothing is included in no fee');
+  PERFORM pg_temp.is(left(pg_temp.save('ada', 'acme-brokers', 'search', 'PEO 1', $q$p_medical_rates_are => 'full_premium'$q$), 28), '22023: Medical rates are the', 'nothing is said of no rates');
+  PERFORM pg_temp.is(left(pg_temp.save('ada', 'acme-brokers', 'search', 'PEO 1', med || $q$, p_medical_rates_are => 'half'$q$), 6), '22023:', 'nor a third kind of rate');
+  -- The table refuses what the function does, for any other writer (D-29).
+  PERFORM pg_temp.is(pg_temp.refused($q$UPDATE public.brought_quotes SET fee_includes = ARRAY['lunch'] WHERE peo_name = 'PEO 1'$q$), '23514', 'the table holds the list');
+  PERFORM pg_temp.is(pg_temp.refused($q$UPDATE public.brought_quotes SET medical = NULL WHERE peo_name = 'PEO 1'$q$), '23514', 'and that rates come with what they are');
+  PERFORM pg_temp.is(pg_temp.save('ada', 'acme-brokers', 'search', 'PEO 1', concat_ws(', ', fee, med)), 'saved', 'saved again without them');
+  PERFORM pg_temp.is((SELECT count(fee_includes) + count(medical_rates_are) FROM public.brought_quotes WHERE peo_name = 'PEO 1'), 0::bigint, 'and neither is left behind');
+  RAISE NOTICE 'brought_quotes: 3b passed';
 END $$;
 
 -- ---------- 4. Closed to changes when the account is archived, the opportunity is closed, or it is Nevermore looking ----------

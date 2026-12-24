@@ -76,6 +76,26 @@ export type QuoteKind = (typeof QUOTE_KINDS)[number];
 export const QUOTE_ADMIN_FEE_BASES = ["per_employee_per_month", "percent_of_payroll"] as const;
 export type QuoteAdminFeeBasis = (typeof QUOTE_ADMIN_FEE_BASES)[number];
 
+/**
+ * What an administrative fee can already hold (ADR 0038): the employer's payroll taxes (Social Security, Medicare and federal unemployment), state unemployment tax, workers'
+ * comp and the employer's share of medical. A cost the fee holds is not counted again beside it. The same list is in `quote_fee_includes_valid`.
+ */
+export const QUOTE_FEE_INCLUDES = ["payroll_taxes", "unemployment", "workers_comp", "medical"] as const;
+export type QuoteFeeIncludes = (typeof QUOTE_FEE_INCLUDES)[number];
+/** Each in words, as it reads inside a sentence. */
+export const FEE_INCLUDES_WORDS: Record<QuoteFeeIncludes, string> = {
+  payroll_taxes: "payroll taxes", unemployment: "state unemployment tax", workers_comp: "workers' comp", medical: "the employer's share of medical",
+};
+/** "payroll taxes, workers' comp and the employer's share of medical", in the list's own order. */
+export const feeIncludesWords = (includes: readonly QuoteFeeIncludes[]): string => {
+  const words = QUOTE_FEE_INCLUDES.filter((i) => includes.includes(i)).map((i) => FEE_INCLUDES_WORDS[i]);
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+};
+
+/** What a quote's medical rates are (ADR 0038): the plan's whole premium, or only what the employee pays. The same list is in `quotes_medical_rates_are_check`. */
+export const QUOTE_MEDICAL_RATES_ARE = ["full_premium", "employee_share"] as const;
+export type QuoteMedicalRatesAre = (typeof QUOTE_MEDICAL_RATES_ARE)[number];
+
 /** The coverage tiers a medical rate is quoted at (N-2.1): employee only, with spouse, with children, family. The same list is in `quote_medical_valid`. */
 export const QUOTE_TIERS = ["employee_only", "employee_spouse", "employee_children", "family"] as const;
 export type QuoteTier = (typeof QUOTE_TIERS)[number];

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { lineOf, QUOTE_LINE_AREAS, type QuoteArea, type QuoteLine } from "@/data/lines";
-import type { QuoteAdminFeeBasis, QuoteKind } from "@/data/quoteRequests";
+import { QUOTE_FEE_INCLUDES, type QuoteAdminFeeBasis, type QuoteFeeIncludes, type QuoteKind, type QuoteMedicalRatesAre } from "@/data/quoteRequests";
 import type { ComparisonBasis } from "@/lib/annualTotal";
 import { OPPORTUNITY_WORDS } from "@/lib/opportunityPageApi";
 import { Refusal, refusalOf, type DbError } from "@/lib/refusal";
@@ -33,6 +33,9 @@ export interface ComparedQuote {
   annualPremium: number | null;
   experienceMod: number | null;
   minimumPremium: number | null;
+  /** The costs the fee already holds, and whether the medical rates are the full premium or what the employee pays (ADR 0038). Null or left out: the quote doesn't say. */
+  feeIncludes?: QuoteFeeIncludes[] | null;
+  medicalRatesAre?: QuoteMedicalRatesAre | null;
 }
 
 export interface ComparisonColumn {
@@ -82,6 +85,8 @@ export const quoteShape = z.object({
   note: text,
   // Missing in an answer from a database that has no lines yet: read as left out.
   annual_premium: z.number().nullish(), experience_mod: z.number().nullish(), minimum_premium: z.number().nullish(),
+  // Missing in an answer from a database that has no such columns yet: read as not said.
+  fee_includes: z.array(z.enum(QUOTE_FEE_INCLUDES)).nullish(), medical_rates_are: z.enum(["full_premium", "employee_share"]).nullish(),
 });
 const count = z.number().int().nonnegative();
 const rate = z.number().nullable();
@@ -118,6 +123,7 @@ export const comparedQuote = (q: z.infer<typeof quoteShape>): ComparedQuote => (
   workersComp: q.workers_comp && q.workers_comp.map((w) => ({ state: w.state as string, classCode: w.class_code as string, rate: w.rate as number })),
   unemployment: q.unemployment as UnemploymentLine[] | null, medical: q.medical as MedicalRate[] | null, note: q.note,
   annualPremium: q.annual_premium ?? null, experienceMod: q.experience_mod ?? null, minimumPremium: q.minimum_premium ?? null,
+  feeIncludes: (q.fee_includes as QuoteFeeIncludes[] | null | undefined) ?? null, medicalRatesAre: q.medical_rates_are ?? null,
 });
 
 const answerShape = z.object({

@@ -86,7 +86,7 @@ describe("getQuoteComparison (one read: opportunity_quote_comparison)", () => {
           quote: {
             id: 7, kind: "firm_offer", receivedOn: "2026-11-10", expiresOn: "2026-12-10", proposedStartOn: "2027-01-01", adminFee: 40, adminFeeBasis: "per_employee_per_month",
             oneOffFees: [{ name: "Setup", amount: 500 }], workersComp: [{ state: "CA", classCode: "8810", rate: 0.42 }], unemployment: [{ state: "CA", charge: "employer_rate" }],
-            medical: null, note: "By phone", annualPremium: null, experienceMod: null, minimumPremium: null,
+            medical: null, note: "By phone", annualPremium: null, experienceMod: null, minimumPremium: null, feeIncludes: null, medicalRatesAre: null,
           },
         },
         { quoteRequestId: 2, peoName: "TriNet", status: "sent", quote: null },

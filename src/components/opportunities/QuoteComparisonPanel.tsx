@@ -5,7 +5,7 @@ import { opportunityKey } from "./useOpportunityQueries";
 import { ClientComparison } from "./ClientComparison";
 import { QuoteComparison } from "./QuoteComparison";
 import { ShareWithClient } from "./ShareWithClient";
-import { addComparisonNote, getQuoteComparison } from "@/lib/quoteComparisonApi";
+import { addComparisonNote, getQuoteComparison, type ComparisonColumn } from "@/lib/quoteComparisonApi";
 import { Refusal } from "@/lib/refusal";
 
 // The comparison of one opportunity's quotes with its notes, asked of the database and drawn (N-3.1, N-3.2, slice 7.7). The opportunity's page mounts it under the quotes
@@ -46,9 +46,13 @@ export function QuoteComparisonPanel({ firmId, opportunityId, noNotesBecause, on
   const columns = [...query.data.columns, ...brought].sort((a, b) => a.peoName.toLowerCase().localeCompare(b.peoName.toLowerCase()));
   const comparison = brought.length > 0 ? { ...query.data, columns } : query.data;
   return <QuoteComparison comparison={comparison} employees={employees} noNotesBecause={noNotesBecause} onChoose={onChoose}
-    clientCopy={forClient && <ClientComparison firmId={firmId} comparison={comparison} {...forClient} />} onAddNote={async (note) => {
-  return <QuoteComparison comparison={query.data} noNotesBecause={noNotesBecause} onChoose={onChoose}
-    clientCopy={forClient && <><ClientComparison firmId={firmId} comparison={query.data} {...forClient} /><ShareWithClient firmId={firmId} opportunityId={opportunityId} columns={query.data.columns} /></>} onAddNote={async (note) => {
+    clientCopy={forClient && (
+      <>
+        <ClientComparison firmId={firmId} comparison={comparison} {...forClient} />
+        {/* Only a quote request's quote can be shared in the client's intake: one the broker already had has none, and its id is another table's. */}
+        <ShareWithClient firmId={firmId} opportunityId={opportunityId} columns={query.data.columns} />
+      </>
+    )} onAddNote={async (note) => {
     await addComparisonNote(firmId, opportunityId, note);
     // The list is read again, as the database now has it.
     await client.invalidateQueries({ queryKey: key });
