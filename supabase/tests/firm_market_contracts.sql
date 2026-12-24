@@ -1,6 +1,6 @@
 -- Run against a scratch Postgres as the superuser `postgres`, never one you care about:
 --   PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres supabase/tests/run.sh firm_market_contracts
--- Which PEOs and carriers a firm has a contract with (Q-1.3; docs/BROKER_CRM_BUILD.md D-2530 on; 20261224090000_firm_market_contracts.sql). Two firms, each made
+-- Which PEOs and carriers a firm has a contract with (Q-1.3; docs/BROKER_CRM_BUILD.md D-2530 on; 20261224100000_firm_market_contracts.sql). Two firms, each made
 -- through sign-up and an admin's approval. Every migration is loaded, in filename order (D-105), this story's last.
 \set ON_ERROR_STOP 1
 \i e2e/stack/bootstrap.sql
@@ -238,7 +238,7 @@
 \i supabase/migrations/20261212100000_account_industry_code.sql
 \i supabase/migrations/20261223090000_broker_documents.sql
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
-\i supabase/migrations/20261224090000_firm_market_contracts.sql
+\i supabase/migrations/20261224100000_firm_market_contracts.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);

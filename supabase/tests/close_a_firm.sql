@@ -242,7 +242,7 @@
 \i supabase/migrations/20261212100000_account_industry_code.sql
 \i supabase/migrations/20261223090000_broker_documents.sql
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
-\i supabase/migrations/20261224090000_firm_market_contracts.sql
+\i supabase/migrations/20261224100000_firm_market_contracts.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);

@@ -293,7 +293,7 @@
 \i supabase/migrations/20261212100000_account_industry_code.sql
 \i supabase/migrations/20261223090000_broker_documents.sql
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
-\i supabase/migrations/20261224090000_firm_market_contracts.sql
+\i supabase/migrations/20261224100000_firm_market_contracts.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -1111,7 +1111,7 @@ INSERT INTO matrix VALUES
 -- Templates (BR-3.5, 20261203090000): closed to the API; read through firm_message_templates, written by an owner through set_firm_message_template.
 INSERT INTO matrix VALUES
   ('public.firm_message_templates',                     '{}', NULL);
--- Contracts (Q-1.3, 20261224090000): closed to the API; read through firm_market_contracts_list, written by an owner through set_firm_market_contract.
+-- Contracts (Q-1.3, 20261224100000): closed to the API; read through firm_market_contracts_list, written by an owner through set_firm_market_contract.
 INSERT INTO matrix VALUES
   ('public.firm_market_contracts',                      '{}', NULL);
 -- A person's own settings for the daily summary (BR-3.3, 20261129090000): closed to the API, read and changed through functions about the caller only

@@ -43,7 +43,7 @@ export async function removeFirmMarketContact(firmId: string, contactId: number)
   if (error) throw refusal(error, "That contact wasn't removed. Try again.");
 }
 
-// ---------- Which markets the firm has a contract with (Q-1.3; 20261224090000_firm_market_contracts.sql) ----------
+// ---------- Which markets the firm has a contract with (Q-1.3; 20261224100000_firm_market_contracts.sql) ----------
 
 export interface FirmMarketContracts {
   contracts: FirmMarketContract[];

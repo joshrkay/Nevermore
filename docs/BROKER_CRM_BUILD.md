@@ -1993,7 +1993,7 @@ Issues #242 (its last part) and #88 (parts 1 and 5). Migrations `20261223090000_
 
 ## For brokers with their own PEO contracts
 
-Q-1.3 and L-2.4 of `docs/QUOTING_PLATFORM_STORIES.md`; `docs/adr/0035`. Migration `20261224090000_firm_market_contracts.sql`; tests `supabase/tests/firm_market_contracts.sql` and `e2e/pre-check.spec.ts`.
+Q-1.3 and L-2.4 of `docs/QUOTING_PLATFORM_STORIES.md`; `docs/adr/0035`. Migration `20261224100000_firm_market_contracts.sql`; tests `supabase/tests/firm_market_contracts.sql` and `e2e/pre-check.spec.ts`.
 
 | Decision | What was decided |
 | --- | --- |
