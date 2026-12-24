@@ -173,7 +173,9 @@ const OpportunityPage = () => {
                 {!isClosed && lineOf(opportunity.line) === "peo" && needs.detail && <ReadQuoteFiles detail={needs.detail} onRecorded={closed} />}
               </div>
             ) : undefined} closeReasons={Object.fromEntries(Object.entries(outcome.data?.quotes ?? {}).map(([k, v]) => [k, v.closeReason]))} />}
-          {firmId && page.quotes.length > 0 && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id} noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined}
+          {firmId && page.quotes.length > 0 && <QuoteComparisonPanel key={`compare-${opportunity.id}`} firmId={firmId} opportunityId={opportunity.id}
+            client={isSupport ? undefined : { firmName: firm.name, employer: account.name, submissionId: opportunity.submissionId }}
+            noNotesBecause={isSupport ? "Notes can't be added during a Nevermore support session." : undefined}
             onChoose={canClose ? (quoteRequestId) => { setChosenQuote(quoteRequestId); setClosing("won"); } : undefined} />}
           <IntakePanel page={page} startQuote={canAct && !isClosed ? <StartTheQuote opportunityId={opportunity.id} /> : undefined}
             continueIntake={canAct && !isClosed && page.intake && !page.intake.certifiedAt && page.intake.startedByFirm ? <ContinueTheIntake opportunityId={opportunity.id} /> : undefined} />

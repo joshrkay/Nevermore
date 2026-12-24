@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { ANON_KEY, firmUrl, GATEWAY_URL } from "./stack/config.mjs";
 import { PEO_AUTHORIZATION_VERSION, peoAuthorizationText } from "../src/data/legalWording";
+import { inflatedPdf } from "../src/test/blob";
 import { accessToken, enterFirm, PASSWORD, signUpFirmFromNothing, withDb } from "./support/firms";
 
 // A PEO search compared (N-3.1, N-3.2, slice 7.7; the annual total, D-2450 to D-2458), in a firm made by sign-up. The search is sent to two PEOs, each PEO's
@@ -250,6 +252,39 @@ test("a PEO search is sent to two PEOs, both quotes are recorded and compared wi
       await expect(rowCells(page, "Medical").nth(2)).toContainText("Silver HMO");
       // 2.9% of $150,000 = $4,350; medical (2 x 540 + 1600) x 12 = $32,160. Together $36,510.
       await expect(rowCells(page, "Annual total").nth(2)).toContainText("$36,510.00");
+    });
+
+    await test.step("an outside firm is not offered the client's copy; once it may make one, its owner sets a logo and downloads the PDF of the quotes picked (BR-4.2, BR-4.3)", async () => {
+      await expect(page.getByRole("button", { name: "Make the client's copy" })).toHaveCount(0);
+      const allowed = (body: string) => withDb((c) => c.query(`CREATE OR REPLACE FUNCTION public.client_comparison_allowed(p_firm_id uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$ ${body} $$`));
+      // What counsel's yes would change (QP-D2), put back after.
+      await allowed("SELECT p_firm_id IS NOT NULL");
+      try {
+        await page.goto(`${firmUrl(ADDRESS)}/settings`);
+        // A corner of the page stands in for a logo: any picture is drawn again as a PNG before it is kept.
+        const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 100 } });
+        await page.getByLabel("Choose a PNG or JPEG").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: picture });
+        await expect(page.getByRole("img", { name: "Your firm's logo" })).toBeVisible();
+        await page.goto(`${firmUrl(ADDRESS)}/opportunities/${opportunityId}`);
+        await page.getByRole("button", { name: "Make the client's copy" }).click();
+        const dialog = page.getByRole("dialog", { name: "The client's copy" });
+        await expect(dialog).toContainText("your firm's logo");
+        await dialog.getByRole("checkbox", { name: new RegExp(ALDER) }).setChecked(false);
+        await dialog.getByRole("checkbox", { name: new RegExp(BIRCH) }).setChecked(true);
+        const downloading = page.waitForEvent("download");
+        await dialog.getByRole("button", { name: "Download PDF" }).click();
+        const file = await downloading;
+        expect(file.suggestedFilename()).toMatch(/^fernwood-dental-\d+-quote-comparison-\d{4}-\d{2}-\d{2}\.pdf$/);
+        const text = inflatedPdf(readFileSync(await file.path()));
+        expect(text).toContain("Birch PEO");
+        expect(text).toContain("$36,510.00");
+        expect(text).toContain("/Subtype /Image");
+        expect(text).not.toContain("Alder PEO");
+        // The note added above is internal.
+        expect(text).not.toContain("Birch will quote medical");
+      } finally {
+        await allowed("SELECT COALESCE(p_firm_id = public.default_firm_id(), false)");
+      }
     });
 
     await test.step("Mark the one chosen under Birch opens Mark won with Birch's quote picked (D-2472); closing it marks nothing", async () => {

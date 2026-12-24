@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ListPanel } from "@/components/accounts/accountLists";
 import { PanelFailed, PlaceholderLines } from "@/components/workspace/states";
 import { opportunityKey } from "./useOpportunityQueries";
+import { ClientComparison } from "./ClientComparison";
 import { QuoteComparison } from "./QuoteComparison";
 import { addComparisonNote, getQuoteComparison } from "@/lib/quoteComparisonApi";
 import { Refusal } from "@/lib/refusal";
@@ -9,12 +10,14 @@ import { Refusal } from "@/lib/refusal";
 // The comparison of one opportunity's quotes with its notes, asked of the database and drawn (N-3.1, N-3.2, slice 7.7). The opportunity's page mounts it under the quotes
 // panel (CRM-Q4.2, slice 7.8, D-780).
 
-export function QuoteComparisonPanel({ firmId, opportunityId, noNotesBecause, onChoose }: {
+export function QuoteComparisonPanel({ firmId, opportunityId, noNotesBecause, onChoose, client: forClient }: {
   firmId: string;
   opportunityId: string;
   noNotesBecause?: string;
   /** Mark the one chosen (D-2472): the page opens Mark won with that quote picked; left out where the opportunity can't be closed. */
   onChoose?: (quoteRequestId: number) => void;
+  /** Whose copy a client's PDF would be (BR-4.2); left out for a Nevermore support session, which downloads nothing. */
+  client?: { firmName: string; employer: string; submissionId: string | null };
 }) {
   const client = useQueryClient();
   const key = [...opportunityKey(firmId, opportunityId), "comparison"];
@@ -35,7 +38,8 @@ export function QuoteComparisonPanel({ firmId, opportunityId, noNotesBecause, on
       </ListPanel>
     );
   }
-  return <QuoteComparison comparison={query.data} noNotesBecause={noNotesBecause} onChoose={onChoose} onAddNote={async (note) => {
+  return <QuoteComparison comparison={query.data} noNotesBecause={noNotesBecause} onChoose={onChoose}
+    clientCopy={forClient && <ClientComparison firmId={firmId} comparison={query.data} {...forClient} />} onAddNote={async (note) => {
     await addComparisonNote(firmId, opportunityId, note);
     // The list is read again, as the database now has it.
     await client.invalidateQueries({ queryKey: key });

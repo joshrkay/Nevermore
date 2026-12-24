@@ -242,6 +242,7 @@
 \i supabase/migrations/20261212100000_account_industry_code.sql
 \i supabase/migrations/20261223090000_broker_documents.sql
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
+\i supabase/migrations/20261224090000_client_comparison.sql
 SET client_min_messages = notice;
 
 CREATE TEMP TABLE fx (name text PRIMARY KEY, id uuid NOT NULL);
@@ -422,6 +423,7 @@ BEGIN
   INSERT INTO public.market_requests (firm_id, name, line) SELECT f, 'An Unlisted PEO', 'peo' FROM unnest(ARRAY[fa, fb]) f;
   INSERT INTO public.firm_licences (firm_id, state, line) SELECT f, 'TX', 'property_casualty' FROM unnest(ARRAY[fa, fb]) f;
   INSERT INTO public.firm_message_templates (firm_id, kind, body) SELECT f, 'send', 'Our opening text' FROM unnest(ARRAY[fa, fb]) f;
+  INSERT INTO public.firm_logos (firm_id, logo) SELECT f, 'data:image/png;base64,iVBORw0KGgoAAAA' FROM unnest(ARRAY[fa, fb]) f;
   INSERT INTO public.firm_licence_records (firm_id, npn) SELECT f, '1234567' FROM unnest(ARRAY[fa, fb]) f;
   -- Import (20261130090000): each firm's import with one row, which closing deletes.
   WITH i AS (INSERT INTO public.imports (firm_id, kind, file_name, total_rows) SELECT f, 'leads', 'book.csv', 1 FROM unnest(ARRAY[fa, fb]) f RETURNING id, firm_id)
@@ -1224,7 +1226,7 @@ BEGIN
   PERFORM pg_temp.is(c.address, 'alpha-brokers', 'and which address the firm held');
   PERFORM pg_temp.is(c.deleted_counts, jsonb_build_object(
     'firm_invitations', 1, 'intake_invitations', 0, 'firm_organisations', 1, 'join_requests', 0, 'table_preferences', 1, 'saved_views', 2, 'record_history', 8, 'recent_records', 0, 'referral_partners', 1,
-    'activities', 2, 'conversation_file_downloads', 0, 'conversation_message_files', 0, 'conversation_message_attachments', 1, 'conversation_messages', 2, 'conversations', 1, 'labels', 1, 'account_labels', 1, 'lead_labels', 0, 'leads', 0, 'merged_records', 1, 'renewals', 1, 'placements', 1, 'commission_payments', 1, 'bulk_changes', 1, 'bulk_change_records', 1, 'quote_comparison_notes', 1, 'firm_market_contacts', 1, 'market_requests', 1, 'firm_licences', 1, 'firm_licence_records', 1, 'firm_message_templates', 1, 'import_rows', 1, 'imports', 1, 'opportunities', 1, 'contacts', 2, 'accounts', 1, 'firm_teams', 1, 'memberships_ended', 7, 'member_suspensions_ended', 1, 'broker_mailboxes', 2, 'alerts_cancelled', 8), 'a count per table of what was deleted');
+    'activities', 2, 'conversation_file_downloads', 0, 'conversation_message_files', 0, 'conversation_message_attachments', 1, 'conversation_messages', 2, 'conversations', 1, 'labels', 1, 'account_labels', 1, 'lead_labels', 0, 'leads', 0, 'merged_records', 1, 'renewals', 1, 'placements', 1, 'commission_payments', 1, 'bulk_changes', 1, 'bulk_change_records', 1, 'quote_comparison_notes', 1, 'firm_market_contacts', 1, 'market_requests', 1, 'firm_licences', 1, 'firm_licence_records', 1, 'firm_message_templates', 1, 'firm_logos', 1, 'import_rows', 1, 'imports', 1, 'opportunities', 1, 'contacts', 2, 'accounts', 1, 'firm_teams', 1, 'memberships_ended', 7, 'member_suspensions_ended', 1, 'broker_mailboxes', 2, 'alerts_cancelled', 8), 'a count per table of what was deleted');
   PERFORM pg_temp.is(8::bigint, (SELECT count(*) FROM public.outbox_events e WHERE e.last_error = 'cancelled: the firm closed' AND e.dedupe_key <> 'late-alert'
     AND COALESCE(e.firm_id, (SELECT cs.firm_id FROM public.chamber_sessions cs WHERE cs.id = e.session_id)) = fa), 'and the count is the alerts that were waiting: the one alert, three of the owners'' emails, the leaving notice, two mail notices, and the email about the firm''s request for a PEO (BR-3.6)');
   PERFORM pg_temp.is((SELECT bool_and(jsonb_typeof(v) = 'number') FROM jsonb_each(c.deleted_counts) AS e(k, v)), true, 'and only numbers: no names, no content');
@@ -1244,6 +1246,7 @@ BEGIN
                            + (SELECT count(*) FROM public.firm_licences WHERE firm_id = fb) + (SELECT count(*) FROM public.firm_licence_records WHERE firm_id = fb)), 4::bigint,
     'the other firm''s are kept');
   PERFORM pg_temp.is((SELECT count(*) || ':' || count(*) FILTER (WHERE firm_id = fb) FROM public.firm_message_templates WHERE firm_id IN (fa, fb)), '1:1', 'the firm''s message templates are deleted and the other firm''s kept');
+  PERFORM pg_temp.is((SELECT count(*) || ':' || count(*) FILTER (WHERE firm_id = fb) FROM public.firm_logos WHERE firm_id IN (fa, fb)), '1:1', 'the firm''s logo is deleted and the other firm''s kept');
   PERFORM pg_temp.is((SELECT (SELECT count(*) FROM public.imports WHERE firm_id = fa) + (SELECT count(*) FROM public.import_rows WHERE firm_id = fa)), 0::bigint, 'the firm''s imports and their rows are deleted');
   PERFORM pg_temp.is((SELECT (SELECT count(*) FROM public.imports WHERE firm_id = fb) + (SELECT count(*) FROM public.import_rows WHERE firm_id = fb)), 2::bigint, 'the other firm''s are kept');
   PERFORM pg_temp.is((SELECT count(*) FROM public.accounts WHERE firm_id = fb) + (SELECT count(*) FROM public.contacts WHERE firm_id = fb) + (SELECT count(*) FROM public.opportunities WHERE firm_id = fb), 3::bigint, 'and the other firm''s are kept');
@@ -1481,6 +1484,8 @@ DECLARE
     'change_member', 'save_team', 'delete_team', 'set_firm_visibility',
     -- Templates and replies (BR-3.5, BR-3.4): an owner's template and a member's reply, each asking assert_firm_writable first
     'set_firm_message_template', 'reply_to_peo',
+    -- The client's comparison (BR-4.3): an owner's logo, asking assert_firm_writable first
+    'set_firm_logo',
     -- Merging two leads (CRM-S4.3): a member's, asking assert_firm_writable first
     'merge_leads',
     -- Email settings (CRM-X2.1): an owner's reminder to the members with no mailbox, asking assert_firm_writable first

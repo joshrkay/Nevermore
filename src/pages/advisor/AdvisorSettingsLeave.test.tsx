@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,8 @@ const auth = { user: { id: "u1", email: "sam@acme.example" }, session: { access_
 // Slice A's sections on this page (BR-1.3, BR-1.4, BR-2.2) read through src/lib/marketApi; their own tests are beside them, so here they read nothing.
 // The daily summary section (BR-3.3) reads through src/lib/summaryApi; its own test is beside it, so here it reads a quiet answer.
 // The Email section (CRM-X2.1) reads through src/lib/emailSettingsApi; its own test is beside it, so here it reads a quiet answer.
+// The logo's own behaviour is FirmLogo.test.tsx; here the firm may not make a client's copy, so the section is not drawn.
+vi.mock("@/lib/clientComparisonApi", () => ({ clientComparisonKey: (id: string) => [id], getFirmClientComparison: () => Promise.resolve({ allowed: false, logo: null }), saveFirmLogo: () => Promise.resolve() }));
 vi.mock("@/lib/emailSettingsApi", () => ({
   loadMyMailbox: () => Promise.resolve({ connected: false }),
   loadMySignature: () => Promise.resolve(""),
@@ -65,7 +68,7 @@ const { default: AdvisorSettingsPage } = await import("./AdvisorSettingsPage");
 const { WorkspaceProvider } = await import("@/components/workspace/useWorkspace");
 
 const renderPage = async () => {
-  render(<MemoryRouter><WorkspaceProvider><AdvisorSettingsPage /></WorkspaceProvider></MemoryRouter>);
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><WorkspaceProvider><AdvisorSettingsPage /></WorkspaceProvider></MemoryRouter></QueryClientProvider>);
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 };
 const openDialog = async () => {

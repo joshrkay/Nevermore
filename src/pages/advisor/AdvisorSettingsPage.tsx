@@ -16,6 +16,7 @@ import { LoadFailed } from "@/components/workspace/states";
 import { SaveFailed } from "@/components/workspace/form";
 import RegistrationStatement from "@/components/advisor/RegistrationStatement";
 import { MessageTemplates } from "@/components/advisor/MessageTemplates";
+import { FirmLogo } from "@/components/advisor/FirmLogo";
 import { FirmLicences } from "@/components/advisor/FirmLicences";
 import { DailySummarySettings } from "@/components/advisor/DailySummarySettings";
 import { EmailSettings } from "@/components/advisor/EmailSettings";
@@ -164,6 +165,9 @@ const AdvisorSettingsPage = () => {
           <MessageTemplates firmId={firm.id} />
         </section>
       )}
+
+      {/* BR-4.3: the logo on the client's copy of a comparison. An owner's to keep; draws nothing for a firm that may not make one yet. */}
+      {firm && isOwner && !isSupport && <FirmLogo firmId={firm.id} />}
 
       {/* BR-2.2: the firm's producer number and licences on record. An owner keeps them; every member reads them. */}
       {firm && !isSupport && (

@@ -293,6 +293,7 @@
 \i supabase/migrations/20261212100000_account_industry_code.sql
 \i supabase/migrations/20261223090000_broker_documents.sql
 \i supabase/migrations/20261223100000_quote_funnel_and_question_fields.sql
+\i supabase/migrations/20261224090000_client_comparison.sql
 SET client_min_messages = notice;
 
 -- The list above is every migration: a new one that isn't loaded here would go untested, so the number of
@@ -869,6 +870,8 @@ BEGIN
     INSERT INTO public.firm_licences (firm_id, state, line) VALUES (fid, 'TX', 'property_casualty');
     -- Templates (BR-3.5): the firm's own opening text for a follow-up.
     INSERT INTO public.firm_message_templates (firm_id, kind, body) VALUES (fid, 'follow_up', 'Fixture template');
+    -- The client's comparison (BR-4.3): the firm's logo.
+    INSERT INTO public.firm_logos (firm_id, logo) VALUES (fid, 'data:image/png;base64,iVBORw0KGgoAAAA');
     INSERT INTO public.firm_licence_records (firm_id, npn) VALUES (fid, '1234567');
     -- Import (CRM-X4.1): an import of the firm's, with one row.
     WITH i AS (INSERT INTO public.imports (firm_id, kind, file_name, total_rows) VALUES (fid, 'leads', 'fixture.csv', 1) RETURNING id, firm_id)
@@ -1109,6 +1112,9 @@ INSERT INTO matrix VALUES
 -- Templates (BR-3.5, 20261203090000): closed to the API; read through firm_message_templates, written by an owner through set_firm_message_template.
 INSERT INTO matrix VALUES
   ('public.firm_message_templates',                     '{}', NULL);
+-- The client's comparison (BR-4.3, 20261224090000): closed to the API; read through firm_client_comparison, written by an owner through set_firm_logo.
+INSERT INTO matrix VALUES
+  ('public.firm_logos',                                 '{}', NULL);
 -- A person's own settings for the daily summary (BR-3.3, 20261129090000): closed to the API, read and changed through functions about the caller only
 -- (supabase/tests/daily_summary.sql). The first firm's advisor has a row.
 INSERT INTO public.member_settings (user_id, time_zone) VALUES (pg_temp.id('advisor'), 'America/Chicago');
@@ -1865,6 +1871,10 @@ INSERT INTO callable VALUES
 INSERT INTO callable VALUES
   ('firm_message_templates(p_firm_id uuid)', 'own', NULL, 'a current member of the firm the call acts for reads that firm''s own opening text for its messages; 42501 for anyone else'),
   ('set_firm_message_template(p_firm_id uuid, p_kind text, p_body text)', 'own', NULL, 'a current owner of the firm sets or clears its opening text for one kind of message; 42501 for every other caller');
+-- The client's comparison (BR-4.2, BR-4.3, 20261224090000): each asks the firm itself; probed with two firms below (4e).
+INSERT INTO callable VALUES
+  ('firm_client_comparison(p_firm_id uuid)', 'own', NULL, 'a current member of the firm the call acts for reads whether that firm may make a client''s copy, and its logo; 42501 for anyone else'),
+  ('set_firm_logo(p_firm_id uuid, p_logo text)', 'own', NULL, 'a current owner of the firm sets or removes its logo; 42501 for every other caller');
 -- Email settings (CRM-X2.1, 20261208090000): a person's own signature, and an owner's view of the firm's mailboxes with a reminder for the rest.
 INSERT INTO callable VALUES
   ('my_email_signature()', 'own', NULL, 'the caller''s own email signature; about the caller only; a signed-out caller or a guest is refused'),
@@ -2861,6 +2871,12 @@ INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
   ('firm_message_templates', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_message_templates({firm}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$');
 INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
   ('set_firm_message_template', 'admin', 'by_id', $$SELECT 'set' || public.set_firm_message_template({firm}, 'send', 'Probe')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$', ARRAY['admin', 'owner_b']);
+
+-- ---- The client's comparison (BR-4.2, BR-4.3, 20261224090000): any member reads the firm's logo, an owner sets it (to the same picture each time).
+INSERT INTO fprobe (fn, who, shape, call, refused, member_ok) VALUES
+  ('firm_client_comparison', 'advisor', 'by_id', $$SELECT jsonb_typeof(public.firm_client_comparison({firm}))$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:object$');
+INSERT INTO fprobe (fn, who, shape, call, refused, member_ok, positive) VALUES
+  ('set_firm_logo', 'admin', 'by_id', $$SELECT 'set' || public.set_firm_logo({firm}, 'data:image/png;base64,iVBORw0KGgoAAAA')::text$$, ARRAY['42501', 'PT404', 'P0002'], '^ok:set$', ARRAY['admin', 'owner_b']);
 
 -- ---- Email settings (CRM-X2.1, 20261208090000): an owner reads who in their firm has connected a mailbox, and reminds the rest (a second call the same
 -- day reminds nobody twice, so the probe can be run again).
@@ -4002,6 +4018,11 @@ INSERT INTO registry (src, scope, why, make_row, member_reads, move_to) VALUES
   ('public.firm_message_templates', 'firm', 'its own firm_id; closed to the API, read through firm_message_templates, written by an owner through set_firm_message_template',
    $m$INSERT INTO public.firm_message_templates (firm_id, kind, body) VALUES ({firm}, 'withdrawal', 'Probe {tag}') ON CONFLICT (firm_id, kind) DO UPDATE SET body = EXCLUDED.body RETURNING ctid::text$m$, false,
    'firm_id = {firm}');
+-- The client's comparison (20261224090000): a firm's logo.
+INSERT INTO registry (src, scope, why, make_row, member_reads, move_to) VALUES
+  ('public.firm_logos', 'firm', 'its own firm_id; closed to the API, read through firm_client_comparison, written by an owner through set_firm_logo',
+   $m$INSERT INTO public.firm_logos (firm_id, logo) VALUES ({firm}, 'data:image/png;base64,iVBORw0KGgoBBBB') ON CONFLICT (firm_id) DO UPDATE SET logo = EXCLUDED.logo RETURNING ctid::text$m$, false,
+   'firm_id = {firm}');
 -- Sendable (20261127090000): a firm's contacts at markets, its requests for a market, and its licences on record.
 INSERT INTO registry (src, scope, why, make_row, member_reads, move_to) VALUES
   ('public.firm_market_contacts', 'firm', 'its own firm_id; closed to the API, read through firm_market_contacts_list and the composer''s read, written through add_firm_market_contact',
@@ -5099,6 +5120,8 @@ INSERT INTO fn_class (fn, class, why) VALUES
   ('firm_reports', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s reports, each record counted by the level rule and commission for an owner only; refused for anyone else');
 -- Templates and replies (20261203090000).
 INSERT INTO fn_class (fn, class, why) VALUES
+  ('firm_client_comparison', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s logo and whether it may make a client''s copy; refused for anyone else'),
+  ('set_firm_logo', 'firm_scoped', 'a current owner of the firm named sets that firm''s logo; refused for anyone else'),
   ('firm_message_templates', 'firm_scoped', 'a current member of the firm the call acts for reads that firm''s templates; refused for anyone else'),
   ('set_firm_message_template', 'firm_scoped', 'a current owner of the firm named sets that firm''s template; refused for anyone else'),
   ('my_email_signature', 'own', 'the caller''s own email signature; about the caller only'),

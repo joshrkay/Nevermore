@@ -1,9 +1,12 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = { user: { id: "u1", email: "sam@example.com" }, session: { access_token: "t" }, signOut: vi.fn() };
 // The Email section (CRM-X2.1) reads through src/lib/emailSettingsApi; its own test is beside it, so here it reads a quiet answer.
+// The logo's own behaviour is FirmLogo.test.tsx; here the firm may not make a client's copy, so the section is not drawn.
+vi.mock("@/lib/clientComparisonApi", () => ({ clientComparisonKey: (id: string) => [id], getFirmClientComparison: () => Promise.resolve({ allowed: false, logo: null }), saveFirmLogo: () => Promise.resolve() }));
 vi.mock("@/lib/emailSettingsApi", () => ({
   loadMyMailbox: () => Promise.resolve({ connected: false }),
   loadMySignature: () => Promise.resolve(""),
@@ -26,7 +29,7 @@ const { WorkspaceProvider } = await import("@/components/workspace/useWorkspace"
 const renderPage = async (role: string) => {
   clearMyFirms();
   api.fetchMyFirms.mockResolvedValue([{ firm_id: "f1", name: "Alpha", address: "alpha", role }]);
-  render(<MemoryRouter><WorkspaceProvider><AdvisorSettingsPage /></WorkspaceProvider></MemoryRouter>);
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><WorkspaceProvider><AdvisorSettingsPage /></WorkspaceProvider></MemoryRouter></QueryClientProvider>);
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   return within(screen.getByRole("list", { name: "Settings pages" }));
 };

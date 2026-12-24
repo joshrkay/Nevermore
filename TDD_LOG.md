@@ -1299,3 +1299,9 @@ Each rule broken in `20261204090000_reports.sql`, its test run, the migration pu
 3. `data_isolation.sql`: each firm's note is now a tagged question, so the new count is probed with something to leak.
 4. The unit run found an intermittent failure already on main: `read-quote-document`'s tests answered by the order the model was asked in, and files are read three at a time (D-2510). The stand-in now answers by file; 12 runs in a row green. The function itself was right.
 5. The gate: `npm run lint` (0 errors, the 19 warnings already there), `typecheck:app`, `typecheck:functions`, `npm test` (403 files, 7,940 tests), `npm run build`, `supabase/tests/run.sh` (all 155 files), `npx playwright test` (40 passed), and the notification pipeline driven with every migration loaded.
+
+## The client's copy of a comparison (BR-4.2, BR-4.3): client_comparison.sql, 20261224090000_client_comparison.sql
+
+1. `supabase/tests/client_comparison.sql`: who may make one, an owner's logo set, replaced and removed, an agent and another firm refused, and only a small PNG kept. `data_isolation.sql` and `close_a_firm.sql` name the new table and functions.
+2. `clientComparisonPdf.test.ts`: what it holds and never holds, what a total leaves out, an expired quote, and long and many quotes over pages. `ClientComparison.test.tsx`, `FirmLogo.test.tsx`.
+3. `e2e/peo-quote-comparison.spec.ts`: an outside firm is offered nothing; with the switch on, an owner sets a logo and downloads the PDF of the quote picked.
