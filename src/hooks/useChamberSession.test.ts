@@ -455,6 +455,83 @@ describe("useChamberSession", () => {
     });
   });
 
+  describe("an intake the firm and its client work in together (D-2675)", () => {
+    const heard = (kind: "prospect_edit" | "broker_entry") => ({ status: kind === "broker_entry" ? "inferred" : "confirmed", source: kind === "broker_entry" ? { kind, member_id: "00000000-0000-4000-8000-000000000002" } : { kind }, updated_at: "2026-12-24T10:00:00.000Z" });
+    const row = (version: number, data: Record<string, unknown>, provenance: Record<string, unknown> = {}, over: Record<string, unknown> = {}) => ({
+      id: "joint", user_id: "u1", started_by: "u2", data_version: version, status: "in_progress", chamber_data: parseChamberData({ company_name: "Acme", ...data }), field_provenance: provenance, transcript: [], ...over,
+    });
+    const open = async () => {
+      resumeRow = row(3, {});
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const hook = renderHook(() => useChamberSession("joint"));
+      await waitFor(() => expect(hook.result.current.sessionId).toBe("joint"));
+      return hook;
+    };
+    const type = (hook: Awaited<ReturnType<typeof open>>, field: "industry" | "hris_system", value: string) =>
+      act(() => hook.result.current.updateIntake((prev) => applyFieldAction(prev, { type: "edit", field, value })));
+    afterEach(() => vi.useRealTimers());
+
+    // Break caught: what the broker saves shows only after the client reloads the page.
+    it("shows what the other side saved, without a reload, and says whose it was", async () => {
+      const hook = await open();
+      expect(hook.result.current.shared).toBe(true);
+      resumeRow = row(4, { industry: "Bakery" }, { industry: heard("broker_entry") });
+      await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+      expect(hook.result.current.chamberData.industry).toBe("Bakery");
+      expect(hook.result.current.remoteUpdate).toEqual({ by: "broker", fields: ["industry"] });
+      expect(updates).toHaveLength(0);
+    });
+
+    // Break caught: two people typing in different answers, where the second to save has to choose which of the two is lost.
+    it("saves an answer typed here over what the other side saved meanwhile, keeping both", async () => {
+      const hook = await open();
+      type(hook, "hris_system", "Rippling");
+      resumeRow = row(4, { industry: "Bakery" }, { industry: heard("broker_entry") });
+      const pending = hook.result.current.saveAll();
+      await waitFor(() => expect(updates).toHaveLength(1));
+      updates[0].resolve({ error: null, data: [] });
+      await waitFor(() => expect(updates).toHaveLength(2));
+      expect(updates[1].filters.data_version).toBe(4);
+      expect(updates[1].payload.chamber_data).toMatchObject({ industry: "Bakery", hris_system: "Rippling" });
+      updates[1].resolve({ error: null });
+      await act(async () => { expect(await pending).toBe(true); });
+      expect(hook.result.current.saveStatus).toBe("saved");
+    });
+
+    // Break caught: two of the client's own screens answer one question differently and one of the answers goes without anybody being asked.
+    it("asks about the one answer both changed, and keeps the rest of both whichever is chosen", async () => {
+      const hook = await open();
+      type(hook, "industry", "Bakery");
+      type(hook, "hris_system", "Rippling");
+      resumeRow = row(4, { industry: "Catering", key_challenges: "Turnover" }, { industry: heard("prospect_edit") });
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+      const pending = hook.result.current.saveAll();
+      await waitFor(() => expect(updates).toHaveLength(1));
+      updates[0].resolve({ error: null, data: [] });
+      await act(async () => { expect(await pending).toBe(false); });
+      expect(hook.result.current.saveStatus).toBe("conflict");
+      expect(hook.result.current.clashes).toEqual(["Industry"]);
+      act(() => hook.result.current.loadLatest());
+      expect(hook.result.current.chamberData).toMatchObject({ industry: "Catering", hris_system: "Rippling", key_challenges: "Turnover" });
+      await waitFor(() => expect(updates).toHaveLength(2));
+      expect(updates[1].filters.data_version).toBe(4);
+      updates[1].resolve({ error: null });
+      await waitFor(() => expect(hook.result.current.saveStatus).toBe("saved"));
+    });
+
+    // Break caught: every employer's own intake is asked for every three seconds, though nobody else works in it.
+    it("asks nothing for an intake nobody shares", async () => {
+      resumeRow = row(3, {}, {}, { started_by: null });
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { result } = renderHook(() => useChamberSession("joint"));
+      await waitFor(() => expect(result.current.sessionId).toBe("joint"));
+      const before = reads.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(reads.length).toBe(before);
+      expect(result.current.shared).toBe(false);
+    });
+  });
+
   describe("certification", () => {
     const certifiedRow = (status: string) => ({
       id: "s9",

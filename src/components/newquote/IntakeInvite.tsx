@@ -39,7 +39,8 @@ export function IntakeInvite({ intakeId: given, contact, openForm = false, start
   const [started, setStarted] = useState<string | null>(null);
   const intakeId = given ?? started;
   const queryClient = useQueryClient();
-  const status = useQuery({ queryKey: statusKey(intakeId), queryFn: () => fetchIntakeInviteStatus(intakeId!), enabled: intakeId !== null, retry: false });
+  // For an intake just started here, asked only once the send is over: asked beside it, the answer can be from before the invitation was made, and the link would never show.
+  const status = useQuery({ queryKey: statusKey(intakeId), queryFn: () => fetchIntakeInviteStatus(intakeId!), enabled: given !== null || (started !== null && !sending), retry: false });
   const s = status.data;
   const theIntake = async (): Promise<string> => {
     if (intakeId) return intakeId;
@@ -126,6 +127,7 @@ export function IntakeInvite({ intakeId: given, contact, openForm = false, start
         <Button type="button" variant="outline" disabled={sending} onClick={() => getLink(false)}>Get a link to share</Button>
       </div>
       <p className="text-xs text-muted-foreground">Send invitation emails them the link. Get a link to share gives you the link to send yourself. Either way they sign in with this email.</p>
+      {shared}
       {alert}
     </form>
   );

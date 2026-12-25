@@ -168,9 +168,10 @@ const fromLoadedRow = (row: Row): SessionDocument => {
 /**
  * The uploaded documents of one intake. Lists, uploads, and removals are scoped to `sessionId`. With
  * `asFirm` (a member of the firm working an intake it started), what they upload is the firm's. With
+ * `shared` (the firm and its client are both working in it), files the other side adds or removes arrive while it is open. With
  * `ensureSession`, an upload before the intake exists creates it first (an upload is a way to start, A-1).
  */
-export function useSessionDocuments(sessionId: string | null, ensureSession?: () => Promise<string | null>, asFirm = false): UseSessionDocumentsReturn {
+export function useSessionDocuments(sessionId: string | null, ensureSession?: () => Promise<string | null>, asFirm = false, shared = false): UseSessionDocumentsReturn {
   const { user } = useAuth();
   const userId = user?.id;
   const [docs, setDocs] = useState<SessionDocument[]>([]);
@@ -236,8 +237,13 @@ export function useSessionDocuments(sessionId: string | null, ensureSession?: ()
   const hasForeignRead = docs.some((d) => d.status === "processing" && !activeRef.current.has(d.id));
   const hasPendingScan = docs.some((d) => d.scan_verdict === "pending" && d.status !== "uploading");
   useEffect(() => {
-    if (!userId || !sessionId || (!hasForeignRead && !hasPendingScan)) return;
+    if (!userId || !sessionId || (!hasForeignRead && !hasPendingScan && !shared)) return;
     const timer = setTimeout(async () => {
+      if (document.visibilityState === "hidden" && !hasForeignRead && !hasPendingScan) {
+        setDocs((prev) => [...prev]);
+        return;
+      }
+      const before = new Set(docsRef.current.map((d) => d.id));
       const { data } = await supabase
         .from("documents")
         .select(COLUMNS)
@@ -250,7 +256,19 @@ export function useSessionDocuments(sessionId: string | null, ensureSession?: ()
         return;
       }
       const fresh = new Map((data as Row[]).map((r) => [r.id, fromLoadedRow(r)]));
-      setDocs((prev) => prev.map((d) => (fresh.has(d.id) && !activeRef.current.has(d.id) ? fresh.get(d.id)! : d)));
+      setDocs((prev) => {
+        const now = new Set(prev.map((d) => d.id));
+        // Gone from the list since this look began: the other side removed it. One added here meanwhile isn't in the answer yet, and stays.
+        const kept = shared ? prev.filter((d) => fresh.has(d.id) || !before.has(d.id) || d.status === "uploading" || activeRef.current.has(d.id)) : prev;
+        const added = shared ? [...fresh.values()].filter((d) => !now.has(d.id) && !before.has(d.id)) : [];
+        return [
+          ...kept.map((d) => {
+            const read = fresh.get(d.id);
+            return read && !activeRef.current.has(d.id) ? { ...read, ...(read.status === d.status && d.readIssue ? { readIssue: d.readIssue } : {}) } : d;
+          }),
+          ...added,
+        ];
+      });
       // A file this tab uploaded whose scan has now passed is read, as it would have been at once.
       for (const doc of fresh.values()) {
         if (!awaitingScanRef.current.has(doc.id) || doc.scan_verdict === "pending") continue;
@@ -259,7 +277,7 @@ export function useSessionDocuments(sessionId: string | null, ensureSession?: ()
       }
     }, hasForeignRead ? PROCESSING_POLL_MS : SCAN_POLL_MS);
     return () => clearTimeout(timer);
-  }, [userId, sessionId, hasForeignRead, hasPendingScan, docs]);
+  }, [userId, sessionId, hasForeignRead, hasPendingScan, shared, docs]);
 
   const extract = useCallback(async (doc: SessionDocument) => {
     // Nothing can read a file until its malware scan passes; the function would refuse it.

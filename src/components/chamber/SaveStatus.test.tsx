@@ -29,6 +29,13 @@ describe("SaveStatus", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("names the answers both sides of a shared intake changed", () => {
+    render(<SaveStatus status="conflict" clashes={["Industry"]} onRetry={() => {}} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Someone else just answered this too: Industry. Which should stay?");
+    expect(screen.getByRole("button", { name: "Use theirs" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep mine" })).toBeInTheDocument();
+  });
+
   it("interrupts when the intake was changed elsewhere, and offers both ways out", () => {
     const onLoadLatest = vi.fn();
     const onKeepMine = vi.fn();

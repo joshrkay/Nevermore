@@ -1028,6 +1028,10 @@ _Avoid_: client link, share link
 What an agent does on an opportunity, an account or a lead to give the client their intake: it starts a **Broker-started intake** if there is none and sends its **Intake invitation**, by email or as a link to share (D-2671).
 _Avoid_: share intake, invite
 
+**Shared intake**:
+A **Broker-started intake** seen as what it is once the client has it: one intake the firm and the client both work in. Each sees the other's changes within seconds; where both change one answer the client's stands (D-2675).
+_Avoid_: joint quote, co-editing
+
 **Client portal**:
 The employer's own page (`/client`): each of their intakes, who they are working on it with, what is next, and their packet and who may receive it (D-2673). It shows only the signed-in person's own.
 _Avoid_: client dashboard, employer console (a PEO's underwriter has the PEO portal, which is another thing)
@@ -1127,7 +1131,7 @@ The small number beside a menu item (story CRM-S1.1c, D-39). Today there are two
 _Avoid_: notification count, unread count (it counts intakes, not messages)
 
 **Workspace look** (code: the `theme-workspace` class, `src/index.css`):
-The grey page, white cards, blue actions and dark navy menu of `docs/prd-screens/`. The shell puts the class on the document's root element while it is mounted, so a dialog or sheet drawn outside the shell takes the look; the employer's intake and the landing page never have it (D-41).
+The grey page, white cards, blue actions and dark navy menu of `docs/prd-screens/`. `AppLook` puts the class on the document's root element on every page of the app, the client's portal and intake included, so a dialog or sheet takes it too; the public site and the pages a PEO opens don't have it (D-41, D-2676).
 
 **Workspace form** (code: `src/components/workspace/form/`):
 The one way a workspace form validates, reports and closes (CRM-S4.1, D-51). A required field says "Required" in words under its label; an error shows under its field when the person leaves it or presses save, and the first field in error takes the focus; Save is never disabled to point at an error, only while a save is in flight. A failed save keeps everything typed, says what failed beside the form's buttons and never closes the form; a refusal that belongs to one field shows under that field. Closing with unsaved changes asks first (Cancel, Escape, a dialog's close, moving to another page, the browser's leave-page prompt), and never after a save. "Edit" on a record turns its details into fields in place, with Save and Cancel.

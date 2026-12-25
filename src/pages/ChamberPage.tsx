@@ -17,6 +17,7 @@ import TranscriptPanel from "@/components/chamber/TranscriptPanel";
 import MobileTranscript from "@/components/chamber/MobileTranscript";
 import ChatFailureNotice from "@/components/chamber/ChatFailureNotice";
 import SaveStatus from "@/components/chamber/SaveStatus";
+import { SharedUpdateNotice } from "@/components/chamber/SharedUpdateNotice";
 import BackupNotice from "@/components/chamber/BackupNotice";
 import FirmSeesBanner from "@/components/chamber/FirmSeesBanner";
 import RecoverIntake from "@/components/chamber/RecoverIntake";
@@ -128,6 +129,9 @@ const ChamberPage = ({ intakeId: given, embedded = false }: { intakeId?: string;
     retrySave,
     saveAll,
     brokerEntry,
+    shared,
+    remoteUpdate,
+    clashes,
     loadLatest,
     keepMine,
     discardChanges,
@@ -254,18 +258,19 @@ const ChamberPage = ({ intakeId: given, embedded = false }: { intakeId?: string;
   // Lenore says once, when the intake first becomes ready to certify, that it is (US-2.3a, D29), after her own
   // answer to the message that made it so. An intake that was ready when it opened is left alone.
   const ready = isReadyToCertify(chamberData, provenance, verifiedFields);
-  const readyBeforeRef = useRef<{ epoch: number; ready: boolean } | null>(null);
+  // Ready because of what the other side of a shared intake just saved, it is theirs to announce, or both would (D-2675).
+  const readyBeforeRef = useRef<{ epoch: number; ready: boolean; update: typeof remoteUpdate } | null>(null);
   useEffect(() => {
     if (sessionLoading) return;
     const before = readyBeforeRef.current;
-    if (!before || before.epoch !== conversationEpoch) {
-      readyBeforeRef.current = { epoch: conversationEpoch, ready };
+    if (!before || before.epoch !== conversationEpoch || before.update !== remoteUpdate) {
+      readyBeforeRef.current = { epoch: conversationEpoch, ready, update: remoteUpdate };
       return;
     }
     if (pending) return;
-    readyBeforeRef.current = { epoch: conversationEpoch, ready };
+    readyBeforeRef.current = { epoch: conversationEpoch, ready, update: remoteUpdate };
     if (shouldAnnounceReady(before.ready, ready, pending, messages)) addLenoreMessage(READY_MESSAGE);
-  }, [ready, pending, sessionLoading, conversationEpoch, messages, addLenoreMessage]);
+  }, [ready, pending, sessionLoading, conversationEpoch, messages, remoteUpdate, addLenoreMessage]);
 
   // "Continue manually": the prospect fills the intake in themselves, in Review, where every answer can be added.
   const [reviewRequest, setReviewRequest] = useState(0);
@@ -430,11 +435,13 @@ const ChamberPage = ({ intakeId: given, embedded = false }: { intakeId?: string;
           onDiscard={discardChanges}
           onStartNew={startNew}
           invalidField={invalidField}
+          clashes={clashes}
         />
         <SignOutButton className="shrink-0" saveFirst={saveAll} />
         <LegalLinks compact className="shrink-0" />
       </div>
 
+      {shared && <SharedUpdateNotice update={remoteUpdate} />}
       {sessionId && !brokerEntry && <FirmSeesBanner sessionId={sessionId} />}
       {brokerEntry && <IntakeProgress data={chamberData} provenance={provenance} />}
 
@@ -507,6 +514,7 @@ const ChamberPage = ({ intakeId: given, embedded = false }: { intakeId?: string;
             openReview={reviewRequest}
             ensureIntake={ensureIntake}
             brokerEntry={brokerEntry}
+            shared={shared}
           />
         </div>
       </div>

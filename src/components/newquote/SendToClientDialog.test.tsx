@@ -71,6 +71,21 @@ describe("SendToClientDialog", () => {
     expect(brokerIntake.startBrokerIntake).toHaveBeenCalledTimes(1);
   });
 
+  // Break caught: the invitation's state, read while the first link is being made, says there is none; the form comes back and the link made is never shown.
+  it("shows the first link even when the invitation's state is only right once it is made", async () => {
+    let made = false;
+    brokerIntake.fetchIntakeInviteStatus.mockImplementation(async () => (made ? waiting() : { state: "none" }));
+    brokerIntake.makeClientLink.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      made = true;
+      return { url: URL_MADE, email: "lucia@harborview.example", expiresAt: new Date("2027-01-07T10:00:00Z") };
+    });
+    const user = open();
+    await user.click(await screen.findByRole("button", { name: "Get a link to share" }));
+    expect(await screen.findByText("Waiting for Lucia to certify")).toBeInTheDocument();
+    expect(screen.getByLabelText("Link to send your client")).toHaveValue(URL_MADE);
+  });
+
   // Break caught: a second link is made as a first invitation, which the database refuses while one is waiting.
   it("replaces the link of an invitation already waiting", async () => {
     getOpportunityPage.mockResolvedValue(page({ submissionId: "i9", certifiedAt: null, startedByFirm: true }));

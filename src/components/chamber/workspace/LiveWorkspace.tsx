@@ -72,6 +72,8 @@ interface LiveWorkspaceProps {
   peoCatalog?: { peos: PeoRecord[]; status: PeoCatalogStatus };
   /** A member of the firm working an intake the firm started, as the broker (D-1751): the employer's own steps, Certify & sign and the FEIN, are left to the employer. */
   brokerEntry?: boolean;
+  /** The firm and its client both work in this intake: files the other side adds arrive while it is open (D-2675). */
+  shared?: boolean;
 }
 
 const NO_REQUESTED_QUESTIONS: readonly ExtraQuestionRef[] = [];
@@ -119,6 +121,7 @@ const LiveWorkspace = ({
   requestedQuestions = NO_REQUESTED_QUESTIONS,
   peoCatalog,
   brokerEntry = false,
+  shared = false,
 }: LiveWorkspaceProps) => {
   const onAction = isDemo ? undefined : onFieldAction;
   const [activeTab, setActiveTab] = useState("upload");
@@ -126,7 +129,7 @@ const LiveWorkspace = ({
     if (openReview > 0) setActiveTab("review");
   }, [openReview]);
   const documentSessionId = isDemo ? null : sessionId;
-  const documents = useSessionDocuments(documentSessionId, isDemo ? undefined : ensureIntake, brokerEntry);
+  const documents = useSessionDocuments(documentSessionId, isDemo ? undefined : ensureIntake, brokerEntry, shared);
   const handleResolve =
     !isDemo && updateIntake
       ? (doc: SessionDocument, resolution: CandidateResolution) => {

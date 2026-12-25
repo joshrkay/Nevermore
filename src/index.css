@@ -51,8 +51,8 @@
 }
 
 /* The workspace's grey-and-blue look (D-41, docs/prd-screens/): grey page, white cards, blue actions, a dark navy menu.
-   The shell puts .theme-workspace on the document's root element while it is mounted, so a dialog or sheet drawn outside
-   the shell takes it too; the employer's intake and the landing page never see it. Text pairings meet WCAG AA (4.5:1). */
+   AppLook puts .theme-workspace on the document's root element on every page of the app, the client's included (D-2676),
+   so a dialog or sheet takes it too; the public site keeps the palette above. Text pairings meet WCAG AA (4.5:1). */
 @layer base {
   .theme-workspace {
     --background: 210 20% 98%;
