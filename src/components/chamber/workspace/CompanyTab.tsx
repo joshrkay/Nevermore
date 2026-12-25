@@ -83,7 +83,7 @@ const CompanyTab = ({ data, isDemo, provenance = {}, onAction }: CompanyTabProps
           className={`mt-4 p-3 rounded-lg border text-center ${
             data.virgin_medical
               ? "border-primary/40 bg-primary/10"
-              : "border-secondary/40 bg-secondary/10"
+              : "border-border bg-muted"
           }`}
         >
           <span className="text-sm font-display font-bold">

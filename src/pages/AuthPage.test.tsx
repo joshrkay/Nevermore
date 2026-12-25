@@ -33,6 +33,7 @@ const renderLogin = (state?: Record<string, unknown>) =>
         <Route path="/home" element={<p>Home page</p>} />
         <Route path="/advisor/submissions/:id" element={<p>One submission</p>} />
         <Route path="/start" element={<p>The Chamber</p>} />
+        <Route path="/client" element={<p>The client portal</p>} />
         <Route path="/firms/new" element={<p>Sign up your firm form</p>} />
         <Route path="/forgot-password" element={<ForgotProbe />} />
       </Routes>
@@ -129,10 +130,11 @@ describe("AuthPage", () => {
     expect(screen.queryByText("The Chamber")).not.toBeInTheDocument();
   });
 
-  it("still takes a prospect to the Chamber", async () => {
+  // D-2673: they were taken to the Chamber before there was a portal.
+  it("takes a prospect who signs in to their client portal", async () => {
     renderLogin();
     signInAs("pat@example.com");
-    expect(await screen.findByText("The Chamber")).toBeInTheDocument();
+    expect(await screen.findByText("The client portal")).toBeInTheDocument();
   });
 
   it("opens on creating an account for a visitor sent here because guest sessions aren't available", () => {

@@ -11,7 +11,7 @@ import { JOIN_PATH } from "@/lib/invitationLink";
 import { onMembershipChanged } from "@/lib/membershipChanged";
 import { askToJoinFirm } from "@/lib/joinByOrganisationApi";
 import { fetchMySupportSessionHere } from "@/lib/supportApi";
-import { platformFirmsUrl } from "@/lib/firmHost";
+import { CLIENT_HOME_PATH, platformFirmsUrl } from "@/lib/firmHost";
 
 // The pages a sign-in lands on hold no data and finish by redirecting. At an existing firm's address they are left
 // alone: hiding one while the new session is checked would unmount it half-way, and its one-time code would be spent
@@ -24,7 +24,7 @@ const SIGN_IN_LANDING_PATHS: readonly string[] = [AUTH_CALLBACK_PATH, BROKER_CAL
 // that are theirs, or that hold nothing of the firm. Only the person who would otherwise see "You aren't a member of this firm" reaches them this way: a member, a
 // suspended firm's member, a person whose request to join waits and a support session are answered as before, and every page of the firm's console stays shut. The database,
 // not this list, decides whose intake and packet they may read.
-const EMPLOYER_PAGES: readonly string[] = ["/start", "/profile", "/intake-invite", "/login", "/privacy", "/terms", "/f"];
+const EMPLOYER_PAGES: readonly string[] = ["/start", "/client", "/profile", "/intake-invite", "/login", "/privacy", "/terms", "/f"];
 const EMPLOYER_PAGE_PREFIXES: readonly string[] = ["/manuscript", "/b/"];
 const isEmployerPage = (pathname: string): boolean =>
   EMPLOYER_PAGES.includes(pathname) || EMPLOYER_PAGE_PREFIXES.some((p) => pathname === p || (p.endsWith("/") ? pathname.startsWith(p) : pathname.startsWith(`${p}/`)));
@@ -167,6 +167,7 @@ const FirmAddressGate = ({ children }: { children: ReactNode }) => {
     if (isEmployerPage(pathname)) return <>{children}</>;
     return (
       <Message title="You aren't a member of this firm">
+        <p className="text-muted-foreground mb-4">If this firm is helping you find a PEO, your intake is in your <a href={CLIENT_HOME_PATH} className="text-primary underline hover:text-primary/90">client portal</a>.</p>
         <button onClick={() => void signOut()} className="text-primary underline hover:text-primary/90">Sign out</button>
       </Message>
     );

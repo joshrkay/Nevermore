@@ -1021,8 +1021,20 @@ An intake a member of a firm starts on one of the firm's opportunities (New quot
 _Avoid_: draft intake, agent intake
 
 **Intake invitation**:
-The one-use link, at the firm's address and good for 14 days, that asks the client of a **Broker-started intake** to finish and certify it. It is emailed as "<Firm> via Nevermore" by Nevermore's own sender, kept only as a hash, and opening it (signed in with the address it was sent to) makes the intake the client's. **Remind** sends a fresh link and revokes the old; the first invitation's time and when the client last opened a link carry over, and show on the broker's step 3.
+The one-use link, at the firm's address and good for 14 days, that asks the client of a **Broker-started intake** to finish and certify it. It is emailed as "<Firm> via Nevermore" by Nevermore's own sender, or copied by the agent to send themselves (D-2670), kept only as a hash, and opening it (signed in with the address it was sent to) makes the intake the client's. **Remind** sends a fresh link and revokes the old; the first invitation's time and when the client last opened a link carry over, and show on the broker's step 3.
 _Avoid_: client link, share link
+
+**Send to client**:
+What an agent does on an opportunity, an account or a lead to give the client their intake: it starts a **Broker-started intake** if there is none and sends its **Intake invitation**, by email or as a link to share (D-2671).
+_Avoid_: share intake, invite
+
+**Shared intake**:
+A **Broker-started intake** seen as what it is once the client has it: one intake the firm and the client both work in. Each sees the other's changes within seconds; where both change one answer the client's stands (D-2675).
+_Avoid_: joint quote, co-editing
+
+**Client portal**:
+The employer's own page (`/client`): each of their intakes, who they are working on it with, what is next, and their packet and who may receive it (D-2673). It shows only the signed-in person's own.
+_Avoid_: client dashboard, employer console (a PEO's underwriter has the PEO portal, which is another thing)
 
 ### Advisors
 
@@ -1118,8 +1130,8 @@ _Avoid_: layout, sidebar (in screen words)
 The small number beside a menu item (story CRM-S1.1c, D-39). Today there are two. **Quotes** counts quote requests sent and not yet answered (status `sent`), on the intakes the person may see; an intake sent to three PEOs counts three. **Inbox** counts intakes with new PEO mail: the same rows the queue marks and its "has new PEO mail" filter shows (the rows Inbox opens), by the one rule `quote_requests_with_new_peo_mail()` (mail a person at the PEO wrote, not an automatic reply, after any advisor last opened that thread), so an intake with two unread threads counts once, and an empty guest draft the queue hides is counted by neither (D-133). **Leads** has no count until CRM-L1.1. Zero shows no badge, more than 99 shows "99+", and a screen reader hears the link as "Quotes, 4 open" or "Inbox, 2 with new mail" with the real number. The numbers are read in one database call for the firm the address names, refreshed when the window gets focus and every 60 seconds; a failed refresh keeps the last numbers without an error, and the numbers go only once refreshes have been failing for five minutes, never merely because a tab sat in the background (D-134). Opening a thread that clears the mark, recording a send, a quote answer or a status change refreshes them at once.
 _Avoid_: notification count, unread count (it counts intakes, not messages)
 
-**Workspace look** (code: the `theme-workspace` class, `src/index.css`):
-The grey page, white cards, blue actions and dark navy menu of `docs/prd-screens/`. The shell puts the class on the document's root element while it is mounted, so a dialog or sheet drawn outside the shell takes the look; the employer's intake and the landing page never have it (D-41).
+**Workspace look** (code: `:root` in `src/index.css`):
+The grey page, white cards, blue actions and dark navy menu of `docs/prd-screens/`. It began as the workspace's and is now the one look of every page, email and packet (D-41, D-2676).
 
 **Workspace form** (code: `src/components/workspace/form/`):
 The one way a workspace form validates, reports and closes (CRM-S4.1, D-51). A required field says "Required" in words under its label; an error shows under its field when the person leaves it or presses save, and the first field in error takes the focus; Save is never disabled to point at an error, only while a save is in flight. A failed save keeps everything typed, says what failed beside the form's buttons and never closes the form; a refusal that belongs to one field shows under that field. Closing with unsaved changes asks first (Cancel, Escape, a dialog's close, moving to another page, the browser's leave-page prompt), and never after a save. "Edit" on a record turns its details into fields in place, with Save and Cancel.

@@ -4,6 +4,8 @@ import type { SaveStatus as Status } from "@/hooks/useChamberSession";
 interface SaveStatusProps {
   status: Status;
   onRetry: () => void;
+  /** Conflict on a shared intake: the answers both sides changed (D-2675). */
+  clashes?: readonly string[];
   /** Conflict: show what was saved elsewhere instead of the prospect's unsaved changes. */
   onLoadLatest?: () => void;
   /** Conflict: save the prospect's version over what was saved elsewhere. */
@@ -19,22 +21,24 @@ interface SaveStatusProps {
 const linkButton = "font-medium text-foreground underline underline-offset-2 hover:text-primary transition-colors";
 
 /** Tells the prospect whether their latest answers are saved, and what to do when they aren't. */
-const SaveStatus = ({ status, onRetry, onLoadLatest, onKeepMine, onDiscard, onStartNew, invalidField }: SaveStatusProps) => {
+const SaveStatus = ({ status, onRetry, onLoadLatest, onKeepMine, onDiscard, onStartNew, invalidField, clashes = [] }: SaveStatusProps) => {
   // These need the prospect's decision, so they interrupt rather than wait politely.
   if (status === "conflict" || status === "invalid" || status === "missing" || status === "expired") {
     return (
       <div role="alert" className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
         <span className="flex items-center gap-1.5 text-destructive">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          {status === "conflict" && "Not saved: this intake was changed in another tab or device."}
+          {status === "conflict" && (clashes.length > 0
+            ? `Someone else just answered this too: ${clashes.join(", ")}. Which should stay?`
+            : "Not saved: this intake was changed in another tab or device.")}
           {status === "invalid" && `Not saved. Please check: ${invalidField ?? "one of your answers"}.`}
           {status === "missing" && "Not saved: this intake can no longer be saved."}
           {status === "expired" && "Not saved: this intake has expired."}
         </span>
         {status === "conflict" && (
           <>
-            <button type="button" onClick={onLoadLatest} className={linkButton}>Load latest</button>
-            <button type="button" onClick={onKeepMine} className={linkButton}>Keep my changes</button>
+            <button type="button" onClick={onLoadLatest} className={linkButton}>{clashes.length > 0 ? "Use theirs" : "Load latest"}</button>
+            <button type="button" onClick={onKeepMine} className={linkButton}>{clashes.length > 0 ? "Keep mine" : "Keep my changes"}</button>
           </>
         )}
         {status === "invalid" && (

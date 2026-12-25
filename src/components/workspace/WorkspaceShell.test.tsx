@@ -257,15 +257,6 @@ describe("the workspace state", () => {
   });
 });
 
-describe("the workspace look", () => {
-  it("puts the theme class on the document's root while the shell is mounted and takes it off after", async () => {
-    const view = await renderAt("/advisor");
-    expect(document.documentElement).toHaveClass("theme-workspace");
-    view.unmount();
-    expect(document.documentElement).not.toHaveClass("theme-workspace");
-  });
-});
-
 describe("the menu at phone width", () => {
   beforeEach(() => { window.innerWidth = 500; });
 
@@ -382,4 +373,3 @@ describe("a mailbox that couldn't be connected after signing in", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
-

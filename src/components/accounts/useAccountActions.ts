@@ -23,6 +23,10 @@ export interface AccountActions {
    * it has none. Offered where `canAdd` is.
    */
   startQuote: () => void;
+  /**
+   * Sends this account's client their intake to finish (D-2671): the opportunity is found as `startQuote` finds it, then the send opens. Offered where `canAdd` is.
+   */
+  sendToClient: () => void;
   /** Opens the New opportunity form filled in for a renewal, which saving links to it ("Start the renewal", CRM-A2.4b, D-449). Offered where `canAdd` is. */
   startRenewal: (renewal: StartingRenewal) => void;
   /** Whether a contact may be offered a move to another account: the person may change this account (the database asks the rest, D-209). */

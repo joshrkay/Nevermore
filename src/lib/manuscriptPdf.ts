@@ -43,16 +43,16 @@ const CELL_PAD_X = 1.8;
 const CELL_PAD_Y = 1.6;
 
 type RGB = [number, number, number];
-// Nevermore's palette, set for print: warm ink on white, tomato accents. WARN and OK keep at least 4.5:1 on white.
-const INK: RGB = [42, 33, 28];
-const MUTED: RGB = [98, 87, 79];
-const RULE: RGB = [238, 221, 207];
-const ACCENT: RGB = [180, 55, 42];
+// Nevermore's palette, set for print: navy ink on white, blue accents. WARN and OK keep at least 4.5:1 on white.
+const INK: RGB = [15, 23, 41];
+const MUTED: RGB = [88, 94, 106];
+const RULE: RGB = [229, 231, 235];
+const ACCENT: RGB = [21, 85, 224];
 const WARN: RGB = [138, 83, 0];
 const OK: RGB = [27, 115, 71];
-const HEAD_FILL: RGB = [255, 240, 229];
-const FLAG_FILL: RGB = [255, 243, 212]; // a census row with a note: pale amber, apart from the peach header fill
-const WATERMARK: RGB = [247, 228, 212]; // a faint warm tint on white
+const HEAD_FILL: RGB = [230, 241, 254];
+const FLAG_FILL: RGB = [255, 243, 212]; // a census row with a note: pale amber, apart from the blue header fill
+const WATERMARK: RGB = [219, 229, 246]; // a faint blue tint on white
 
 /** The packet's print palette and page, for the other files made beside it (a PEO's supplement). */
 export const PACKET_STYLE = { INK, MUTED, RULE, ACCENT, WARN, PAGE_W, PAGE_H, MARGIN } as const;

@@ -1,6 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import { functionErrorReply } from "@/lib/functionError";
-import { hashInvitationToken } from "../../supabase/functions/_shared/invitationToken.ts";
+import { INTAKE_INVITE_PATH } from "@/lib/invitationLink";
+import { firmUrlFrom } from "@/lib/firmHost";
+import { hashInvitationToken, newInvitationToken } from "../../supabase/functions/_shared/invitationToken.ts";
 
 // The server calls New quote's steps will make for a broker-started intake (P-2.2, P-2.4; D-1703, D-1710..D-1712). The database decides every rule.
 
@@ -76,6 +78,36 @@ export function inviteClient(input: { intakeId: string; email: string; name?: st
 /** Remind: a fresh link that replaces the old one, which stops working. */
 export function remindClient(intakeId: string) {
   return callServer({ action: "remind", intake_id: intakeId });
+}
+
+/** Why a link to share couldn't be made: the same refusals, in the same words, as the server function that emails one (invite-client). */
+const linkRefusal = (code: string | undefined): string => {
+  switch (code) {
+    case "PT409": return "This intake already has an invitation waiting. Reload the page.";
+    case "55000": return "This intake is closed, or already belongs to its employer.";
+    case "PT423": return "This firm is closing and can't be changed.";
+    case "42501": return "Only members of the firm can invite the client.";
+    case "22023":
+    case "23514": return "Check the email address.";
+    case "PT404": return "That intake isn't available.";
+    default: return "Couldn't make the link. Try again.";
+  }
+};
+
+/**
+ * The same invitation as `inviteClient` and `remindClient`, with its link handed to the agent to send themselves instead of emailed (D-2670). The token is made in this
+ * browser and the database is given only its hash, as when the server function makes it. `replace` makes a fresh link for an invitation already waiting: the earlier one
+ * stops working. The link still opens only for someone signed in with the invited email.
+ */
+export async function makeClientLink(input: { intakeId: string; replace: boolean; email: string; name?: string }): Promise<{ url: string; email: string; expiresAt: Date }> {
+  const { token, hash } = await newInvitationToken();
+  const { data, error } = input.replace
+    ? await supabase.rpc("remind_intake_invite", { p_intake_id: input.intakeId, p_token_hash: hash })
+    : await supabase.rpc("invite_intake_client", { p_intake_id: input.intakeId, p_email: input.email, p_contact_name: input.name ?? "", p_token_hash: hash });
+  if (error) throw new Error(linkRefusal(error.code));
+  const row = data?.[0];
+  if (!row) throw new Error(linkRefusal(undefined));
+  return { url: `${firmUrlFrom(row.firm_address)}${INTAKE_INVITE_PATH}#token=${token}`, email: row.email, expiresAt: new Date(row.expires_at) };
 }
 
 export type IntakeInviteStatus =

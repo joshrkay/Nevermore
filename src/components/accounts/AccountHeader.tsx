@@ -44,6 +44,7 @@ export function AccountHeader({ account, menu, email }: { account: AccountDetail
           {actions?.canAdd && <Button type="button" variant="outline" onClick={() => actions.log("task")}>Add a task</Button>}
           {actions?.canAdd && <Button type="button" variant="outline" onClick={actions.newOpportunity}>New opportunity</Button>}
           {actions?.canAdd && <Button type="button" variant="outline" onClick={actions.startQuote}>Start a quote</Button>}
+          {actions?.canAdd && <Button type="button" variant="outline" onClick={actions.sendToClient}>Send to client</Button>}
           {email}
 
         </div>
