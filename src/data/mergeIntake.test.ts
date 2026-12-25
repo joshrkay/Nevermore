@@ -39,6 +39,13 @@ describe("mergeIntake", () => {
     }
   });
 
+  // Break caught: the firm saved the same new answer first, so the client's is stored as the firm's and the firm can change it afterwards.
+  it("counts an answer both gave the same as the client's, on both screens", () => {
+    const [clients, firms] = [content({ company_name: "Acme", industry: "Bakery" }, { industry: client }), content({ company_name: "Acme", industry: "Bakery" }, { industry: broker })];
+    expect(mergeIntake({ base, mine: clients, theirs: firms, asBroker: false }).provenance.industry).toEqual(client);
+    expect(mergeIntake({ base, mine: firms, theirs: clients, asBroker: true }).provenance.industry).toEqual(client);
+  });
+
   it.each([[true, broker], [false, client]])("asks about an answer two people on one side changed differently (the firm's: %s)", (asBroker, entry) => {
     const mine = content({ industry: "Bakery" }, { industry: entry });
     const theirs = content({ industry: "Retail" }, { industry: entry });

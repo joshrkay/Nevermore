@@ -81,7 +81,7 @@ const MessageEntry = ({ entry, showPeo, onMoved }: { entry: Extract<TimelineEntr
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         {showPeo && <span className={`${badge} bg-foreground text-background font-semibold`}>{entry.peo}</span>}
-        <span className={`${badge} font-semibold ${byHand || sentByUs ? "bg-secondary/15 text-secondary" : m.is_automatic ? "bg-muted text-muted-foreground" : "bg-success/15 text-success"}`}>
+        <span className={`${badge} font-semibold ${byHand || sentByUs ? "bg-primary/10 text-primary" : m.is_automatic ? "bg-muted text-muted-foreground" : "bg-success/15 text-success"}`}>
           {sentByUs ? "Sent from the advisor's mailbox" : byHand ? "Sent by hand" : m.is_automatic ? "Automatic reply" : "Received"}
         </span>
         {sentByUs && (

@@ -81,7 +81,9 @@ export function mergeIntake({ base, mine, theirs, asBroker, prefer = "mine" }: {
       if (sameValue(entry, base.provenance[key])) entry = theirs.provenance[key];
     } else if (!iChanged || sameValue(m, t)) {
       result = t;
-      entry = theirs.provenance[key];
+      // Both gave the same answer: it is the client's, who gave it too, or the firm could change it afterwards.
+      const clientGaveIt = iChanged && !asBroker && entry && entry.source.kind !== "broker_entry" && theirs.provenance[key]?.source.kind === "broker_entry";
+      if (!clientGaveIt) entry = theirs.provenance[key];
     } else if (theyChanged) {
       const rows = key === "census" ? mergeCensus(b as CensusEmployee[], m as CensusEmployee[], t as CensusEmployee[]) : null;
       const clientsOwn = !asBroker && theirs.provenance[key]?.source.kind === "broker_entry";

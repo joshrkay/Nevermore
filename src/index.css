@@ -2,59 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Nevermore's palette: warm white, espresso text, tomato for actions, peach panels and a sunny highlight.
+/* Nevermore's one palette (D-41, D-2676, docs/prd-screens/): grey page, white cards, blue actions, a dark navy menu, on every page.
    Every text pairing here meets WCAG AA (4.5:1), including status text on its own 15% tint, and the input border
-   meets 3:1 against a card. Re-check contrast when you change a value. */
+   meets 3:1 against a card. Re-check contrast when you change a value. --secondary is a grey fill, never a text colour.
+   Emails (dispatch-outbox/messages.ts), the packet (manuscriptPdf.ts), index.html and the icons in public/ repeat these colours. */
 @layer base {
   :root {
-    --background: 33 100% 98%;
-    --foreground: 21 20% 14%;
-
-    --card: 0 0% 100%;
-    --card-foreground: 21 20% 14%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 21 20% 14%;
-
-    --primary: 6 62% 44%;
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 255 50% 47%;
-    --secondary-foreground: 0 0% 100%;
-
-    --muted: 25 100% 95%;
-    --muted-foreground: 25 11% 35%;
-
-    --accent: 25 86% 92%;
-    --accent-foreground: 21 20% 14%;
-
-    --destructive: 358 76% 36%;
-    --destructive-foreground: 0 0% 100%;
-
-    --success: 150 62% 28%;
-    --success-foreground: 0 0% 100%;
-
-    --warning: 36 100% 27%;
-    --warning-foreground: 0 0% 100%;
-
-    --highlight: 43 100% 71%;
-    --highlight-foreground: 21 20% 14%;
-
-    --border: 27 48% 87%;
-    --input: 24 15% 56%;
-    --ring: 6 62% 44%;
-
-    --radius: 0.875rem;
-
-    --surface: 25 100% 95%;
-  }
-}
-
-/* The workspace's grey-and-blue look (D-41, docs/prd-screens/): grey page, white cards, blue actions, a dark navy menu.
-   AppLook puts .theme-workspace on the document's root element on every page of the app, the client's included (D-2676),
-   so a dialog or sheet takes it too; the public site keeps the palette above. Text pairings meet WCAG AA (4.5:1). */
-@layer base {
-  .theme-workspace {
     --background: 210 20% 98%;
     --foreground: 222 47% 11%;
 
@@ -75,6 +28,16 @@
 
     --accent: 214 95% 93%;
     --accent-foreground: 222 47% 11%;
+
+    --destructive: 358 76% 36%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 150 62% 28%;
+    --success-foreground: 0 0% 100%;
+    --warning: 36 100% 27%;
+    --warning-foreground: 0 0% 100%;
+
+    --highlight: 214 95% 87%;
+    --highlight-foreground: 222 47% 11%;
 
     --border: 220 13% 91%;
     --input: 220 9% 46%;

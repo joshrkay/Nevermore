@@ -152,8 +152,8 @@ const LiveWorkspace = ({
   return (
     <div className="flex flex-col h-full">
       {/* Expectation banner */}
-      <div className="bg-secondary/10 border-b border-secondary/20 px-4 py-2 flex items-center gap-2 text-xs text-muted-foreground flex-shrink-0">
-        <span className="text-secondary">ℹ</span>
+      <div className="bg-primary/5 border-b border-primary/20 px-4 py-2 flex items-center gap-2 text-xs text-muted-foreground flex-shrink-0">
+        <span className="text-primary">ℹ</span>
         There may be a follow-up question or two after submission — that's normal. The goal is to keep it minimal.
       </div>
 

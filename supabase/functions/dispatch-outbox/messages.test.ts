@@ -190,8 +190,8 @@ describe("prospect confirmation", () => {
   });
 
   it("is branded Nevermore, in the brand's colours, and signs off as the team", () => {
-    expect(rendered.html).toMatch(/<div style="[^"]*color:#B4372A;">Nevermore<\/div>/);
-    expect(rendered.html).toContain("background:#FFFBF6;");
+    expect(rendered.html).toMatch(/<div style="[^"]*color:#1555E0;">Nevermore<\/div>/);
+    expect(rendered.html).toContain("background:#F9FAFB;");
     expect(rendered.text.endsWith("\nThe Nevermore team")).toBe(true);
     // The operator's name belongs to the legal pages; the emails speak as the brand.
     expect(`${rendered.subject}\n${rendered.text}\n${rendered.html}`).not.toMatch(/Edgar Allan/);

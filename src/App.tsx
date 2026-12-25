@@ -16,7 +16,6 @@ import { FirmAddressProvider } from "@/hooks/useFirmAddress";
 import IntakeConsentGate from "./components/chamber/IntakeConsentGate";
 import HomeRoute from "./components/HomeRoute";
 import Navbar from "./components/Navbar";
-import { AppLook } from "./components/AppLook";
 import { BackgroundRoutes } from "./components/newquote/BackgroundRoutes";
 import WorkspaceShell from "./components/workspace/WorkspaceShell";
 import AuthPage from "./pages/AuthPage";
@@ -81,7 +80,6 @@ const AppRoutes = () => (
   <>
           {/* The title, description and robots rule of the page at this address (src/data/seo.ts). */}
           <PageMeta />
-          <AppLook />
           <ErrorBoundary>
             <Suspense fallback={null}>
               <AuthRedirectGate>
