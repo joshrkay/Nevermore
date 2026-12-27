@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { ChamberData } from "@/data/chamberTypes";
 import { sanitizeChamberPatch } from "@/data/chamberValidation";
 import { describeSource, type FieldAction, type FieldProvenance } from "@/data/provenance";
+import { useBrokerEntry } from "./BrokerEntryContext";
+import { confirmedBadge } from "./statusBadges";
 import { cellInput, formatCell, ROW_LISTS, type RowListField } from "@/data/rowColumns";
 
 interface RowsFieldProps {
@@ -25,6 +27,7 @@ type Draft = Record<string, string>[];
  */
 const RowsField = ({ field, rows, provenance, onAction, hint, offer = [] }: RowsFieldProps) => {
   const { title, columns, max } = ROW_LISTS[field];
+  const brokerEntry = useBrokerEntry();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const blank = (): Record<string, string> => Object.fromEntries(columns.map((c) => [c.key, ""]));
@@ -64,7 +67,7 @@ const RowsField = ({ field, rows, provenance, onAction, hint, offer = [] }: Rows
         {provenance?.status === "conflicting" && <span className="text-xs text-warning">Conflicting answers — please choose</span>}
         {onAction && provenance?.status === "confirmed" && has && (
           <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-success/15 text-success">
-            {provenance.source.kind === "prospect_edit" ? "Confirmed by you" : "Confirmed"}
+            {provenance.source.kind === "prospect_edit" ? confirmedBadge(brokerEntry).text : "Confirmed"}
           </span>
         )}
         {onAction && provenance?.status === "inferred" && has && (

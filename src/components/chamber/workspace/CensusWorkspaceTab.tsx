@@ -117,7 +117,7 @@ const CensusWorkspaceTab = ({ data, isDemo, provenance = {}, onAction }: CensusW
                             ? "bg-muted text-muted-foreground"
                             : emp.classification === "1099"
                               ? "bg-warning/15 text-warning"
-                              : "bg-secondary/15 text-secondary"
+                              : "bg-primary/10 text-primary"
                         }`}>
                           {classificationLabel(emp)}
                           {emp.employment_type === "part_time" && " PT"}

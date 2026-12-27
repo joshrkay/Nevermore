@@ -22,7 +22,7 @@ import { IndustryMatches } from "@/components/workspace/IndustryMatches";
 import { useVerifiedFields } from "./VerifiedFieldsContext";
 import { useBrokerEntry } from "./BrokerEntryContext";
 import { useRequestedFields } from "./RequestedFieldsContext";
-import { BADGES, sourceLine } from "./statusBadges";
+import { BADGES, brokerEntryBadge, confirmedBadge, sourceLine } from "./statusBadges";
 
 // An advisor verified an answer the prospect hadn't confirmed: it is settled, so no badge asks for a confirmation
 // and there are no rival answers to choose between (the Manuscript shows it the same way).
@@ -107,9 +107,9 @@ const ProvenanceField = ({ label, field, display, raw, provenance, onAction, edi
   const badge = onAction && status
     ? settledByAdvisor
       ? VERIFIED_BADGE
-      : status === "confirmed" && provenance?.source.kind === "prospect_edit" ? { ...BADGES.confirmed, text: "Confirmed by you" }
+      : status === "confirmed" && provenance?.source.kind === "prospect_edit" ? confirmedBadge(brokerEntry)
       // An answer the broker entered and the employer hasn't confirmed says whose it is, not that Lenore captured it (D-1710). One they changed has their own source.
-      : status === "inferred" && provenance?.source.kind === "broker_entry" ? { ...BADGES.inferred, text: "Your broker entered this" }
+      : status === "inferred" && provenance?.source.kind === "broker_entry" ? brokerEntryBadge(brokerEntry)
       : BADGES[status]
     // A value with no provenance (typed before provenance existed) the advisor verified is badged too.
     : onAction && verifiedByAdvisor ? VERIFIED_BADGE : null;
@@ -247,12 +247,12 @@ const ProvenanceField = ({ label, field, display, raw, provenance, onAction, edi
 
       {/* Only an answer has a source (showsSource): a field the prospect hasn't answered is never quoted (QA F11). */}
       {!editing && onAction && provenance && display && showsSource(raw) && !(status === "inferred" && provenance.source.kind === "broker_entry" && !provenance.source.quote) && (
-        <p className="text-[10px] text-muted-foreground mt-0.5 break-words">{sourceLine(provenance.source)}</p>
+        <p className="text-[10px] text-muted-foreground mt-0.5 break-words">{sourceLine(provenance.source, brokerEntry)}</p>
       )}
 
       {!editing && onAction && display && provenance && visibleAlsoHeard(provenance, !settledByAdvisor).map((heard, i) => (
         <p key={i} className="text-[10px] text-muted-foreground mt-0.5 break-words">
-          {`Also heard: ${formatFieldValue(heard.value)} — ${sourceLine(heard.source)}`}
+          {`Also heard: ${formatFieldValue(heard.value)} — ${sourceLine(heard.source, brokerEntry)}`}
         </p>
       ))}
 
@@ -261,7 +261,7 @@ const ProvenanceField = ({ label, field, display, raw, provenance, onAction, edi
           {provenance.candidates.map((c, i) => (
             <li key={i} className="flex items-center gap-2 text-xs">
               <span className="font-medium">{formatFieldValue(c.value)}</span>
-              <span className="text-muted-foreground truncate">{sourceLine(c.source)}</span>
+              <span className="text-muted-foreground truncate">{sourceLine(c.source, brokerEntry)}</span>
               <button
                 type="button"
                 onClick={() => onAction({ type: "resolve", field, candidate: i })}

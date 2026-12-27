@@ -1946,6 +1946,14 @@ export type Database = {
         Args: { p_intake_id: string }
         Returns: boolean
       }
+      invite_intake_client: {
+        Args: { p_intake_id: string; p_email: string; p_contact_name: string; p_token_hash: string }
+        Returns: { invitation_id: string; email: string; contact_name: string | null; firm_name: string; firm_address: string; expires_at: string }[]
+      }
+      remind_intake_invite: {
+        Args: { p_intake_id: string; p_token_hash: string }
+        Returns: { invitation_id: string; email: string; contact_name: string | null; firm_name: string; firm_address: string; expires_at: string }[]
+      }
       intake_invite_status: {
         Args: { p_intake_id: string }
         Returns: Json

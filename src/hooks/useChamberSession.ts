@@ -11,8 +11,9 @@ import { EMPTY_CHAMBER_DATA } from "@/data/chamberTypes";
 import { clearBackup, pruneBackups, readBackup, writeBackup, type IntakeBackup } from "@/data/intakeBackup";
 import { intakeSourceColumns, recalledSource } from "@/data/intakeSource";
 import { INTAKE_SCHEMA_VERSION, validateChamberData } from "@/data/intakeSchema";
-import { FIELD_LABELS, markBrokerEntries, parseProvenance, type IntakeState, type ProvenanceMap } from "@/data/provenance";
+import { FIELD_LABELS, markBrokerEntries, parseProvenance, type FieldKey, type IntakeState, type ProvenanceMap } from "@/data/provenance";
 import { cleanPeoName } from "@/data/peoCatalog";
+import { mergeIntake, type IntakeContent } from "@/data/mergeIntake";
 import { NO_EXTRA_ANSWERS, parseExtraAnswers, type ExtraAnswers } from "@/data/extraAnswers";
 import { describeRequiredKeys } from "@/data/readiness";
 import { NO_VERIFIED_FIELDS } from "@/data/requiredItems";
@@ -61,6 +62,13 @@ export interface BackupOffer {
   savedElsewhereSince: boolean;
 }
 
+/** Answers somebody else working on this intake just saved, now on this screen (D-2675). */
+export interface RemoteUpdate {
+  /** Who, as far as the answers say: the firm, the client, or someone on the same side as this screen. */
+  by: "broker" | "client" | "same_side";
+  fields: FieldKey[];
+}
+
 interface UseChamberSessionReturn {
   sessionId: string | null;
   /**
@@ -75,6 +83,12 @@ interface UseChamberSessionReturn {
    * and the chamber leaves the employer's own steps (certifying, the FEIN) to the employer.
    */
   brokerEntry: boolean;
+  /** True on an intake a firm started, which the firm and its client work in together: their changes arrive while it is open (D-2675). */
+  shared: boolean;
+  /** The last change somebody else made that arrived on this screen; a new object each time. */
+  remoteUpdate: RemoteUpdate | null;
+  /** After status "conflict" on a shared intake: the answers both changed. Empty when the whole intake is what differs. */
+  clashes: readonly string[];
   /** Starts a fresh intake. Never resumes an existing one. */
   startNew: () => void;
   /**
@@ -166,6 +180,9 @@ interface UseChamberSessionReturn {
 
 const SAVE_DELAY_MS = 2000;
 const SAVE_RETRY_MS = 10000;
+// On a shared intake (D-2675) an answer is saved sooner, and the saved version is looked at this often while the page is in view.
+const SHARED_SAVE_DELAY_MS = 800;
+const SHARED_POLL_MS = 3000;
 // Browsers cap the total body size of keepalive requests at 64 KiB.
 const KEEPALIVE_MAX_BYTES = 60_000;
 // Raised by the database when an answer breaks a rule; its DETAIL names the field. Other 400s are not this.
@@ -208,12 +225,24 @@ const ROW_COLUMNS =
 const CERTIFIED_COLUMNS = "id, data_version, status, submission, file_id";
 
 const CONFLICT_MESSAGE = "This intake changed elsewhere. Reload the latest and certify again.";
+const SHARED_CHANGE_MESSAGE = "An answer changed while you were signing. Check your answers, then certify again.";
 const MISSING_MESSAGE = "This intake can no longer be saved. Start a new intake to keep your answers.";
 const EXPIRED_MESSAGE = "This intake has expired. Start a new intake to keep your answers.";
 
 // Saving is off until the prospect acts: someone else's changes, or an intake that is gone or closed.
 type Block = "conflict" | "invalid" | "missing" | "expired";
 const stopsSaving = (block: Block | null) => block === "conflict" || block === "missing" || block === "expired";
+
+const NO_CLASHES: readonly string[] = [];
+
+/** A saved row in the form the screen holds it. */
+const contentOf = (row: ServerRow): IntakeContent => ({
+  data: parseChamberData(row.chamber_data),
+  provenance: parseProvenance(row.field_provenance),
+  messages: dedupeGreetings(parseTranscript(row.transcript)),
+  chosenPeo: cleanPeoName(row.chosen_peo),
+  extraAnswers: parseExtraAnswers(row.extra_answers),
+});
 
 const withoutCensus = (data: unknown): unknown => {
   if (typeof data !== "object" || data === null || Array.isArray(data)) return data;
@@ -301,6 +330,7 @@ interface Unconfirmed {
   writes: { stored: unknown; matches: (row: ServerRow) => boolean }[];
 }
 const MAX_UNCONFIRMED_WRITES = 5;
+const MAX_SAVE_AGAIN = 4;
 
 type Reconciled =
   | { kind: "own"; row: ServerRow }
@@ -330,6 +360,12 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
   // Working an intake the firm started, as the broker (D-1751): whether, and as whom (the member's user id, which names them on every entry).
   const [brokerEntry, setBrokerEntry] = useState(false);
   const brokerRef = useRef<string | null>(null);
+  const [shared, setShared] = useState(false);
+  const sharedRef = useRef(false);
+  const [remoteUpdate, setRemoteUpdate] = useState<RemoteUpdate | null>(null);
+  const [clashes, setClashes] = useState<readonly string[]>(NO_CLASHES);
+  // The saved intake what is on screen was last level with: what a merge compares both sides with (D-2675).
+  const baseRef = useRef<IntakeContent | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [initRun, setInitRun] = useState(0);
   const [chamberData, setChamberDataRaw] = useState<ChamberData>(EMPTY_CHAMBER_DATA);
@@ -473,6 +509,7 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     blockRef.current = null;
     conflictRef.current = null;
     setInvalidField(null);
+    setClashes(NO_CLASHES);
   }, []);
 
   // The version is known again (a write succeeded or was refused, or a row was loaded), so no earlier
@@ -582,6 +619,9 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     certificationRef.current = loadedCertification;
     setCertification(loadedCertification);
     versionRef.current = typeof row.data_version === "number" ? row.data_version : null;
+    baseRef.current = { data: loadedData, provenance: loadedProvenance, messages: loadedMessages, chosenPeo: loadedPeo, extraAnswers: loadedExtra };
+    sharedRef.current = Boolean(row.started_by);
+    setShared(sharedRef.current);
     settleOutcome();
     sessionIdRef.current = row.id;
     setSessionId(row.id);
@@ -629,6 +669,63 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     console.error("Failed to save session: it was changed elsewhere", { savedVersion: row.data_version });
     report("conflict");
   }, [report, settleOutcome, stopTimer]);
+
+  // What this tab has on screen, whole.
+  const contentOnScreen = useCallback((): IntakeContent => ({
+    data: dataRef.current,
+    provenance: provenanceRef.current,
+    messages: messagesRef.current,
+    chosenPeo: chosenPeoRef.current,
+    extraAnswers: extraAnswersRef.current,
+  }), []);
+
+  // Tells the person what somebody else just changed on their screen.
+  const announce = useCallback((fields: FieldKey[], saved: ProvenanceMap) => {
+    if (fields.length === 0 || !mountedRef.current) return;
+    const fromFirm = fields.every((field) => saved[field]?.source.kind === "broker_entry");
+    const iAmFirm = brokerRef.current !== null;
+    setRemoteUpdate({ by: fromFirm === iAmFirm ? "same_side" : fromFirm ? "broker" : "client", fields });
+  }, []);
+
+  // Brings a newer saved row of a shared intake onto the screen, keeping what was changed here and isn't saved yet (D-2675). False, changing nothing, when somebody has to choose:
+  // both sides of a clash are on the same side of the intake, or it was certified or closed while there were changes here.
+  const mergeRow = useCallback((row: ServerRow, prefer?: "mine" | "theirs"): boolean => {
+    const base = baseRef.current;
+    if (!sharedRef.current || !base) return false;
+    const theirs = contentOf(row);
+    const screen = dataRef.current;
+    if (!dirtyRef.current) {
+      const fields = (Object.keys(FIELD_LABELS) as FieldKey[]).filter((field) => !sameJson(asStored(theirs.data[field] ?? null), asStored(screen[field] ?? null)));
+      applyRow(row);
+      announce(fields, theirs.provenance);
+      return true;
+    }
+    if (row.status !== "in_progress") return false;
+    const merged = mergeIntake({ base, mine: contentOnScreen(), theirs, asBroker: brokerRef.current !== null, prefer });
+    if (merged.clashes.length > 0 && !prefer) {
+      setClashes(merged.clashes);
+      return false;
+    }
+    dataRef.current = merged.data;
+    setChamberDataRaw(merged.data);
+    provenanceRef.current = merged.provenance;
+    setProvenanceRaw(merged.provenance);
+    messagesRef.current = merged.messages;
+    setMessages(merged.messages);
+    chosenPeoRef.current = merged.chosenPeo;
+    setChosenPeoRaw(merged.chosenPeo);
+    extraAnswersRef.current = merged.extraAnswers;
+    setExtraAnswersRaw(merged.extraAnswers);
+    keepVerificationsThatStillHold(row.chamber_data);
+    const kept = certificationAfterSaving(row, merged.data, merged.extraAnswers);
+    certificationRef.current = kept;
+    setCertification(kept);
+    baseRef.current = theirs;
+    versionRef.current = row.data_version;
+    settleOutcome();
+    announce(merged.changed, theirs.provenance);
+    return true;
+  }, [announce, applyRow, contentOnScreen, keepVerificationsThatStillHold, settleOutcome]);
 
   const markExpired = useCallback(() => {
     dirtyRef.current = true;
@@ -706,6 +803,7 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
       chosen_peo: chosenPeoRef.current,
       extra_answers: extraAnswersRef.current,
     };
+    const sentContent = contentOnScreen();
     let result;
     try {
       result = await supabase
@@ -728,6 +826,7 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     // returned row counts as saved.
     if (!error && data && data.length > 0) {
       adoptVersion(sid, data[0].data_version);
+      baseRef.current = sentContent;
       clearBlock();
       if (!dirtyRef.current) forgetBackup(sid, sent);
       if (mountedRef.current) setSaveStatus(dirtyRef.current ? "saving" : "saved");
@@ -755,12 +854,14 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
       case "own":
         // Our write did land; only its response was lost. Take the version, keep what is on screen.
         adoptVersion(sid, outcome.row.data_version);
+        baseRef.current = sentContent;
         clearBlock();
         if (!dirtyRef.current) forgetBackup(sid, sent);
         if (mountedRef.current) setSaveStatus(dirtyRef.current ? "saving" : "saved");
         return true;
       case "earlier": {
         adoptVersion(sid, outcome.row.data_version);
+        baseRef.current = contentOf(outcome.row);
         clearBlock();
         // The earlier write may have been a certification whose response was lost; show what the server holds
         // once the newer answers land on top of it.
@@ -771,6 +872,11 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
         return "again";
       }
       case "conflict":
+        dirtyRef.current = true;
+        if (mergeRow(outcome.row)) {
+          clearBlock();
+          return "again";
+        }
         markConflict(outcome.row);
         return false;
       case "missing":
@@ -786,19 +892,22 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
         failTransient("no row was updated");
         return false;
     }
-  }, [adoptVersion, clearBlock, failTransient, forgetBackup, markConflict, markExpired, markInvalid, markMissing, reconcile, rememberUnconfirmed, report]);
+  }, [adoptVersion, clearBlock, contentOnScreen, failTransient, forgetBackup, markConflict, markExpired, markInvalid, markMissing, mergeRow, reconcile, rememberUnconfirmed, report]);
 
   // Writes pending changes now. Must run inside the write queue. Resolves true once everything
   // captured so far is saved.
   const saveNow = useCallback(async (): Promise<boolean> => {
     savingRef.current = true;
     try {
-      const first = await saveOnce();
-      return first === "again" ? (await saveOnce()) === true : first;
+      let outcome = await saveOnce();
+      // Somebody typing along on a shared intake can save again before the merged answers do.
+      for (let tries = 0; outcome === "again" && tries < MAX_SAVE_AGAIN; tries += 1) outcome = await saveOnce();
+      if (outcome === "again") failTransient("the intake kept changing");
+      return outcome === true;
     } finally {
       savingRef.current = false;
     }
-  }, [saveOnce]);
+  }, [failTransient, saveOnce]);
 
   // Writes pending changes immediately. Safe to call when nothing is pending.
   // Resolves true once everything captured so far is saved.
@@ -816,8 +925,43 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     if (!blockRef.current) setSaveStatus("saving");
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     // Nothing is sent while in conflict, or once the intake is gone or closed.
-    saveTimerRef.current = stopsSaving(blockRef.current) ? null : setTimeout(flush, SAVE_DELAY_MS);
+    saveTimerRef.current = stopsSaving(blockRef.current) ? null : setTimeout(flush, sharedRef.current ? SHARED_SAVE_DELAY_MS : SAVE_DELAY_MS);
   }, [ensureIntake, flush]);
+
+  // On a shared intake, what the other side saved is brought in while it is open (D-2675). Asked for rather than pushed: the row security that says who may read an intake goes by the firm's address
+  // the request comes from, which a pushed change doesn't carry. The version alone is asked for, and the intake only when it moved on. In the write queue, so it never crosses a save.
+  useEffect(() => {
+    if (!shared || !sessionId) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // While a choice is waiting, or a write's outcome is unknown, the version here isn't one to compare with.
+    const settled = () => !stopped && sessionIdRef.current === sessionId && !blockRef.current && !outcomeUnknownRef.current;
+    const look = async () => {
+      if (!settled()) return;
+      const { data: now } = await supabase.from("chamber_sessions").select("data_version").eq("id", sessionId).maybeSingle();
+      if (!now || !settled() || now.data_version === versionRef.current) return;
+      const { data: row } = await supabase.from("chamber_sessions").select(ROW_COLUMNS).eq("id", sessionId).maybeSingle();
+      if (!row || !settled() || row.status === "expired") return;
+      if (!mergeRow(row)) markConflict(row);
+    };
+    const next = () => {
+      if (timer) clearTimeout(timer);
+      if (!stopped) timer = setTimeout(run, SHARED_POLL_MS);
+    };
+    const run = () => {
+      if (document.visibilityState === "hidden") return; // coming back into view starts it again
+      // A look that failed (a moment offline) is no more than one missed: the next one follows.
+      void enqueue(look).catch((error: unknown) => console.warn(`Couldn't check for changes: ${errorDetail(error)}`)).finally(next);
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") run(); };
+    document.addEventListener("visibilitychange", onVisible);
+    next();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [shared, sessionId, enqueue, markConflict, mergeRow]);
 
   // Don't lose the last few seconds of edits when leaving the page.
   useEffect(() => {
@@ -893,6 +1037,10 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     setChosenPeoRaw(null);
     extraAnswersRef.current = NO_EXTRA_ANSWERS;
     setExtraAnswersRaw(NO_EXTRA_ANSWERS);
+    baseRef.current = null;
+    sharedRef.current = false;
+    setShared(false);
+    setRemoteUpdate(null);
     setConversationEpoch((n) => n + 1);
   }, []);
 
@@ -1137,6 +1285,10 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     versionRef.current = null;
     sessionIdRef.current = null;
     creatingRef.current = null;
+    baseRef.current = null;
+    sharedRef.current = false;
+    setShared(false);
+    setRemoteUpdate(null);
     // Nothing is on screen for the old intake any more, and the new one doesn't exist until the prospect starts.
     setSessionId(null);
     setFileId(null);
@@ -1213,17 +1365,31 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     const row = conflictRef.current;
     if (!row) return;
     stopTimer();
+    // On a shared intake only what both changed is given up: the rest of what was typed here is still to be saved.
+    if (clashes.length > 0 && mergeRow(row, "theirs")) {
+      clearBlock();
+      report("saving");
+      void flush();
+      return;
+    }
     dirtyRef.current = false;
     clearBlock();
     const dropped = onScreen();
     applyRow(row);
     forgetBackup(row.id, dropped);
     report("saved");
-  }, [applyRow, clearBlock, forgetBackup, onScreen, report, stopTimer]);
+  }, [applyRow, clashes, clearBlock, flush, forgetBackup, mergeRow, onScreen, report, stopTimer]);
 
   const keepMine = useCallback(() => {
     const row = conflictRef.current;
     if (!row) return;
+    // On a shared intake, what the other side changed besides is kept with it.
+    if (clashes.length > 0 && mergeRow(row, "mine")) {
+      clearBlock();
+      report("saving");
+      void flush();
+      return;
+    }
     // Save over what the other tab saved. If it has moved on again meanwhile, this conflicts again.
     versionRef.current = row.data_version;
     keepVerificationsThatStillHold(row.chamber_data);
@@ -1237,7 +1403,7 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     dirtyRef.current = true;
     report("saving");
     void flush();
-  }, [clearBlock, flush, keepVerificationsThatStillHold, report, settleOutcome]);
+  }, [clashes, clearBlock, flush, keepVerificationsThatStillHold, mergeRow, report, settleOutcome]);
 
   const discardChanges = useCallback(() => {
     stopTimer();
@@ -1483,6 +1649,10 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
         assigned = fileIdOf(outcome.row);
         if (assigned && mountedRef.current) setFileId(assigned);
       } else if (outcome?.kind === "conflict") {
+        if (mergeRow(outcome.row)) {
+          // What was signed isn't what the intake holds now: it is on screen to read before signing again.
+          return { message: SHARED_CHANGE_MESSAGE };
+        }
         markConflict(outcome.row);
         return blockedMessage();
       } else if (outcome?.kind === "missing") {
@@ -1502,7 +1672,7 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
       dispatchOutbox();
       return true;
     });
-  }, [adoptVersion, blockedMessage, enqueue, markConflict, markExpired, markInvalid, markMissing, reconcile, rememberUnconfirmed, saveNow]);
+  }, [adoptVersion, blockedMessage, enqueue, markConflict, markExpired, markInvalid, markMissing, mergeRow, reconcile, rememberUnconfirmed, saveNow]);
 
   // The fields an advisor verified whose answer is still the one they saw.
   const verifiedFields = useMemo(
@@ -1515,6 +1685,9 @@ export function useChamberSession(requestedSessionId?: string | null): UseChambe
     fileId: sessionId ? fileId : null,
     resumeFailed,
     brokerEntry,
+    shared,
+    remoteUpdate,
+    clashes,
     startNew,
     loadFailed,
     retryLoad,

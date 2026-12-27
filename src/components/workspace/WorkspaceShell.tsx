@@ -21,10 +21,6 @@ import { badgeText, MENU_ITEMS, NEW_QUOTE_ITEM, SETTINGS_ITEM, type MenuItem } f
 import { useMenuCounts } from "./useMenuCounts";
 import { useWorkspace, WorkspaceProvider } from "./useWorkspace";
 
-// The class of the grey-and-blue look (D-41, src/index.css). It goes on the page's root element, not on the shell's own
-// element, so dialogs, sheets and messages drawn outside the shell take the same look. Removed when the shell unmounts.
-export const WORKSPACE_THEME_CLASS = "theme-workspace";
-
 const initial = (name: string) => name.trim().charAt(0).toUpperCase() || "?";
 
 const Item = ({ item, pathname, search, onChoose, count }: { item: MenuItem; pathname: string; search: URLSearchParams; onChoose: () => void; count?: number }) => {
@@ -177,10 +173,6 @@ const Frame = () => {
  * src/App.tsx, so it only ever draws for a current member of a firm. It decides what to show, never who may read what.
  */
 const WorkspaceShell = () => {
-  useEffect(() => {
-    document.documentElement.classList.add(WORKSPACE_THEME_CLASS);
-    return () => document.documentElement.classList.remove(WORKSPACE_THEME_CLASS);
-  }, []);
   // Ctrl/Cmd+B is the menu provider's shortcut for hiding the menu, and a hidden desktop menu has no button to bring it back.
   // This sees the key first (capture phase) and keeps it from the provider, without taking it from the browser.
   useEffect(() => {

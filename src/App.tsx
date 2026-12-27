@@ -48,6 +48,7 @@ const ImportPage = lazy(() => import("./pages/import/ImportPage"));
 const PreCheckPage = lazy(() => import("./pages/precheck/PreCheckPage"));
 const ReportsPage = lazy(() => import("./pages/reports/ReportsPage"));
 const QuotesPage = lazy(() => import("./pages/quotes/QuotesPage"));
+const ClientHomePage = lazy(() => import("./pages/ClientHomePage"));
 const AccountPage = lazy(() => import("./pages/accounts/AccountPage"));
 const ContactPage = lazy(() => import("./pages/contacts/ContactPage"));
 const LeadPage = lazy(() => import("./pages/leads/LeadPage"));
@@ -101,6 +102,7 @@ const AppRoutes = () => (
                 <Route path="/broker/callback" element={<BrokerCallbackPage />} />
                 {/* Nothing of the Chamber opens until the account has agreed to how intake information is used. */}
                 <Route path="/start" element={<RequireAuth><IntakeConsentGate><ChamberPage /></IntakeConsentGate></RequireAuth>} />
+                <Route path="/client" element={<ClientHomePage />} />
                 <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
                 {/* The PEO door (W-5, W-6): what a PEO receives and a request that makes no account. Its form posts to the peo-request function. */}
                 <Route path="/brokers" element={<><Navbar /><BrokersPage /></>} />

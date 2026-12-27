@@ -542,11 +542,11 @@ export function escapeHtml(value: string): string {
 
 // Nevermore's palette, from the app's theme tokens (--background, --foreground, --muted-foreground, --primary,
 // --border). White on the accent, and the accent and both text colours on the page, all pass WCAG AA.
-const PAGE = "#FFFBF6";
-const TEXT = "#2A211C";
-const MUTED = "#62574F";
-const ACCENT = "#B4372A";
-const BORDER = "#EEDDCF";
+const PAGE = "#F9FAFB";
+const TEXT = "#0F1729";
+const MUTED = "#585E6A";
+const ACCENT = "#1555E0";
+const BORDER = "#E5E7EB";
 // The app's typeface where the reader has it, then the system's own sans-serif: mail clients load no web fonts.
 const FONT = "'Plus Jakarta Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 /** The name as every email signs off and shows it in its header. */

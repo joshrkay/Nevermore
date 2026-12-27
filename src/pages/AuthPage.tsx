@@ -8,6 +8,7 @@ import LegalLinks from "@/components/LegalLinks";
 import { useAuth } from "@/hooks/useAuth";
 import { authErrorMessage } from "@/data/authRateLimit";
 import { MIN_PASSWORD_LENGTH } from "@/data/passwordPolicy";
+import { CLIENT_HOME_PATH, START_INTAKE_PATH } from "@/lib/firmHost";
 import { FORGOT_PASSWORD_PATH } from "@/lib/authRedirect";
 import { toast } from "sonner";
 
@@ -39,7 +40,8 @@ const AuthPage = () => {
   // Advisors are given accounts; they don't sign up here.
   const forAdvisor = routeState?.audience === "advisor";
   const forFirm = fromLocation?.pathname === "/firms/new";
-  const from = fromLocation ? `${fromLocation.pathname}${fromLocation.search ?? ""}` : forAdvisor ? HOME_PATH : "/start";
+  // With nowhere to go back to, someone signing in to their account goes to their portal, and someone making one to the intake (D-2673).
+  const from = fromLocation ? `${fromLocation.pathname}${fromLocation.search ?? ""}` : forAdvisor ? HOME_PATH : isSignUp || linkSentTo ? START_INTAKE_PATH : CLIENT_HOME_PATH;
   const notice =
     routeState?.reason === "expired"
       ? "Your session expired. Sign in again to continue."

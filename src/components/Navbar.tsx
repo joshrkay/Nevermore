@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useFirmAddress } from "@/hooks/useFirmAddress";
 import { useOwnedFirms } from "@/hooks/useOwnedFirms";
+import { CLIENT_HOME_PATH } from "@/lib/firmHost";
 import { BrandMark, Wordmark } from "@/components/BrandMark";
 import { motion } from "framer-motion";
 import { User, Menu, X } from "lucide-react";
@@ -17,6 +18,8 @@ const Navbar = () => {
   // Bare domain only. A signed-in person is offered it until they own a firm (null: not known yet, so not offered).
   const workspaceLabel = owned && owned.length > 0 ? "Your firm" : "Your workspace";
   const canSignUpFirm = firm.status === "none" && (signedIn ? owned?.length === 0 : true);
+  // An employer's own home (D-2673). Not offered to someone who owns a firm: theirs is the workspace.
+  const isClient = signedIn && !(owned && owned.length > 0);
   const location = useLocation();
   const isLanding = location.pathname === "/";
 
@@ -68,6 +71,11 @@ const Navbar = () => {
               <User className="w-4 h-4" /> Profile
             </Link>
           ) : null}
+          {isClient && (
+            <Link to={CLIENT_HOME_PATH} className="text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors">
+              Client portal
+            </Link>
+          )}
           {signedIn ? (
             <Link to="/advisor" className="text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors">
               {workspaceLabel}
@@ -111,6 +119,11 @@ const Navbar = () => {
                 {link.label}
               </Link>
             )
+          )}
+          {isClient && (
+            <Link to={CLIENT_HOME_PATH} onClick={() => setMobileOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground">
+              Client portal
+            </Link>
           )}
           {signedIn ? (
             <Link to="/advisor" onClick={() => setMobileOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground">

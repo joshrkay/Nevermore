@@ -37,7 +37,7 @@ const BenefitsTab = ({ data, provenance = {}, onAction }: BenefitsTabProps) => {
           className={`p-3 rounded-lg text-center font-display font-bold text-sm ${
             data.virgin_medical
               ? "bg-primary/10 border border-primary/30 text-primary"
-              : "bg-secondary/10 border border-secondary/30 text-secondary"
+              : "bg-muted border border-border text-foreground"
           }`}
         >
           {data.virgin_medical ? "🩸 VIRGIN MEDICAL GROUP" : "🔄 SWITCHING COVERAGE"}

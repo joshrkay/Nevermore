@@ -362,7 +362,7 @@ describe("the firm address gate", () => {
   it("lets a signed-in person who is not a member reach an employer's own pages: their intake, profile, invitation, packet and the pages every visitor may open", async () => {
     auth.user = { id: "u1" };
     fetchIsMemberOfFirmAddress.mockResolvedValue(false);
-    for (const path of ["/start", "/profile", "/intake-invite", "/login", "/privacy", "/terms", "/f", "/manuscript", "/manuscript/EAA-2026-0001", "/b/some-token"]) {
+    for (const path of ["/start", "/client", "/profile", "/intake-invite", "/login", "/privacy", "/terms", "/f", "/manuscript", "/manuscript/EAA-2026-0001", "/b/some-token"]) {
       const view = renderAt("acme-brokers.nevermorepeo.com", path);
       expect(await screen.findByText("The console"), path).toBeInTheDocument();
       expect(screen.queryByText("You aren't a member of this firm"), path).not.toBeInTheDocument();

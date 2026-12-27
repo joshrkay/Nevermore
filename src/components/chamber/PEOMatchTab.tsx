@@ -86,7 +86,7 @@ const PEOMatchTab = ({ data, selectedPeo, onSelect, onProceed, catalog: everyPeo
             </span>
           )}
           {data.multiple_entities && (
-            <span className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-secondary/15 text-secondary">
+            <span className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-primary/10 text-primary">
               <Users className="w-3 h-3" /> Multi-Entity
             </span>
           )}

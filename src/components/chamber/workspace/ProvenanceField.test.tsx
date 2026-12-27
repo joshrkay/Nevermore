@@ -329,6 +329,30 @@ describe("an answer a broker entered (D-1710)", () => {
   });
 });
 
+describe("whose answer it is, to the firm (D-2675)", () => {
+  // Break caught: an agent working beside the client reads the client's answers as "Confirmed by you" and the firm's own as "Your broker entered this".
+  it("names the client's answers as the client's and the firm's as the firm's", () => {
+    const at = "2026-11-20T10:00:00.000Z";
+    render(
+      <BrokerEntryContext.Provider value={true}>
+        <Harness
+          initial={{
+            data: { ...EMPTY_CHAMBER_DATA, company_name: "Acme", employee_count: 40 },
+            provenance: {
+              company_name: { status: "confirmed", source: { kind: "prospect_edit" }, updated_at: at },
+              employee_count: { status: "inferred", source: { kind: "broker_entry", member_id: "7b1f0c52-3c43-4d5e-9a58-0e6a2b9f4c11" }, updated_at: at },
+            },
+          }}
+          tab="company"
+        />
+      </BrokerEntryContext.Provider>,
+    );
+    expect(screen.getByText("Confirmed by your client")).toBeInTheDocument();
+    expect(screen.getAllByText("Your firm entered this").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/by you$|Your broker/)).not.toBeInTheDocument();
+  });
+});
+
 describe("the FEIN in a broker's chamber (ADR 0006, D-1751)", () => {
   // Break caught: the broker is offered a box for the FEIN, which only the employer types.
   it("offers no way to type the FEIN, and every other answer keeps its edit", () => {

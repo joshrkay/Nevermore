@@ -72,6 +72,8 @@ interface LiveWorkspaceProps {
   peoCatalog?: { peos: PeoRecord[]; status: PeoCatalogStatus };
   /** A member of the firm working an intake the firm started, as the broker (D-1751): the employer's own steps, Certify & sign and the FEIN, are left to the employer. */
   brokerEntry?: boolean;
+  /** The firm and its client both work in this intake: files the other side adds arrive while it is open (D-2675). */
+  shared?: boolean;
 }
 
 const NO_REQUESTED_QUESTIONS: readonly ExtraQuestionRef[] = [];
@@ -119,6 +121,7 @@ const LiveWorkspace = ({
   requestedQuestions = NO_REQUESTED_QUESTIONS,
   peoCatalog,
   brokerEntry = false,
+  shared = false,
 }: LiveWorkspaceProps) => {
   const onAction = isDemo ? undefined : onFieldAction;
   const [activeTab, setActiveTab] = useState("upload");
@@ -126,7 +129,7 @@ const LiveWorkspace = ({
     if (openReview > 0) setActiveTab("review");
   }, [openReview]);
   const documentSessionId = isDemo ? null : sessionId;
-  const documents = useSessionDocuments(documentSessionId, isDemo ? undefined : ensureIntake, brokerEntry);
+  const documents = useSessionDocuments(documentSessionId, isDemo ? undefined : ensureIntake, brokerEntry, shared);
   const handleResolve =
     !isDemo && updateIntake
       ? (doc: SessionDocument, resolution: CandidateResolution) => {
@@ -149,8 +152,8 @@ const LiveWorkspace = ({
   return (
     <div className="flex flex-col h-full">
       {/* Expectation banner */}
-      <div className="bg-secondary/10 border-b border-secondary/20 px-4 py-2 flex items-center gap-2 text-xs text-muted-foreground flex-shrink-0">
-        <span className="text-secondary">ℹ</span>
+      <div className="bg-primary/5 border-b border-primary/20 px-4 py-2 flex items-center gap-2 text-xs text-muted-foreground flex-shrink-0">
+        <span className="text-primary">ℹ</span>
         There may be a follow-up question or two after submission — that's normal. The goal is to keep it minimal.
       </div>
 

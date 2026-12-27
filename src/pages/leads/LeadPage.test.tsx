@@ -16,6 +16,7 @@ vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect()
 const signOut = vi.fn();
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1", email: "dana@example.com" }, signOut }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/components/newquote/SendToClientDialog", () => ({ SendToClientDialog: ({ opportunityId }: { opportunityId: string }) => <p data-testid="sending">{opportunityId}</p> }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 const resolveMergedLead = vi.fn();
 vi.mock("@/lib/mergeApi", async () => ({ ...(await vi.importActual<object>("@/lib/mergeApi")), resolveMergedLead: (...a: unknown[]) => resolveMergedLead(...a) }));
@@ -527,6 +528,26 @@ describe("LeadPage: Convert", () => {
     await user.click(within(dialog).getByRole("button", { name: "Convert and start a quote" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/new-quote/o1 over /leads/l1"));
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Converted into Reyes Bakery", undefined);
+  });
+
+  // Catches: Send to client and convert that stops at the convert, sends for the wrong opportunity, or stays on for the plain Convert after it (D-2671).
+  it("converts and opens the send at the new opportunity", async () => {
+    convert.convertLead.mockResolvedValue(made);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Send to client and convert" }));
+    expect(await screen.findByTestId("sending")).toHaveTextContent("o1");
+    expect(screen.getByTestId("where")).toHaveTextContent("/leads/l1");
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Converted into Reyes Bakery", undefined);
+  });
+
+  it("opens no send after a plain Convert", async () => {
+    convert.convertLead.mockResolvedValue(made);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Convert/ }));
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled());
+    expect(screen.queryByTestId("sending")).toBeNull();
   });
 
   // Catches: a Convert button on a Not a fit lead, which the database refuses until it is reopened (D-810).

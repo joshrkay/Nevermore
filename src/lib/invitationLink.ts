@@ -3,6 +3,9 @@
 // server function that emails the link (supabase/functions/invite-member) builds the same address.
 export const JOIN_PATH = "/join";
 
+/** Where the link that asks a client to finish their intake opens, at the firm's address, with its secret after the `#` in the same way (D-1756). */
+export const INTAKE_INVITE_PATH = "/intake-invite";
+
 const STORAGE_KEY = "nevermore.invitation";
 
 function stored(): string {

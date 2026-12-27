@@ -13,6 +13,7 @@ import { MoveContactDialog } from "./MoveContactDialog";
 import { NewOpportunityDialog, type StartingRenewal } from "./NewOpportunityDialog";
 import { PickContactDialog } from "./PickContactDialog";
 import { StartAQuoteDialog } from "./StartAQuoteDialog";
+import { SendToClientDialog } from "@/components/newquote/SendToClientDialog";
 import { openNewQuoteAt } from "@/components/newquote/openNewQuote";
 import { accountKey } from "./useAccountQueries";
 import { refusedWords } from "@/lib/refusal";
@@ -26,8 +27,9 @@ type Open =
   | { mode: "edit"; item: ActivityItem }
   | { mode: "add"; item: ActivityItem }
   | { mode: "contact" }
-  | { mode: "opportunity"; renewal?: StartingRenewal; quote?: boolean }
-  | { mode: "quote" }
+  | { mode: "opportunity"; renewal?: StartingRenewal; quote?: boolean; send?: boolean }
+  | { mode: "quote"; send?: boolean }
+  | { mode: "send"; opportunityId: string }
   | { mode: "move"; contact: ContactRow }
   | { mode: "pick"; contact: ContactRow }
   | { mode: "merge"; keptId: string; removedId: string }
@@ -74,6 +76,7 @@ export function AccountActionsProvider({ firmId, accountId, accountName, userId,
     addContact: () => setOpen({ mode: "contact" }),
     newOpportunity: () => setOpen({ mode: "opportunity" }),
     startQuote: () => setOpen({ mode: "quote" }),
+    sendToClient: () => setOpen({ mode: "quote", send: true }),
     startRenewal: (renewal) => setOpen({ mode: "opportunity", renewal }),
     canMove,
     move: (contact) => setOpen({ mode: "move", contact }),
@@ -113,24 +116,30 @@ export function AccountActionsProvider({ firmId, accountId, accountName, userId,
       )}
       {open?.mode === "opportunity" && (
         <NewOpportunityDialog
-          firmId={firmId} accountId={accountId} person={person} renewal={open.renewal} startQuote={open.quote} onRenewalTaken={refresh} onClose={close}
+          firmId={firmId} accountId={accountId} person={person} renewal={open.renewal} startQuote={open.quote} toSend={open.send} onRenewalTaken={refresh} onClose={close}
           // Saving opens the new opportunity's own page (D-442, CRM-O1.1b's route), or with "Save and start the quote" New quote at it over this page (#242); the
           // account's lists are asked again for when the person comes back.
           onCreated={(made, startQuote) => {
             close();
             refresh();
             if (startQuote) openNewQuoteAt(navigate, made.id, location);
+            else if (open.send) setOpen({ mode: "send", opportunityId: made.id });
             else navigate(`/opportunities/${made.id}`);
           }}
         />
       )}
       {open?.mode === "quote" && (
         <StartAQuoteDialog
-          firmId={firmId} accountId={accountId} onClose={close}
-          onOpportunity={(id) => { close(); openNewQuoteAt(navigate, id, location); }}
-          onNew={() => setOpen({ mode: "opportunity", quote: true })}
+          firmId={firmId} accountId={accountId} toSend={open.send} onClose={close}
+          onOpportunity={(id) => {
+            if (open.send) return setOpen({ mode: "send", opportunityId: id });
+            close();
+            openNewQuoteAt(navigate, id, location);
+          }}
+          onNew={() => setOpen(open.send ? { mode: "opportunity", send: true } : { mode: "opportunity", quote: true })}
         />
       )}
+      {open?.mode === "send" && <SendToClientDialog firmId={firmId} opportunityId={open.opportunityId} onClose={close} onSent={refresh} />}
       {open?.mode === "move" && (
         <MoveContactDialog
           firmId={firmId}

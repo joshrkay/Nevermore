@@ -12,6 +12,7 @@ import {
 } from "@/data/extraAnswers";
 import type { ExtraQuestion } from "@/data/peoProfiles";
 import { formatFieldValue } from "@/data/provenance";
+import { useBrokerEntry } from "./workspace/BrokerEntryContext";
 import { BADGES, sourceLine } from "./workspace/statusBadges";
 
 interface ExtraQuestionsSectionProps {
@@ -38,6 +39,7 @@ const Question = ({ peoId, q, answer, onChange, now, asked }: {
   now: () => Date;
 }) => {
   const id = useId();
+  const toFirm = useBrokerEntry();
   const readOnly = !onChange;
   const save = (value: ExtraValue | null) => onChange?.((prev) => answerExtra(prev, peoId, q, value, now()));
   // A number is kept as typed until it is one; only a number is saved.
@@ -106,7 +108,7 @@ const Question = ({ peoId, q, answer, onChange, now, asked }: {
       {badge && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className={`px-2 py-0.5 rounded-full ${badge.color}`}>{badge.text}</span>
-          {answer && answer.value !== undefined && status !== "conflicting" && <span className="text-muted-foreground">{sourceLine(answer.source)}</span>}
+          {answer && answer.value !== undefined && status !== "conflicting" && <span className="text-muted-foreground">{sourceLine(answer.source, toFirm)}</span>}
           {onChange && status === "inferred" && (
             <button type="button" onClick={() => onChange((prev) => confirmExtra(prev, peoId, q, now()))} aria-label={`Confirm ${q.text}`}
               className="min-h-11 px-3 rounded-md border border-border hover:border-primary/40">
@@ -125,7 +127,7 @@ const Question = ({ peoId, q, answer, onChange, now, asked }: {
                   {`Use ${formatFieldValue(c.value)}`}
                 </button>
               ) : formatFieldValue(c.value)}
-              <span className="block text-muted-foreground">{sourceLine(c.source)}</span>
+              <span className="block text-muted-foreground">{sourceLine(c.source, toFirm)}</span>
             </li>
           ))}
         </ul>

@@ -20,6 +20,7 @@ vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect()
 const signOut = vi.fn();
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1", email: "dana@example.com" }, signOut }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/components/newquote/SendToClientDialog", () => ({ SendToClientDialog: ({ opportunityId }: { opportunityId: string }) => <p data-testid="sending">{opportunityId}</p> }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 const client = {
   getOpportunityPage: vi.fn(), listOpportunityActivity: vi.fn(), updateOpportunity: vi.fn(), getOpportunityOutcome: vi.fn(), markOpportunityWon: vi.fn(), markOpportunityLost: vi.fn(),
@@ -2546,5 +2547,29 @@ describe("OpportunityPage: quotes the broker already has (ADR 0037)", () => {
     renderPage();
     expect(await screen.findByText("We couldn't load the quotes you already have.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("January 2027 PEO search");
+  });
+});
+
+describe("OpportunityPage: Send to client (D-2671)", () => {
+  const firms = { ...intake, certifiedAt: null, certifiedBy: null, version: null, fileId: null, startedByFirm: true };
+
+  it("sends for this opportunity", async () => {
+    client.getOpportunityPage.mockResolvedValue(page({ intake: firms }));
+    renderPage();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Send to client" }));
+    expect(await screen.findByTestId("sending")).toHaveTextContent("o1");
+  });
+
+  // Catches: a send offered where the database refuses it: a signed intake, the client's own, a closed search or a support session.
+  it.each([
+    ["the client has signed", page({ intake: { ...firms, certifiedAt: "2026-11-08T10:00:00+00:00" } }), workspace()],
+    ["the client started it", page({ intake: { ...firms, startedByFirm: false } }), workspace()],
+    ["the search is won", page({ intake: firms }, { stage: "won" }), workspace()],
+    ["it is a support session", page({ intake: firms }), workspace({ isSupport: true })],
+  ])("isn't offered when %s", async (_, held, ws) => {
+    client.getOpportunityPage.mockResolvedValue(held);
+    renderPage(undefined, ws);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("button", { name: "Send to client" })).toBeNull();
   });
 });

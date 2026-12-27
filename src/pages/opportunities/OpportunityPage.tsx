@@ -22,6 +22,7 @@ import { emailChoices } from "@/components/conversations/emailChoices";
 import { ChoosePeos } from "@/components/opportunities/ChoosePeos";
 import { SendToAnotherPeo } from "@/components/opportunities/SendToAnotherPeo";
 import { StartTheQuote } from "@/components/opportunities/StartTheQuote";
+import { SendToClientDialog } from "@/components/newquote/SendToClientDialog";
 import { ContinueTheIntake } from "@/components/opportunities/ContinueTheIntake";
 import { OpportunityHeader, OpportunityHeaderLoading } from "@/components/opportunities/OpportunityHeader";
 import { opportunityKey, useBroughtQuotesQuery, useOpportunityOutcomeQuery, useOpportunityPageQuery } from "@/components/opportunities/useOpportunityQueries";
@@ -53,6 +54,7 @@ const OpportunityPage = () => {
   const outcome = useOpportunityOutcomeQuery(firmId, id, query.data != null && query.data.opportunity.id === id);
   const brought = useBroughtQuotesQuery(firmId, id, query.data != null && query.data.opportunity.id === id);
   const [closing, setClosing] = useState<"won" | "lost" | "" | null>(null);
+  const [sending, setSending] = useState(false);
   // The quote picked by the comparison's Mark the one chosen (D-2472), for Mark won to open with.
   const [chosenQuote, setChosenQuote] = useState<number | undefined>(undefined);
   // The submission is read once, for the quotes' "Still needs" and for the close's withdrawal (D-1726): when there are quotes.
@@ -104,6 +106,8 @@ const OpportunityPage = () => {
   // D-431: whoever may change an open opportunity may mark it won or lost. D-462: reopening is for its record owner or a firm owner.
   const canClose = canAct && page.canChange && !isClosed;
   const canReopen = canAct && isClosed && (workspace.isOwner || (opportunity.ownerId !== null && opportunity.ownerId === user?.id));
+  // An intake the client started, or has signed, is not the firm's to send.
+  const canSendIntake = canAct && !isClosed && (!page.intake || (page.intake.startedByFirm && !page.intake.certifiedAt));
   const body = (
     <>
       <nav aria-label="Breadcrumb" className="mb-3 text-sm text-muted-foreground">
@@ -131,8 +135,10 @@ const OpportunityPage = () => {
             returnTo={(contactId) => `/opportunities/${opportunity.id}?email=${contactId}`}
           />
         ) : undefined}
+        onSendToClient={canSendIntake ? () => setSending(true) : undefined}
         onMarkWonOrLost={canClose ? () => { setChosenQuote(undefined); setClosing(""); } : undefined}
       />
+      {sending && firmId && <SendToClientDialog firmId={firmId} opportunityId={opportunity.id} onClose={() => setSending(false)} onSent={closed} />}
       {isClosed && firmId && (
         <OutcomeBanner
           firmId={firmId}
