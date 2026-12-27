@@ -176,7 +176,8 @@ function planYear(name: string, rates: Record<QuoteTier, number | null>, basis: 
   return { amount, working: `${name}: 12 months × (${terms}) = ${dollars(amount)}` };
 }
 
-function medicalFromQuote(quote: ComparedQuote, basis: ComparisonBasis): CountedPart | UncountedPart | null {
+/** `feeCounted` is whether the administrative fee itself could be worked out: the employer's share is only in the total when it is. */
+function medicalFromQuote(quote: ComparedQuote, basis: ComparisonBasis, feeCounted: boolean): CountedPart | UncountedPart | null {
   const area = "medical" as const;
   const inFee = quote.adminFee != null && !!quote.feeIncludes?.includes("medical");
   const share = quote.medicalRatesAre === "employee_share";
@@ -184,6 +185,7 @@ function medicalFromQuote(quote: ComparedQuote, basis: ComparisonBasis): Counted
   // The rates and the fee must add up to the whole cost: the full premium on its own, or the employer's share in the fee and the employees' beside it.
   if (inFee && !share) return { area, why: "the fee includes the employer's share, so full rates would count it twice, and the quote's rates aren't marked as what the employee pays" };
   if (share && !inFee) return { area, why: "the rates are only what employees pay, and the quote doesn't give the employer's share" };
+  if (inFee && !feeCounted) return { area, why: "the fee includes the employer's share, and the fee can't be worked out" };
   // "Gold PPO" on one line and "gold ppo" on the next are one plan, named as it was written first: taken as two, neither would have every tier's rate.
   const plans = quote.medical.map((m) => m.plan).filter((plan, i, all) => all.findIndex((other) => same(other, plan)) === i);
   const worked = plans.map((plan) => {
@@ -229,6 +231,7 @@ export function annualTotal(quote: ComparedQuote, line: QuoteLine, basis: Compar
     return count(counted, uncounted);
   }
   const fee = adminFee(quote, basis);
+  const feeCounted = fee !== null && "amount" in fee;
   const holds = (area: QuoteFeeIncludes) => fee !== null && !!quote.feeIncludes?.includes(area);
   take(fee);
   take(oneOffFees(quote));
@@ -237,8 +240,8 @@ export function annualTotal(quote: ComparedQuote, line: QuoteLine, basis: Compar
   if (!holds("unemployment") && quote.unemployment?.some((u) => u.charge === "peo_rate")) {
     uncounted.push({ area: "unemployment", why: "the PEO charges it at its own rate, on the state's taxable wage base, which the intake does not hold" });
   }
-  take(medicalFromQuote(quote, basis));
-  return count(counted, uncounted, fee !== null && "amount" in fee ? QUOTE_FEE_INCLUDES.filter(holds) : []);
+  take(medicalFromQuote(quote, basis, feeCounted));
+  return count(counted, uncounted, feeCounted ? QUOTE_FEE_INCLUDES.filter(holds) : []);
 }
 
 /**
